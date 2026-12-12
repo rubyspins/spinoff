@@ -96,6 +96,43 @@ class ConnectionSettingsTest < Minitest::Test
     db.close
   end
 
+  # Processes opening one WAL file at the same moment, right after its last connection
+  # closed: one of them rebuilds the WAL index under a lock, and the others wait for it
+  # within busy_timeout. With journal_mode applied before busy_timeout, some of the opens
+  # failed at once with "database is locked" (35 of 240 in the run that found it).
+  def test_simultaneous_opens_wait_for_each_other
+    Spinoff.sqlite(@path, journal_mode: "wal").tap { |db| db.run("CREATE TABLE t (x INTEGER)") }.close
+    failed = 0
+    10.times do
+      reader, writer = IO.pipe
+      pids = Array.new(8) do
+        fork do
+          writer.close
+          reader.read(1)
+          begin
+            db = Spinoff.sqlite(@path, **OPTIONS)
+            db.write("INSERT INTO t (x) VALUES (?)", [1])
+            db.close
+            exit!(0)
+          rescue Spinoff::SQLiteError
+            exit!(1)
+          end
+        end
+      end
+      reader.close
+      writer.write("x" * 8)
+      writer.close
+      pids.each do |pid|
+        Process.wait(pid)
+        failed += 1 unless $?.success?
+      end
+    end
+    assert_equal 0, failed
+    db = Spinoff.sqlite(@path)
+    assert_equal 80, db.single_value("SELECT count(*) FROM t", [])
+    db.close
+  end
+
   def test_a_child_opens_its_own_connection_with_the_same_options
     Spinoff.sqlite(@path, **OPTIONS).close # nothing open across the fork
     reader, writer = IO.pipe
