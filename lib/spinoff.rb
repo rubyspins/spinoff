@@ -198,8 +198,15 @@ module Spinoff
       @synchronous = synchronous.nil? ? "" : synchronous.to_s.downcase
     end
 
-    # Sets each option, then reads it back.
+    # Sets each option, then reads it back. The busy timeout goes first: the others can
+    # need a lock (another process opening the same WAL file rebuilds its index under
+    # one), and without the timeout they would fail at once instead of waiting.
     def apply(db)
+      unless @busy_timeout.nil?
+        db.run("PRAGMA busy_timeout = #{@busy_timeout}")
+        actual = db.single_value("PRAGMA busy_timeout", [])
+        mismatch("busy_timeout", @busy_timeout.to_s, actual.to_s) unless actual == @busy_timeout
+      end
       unless @journal_mode.empty?
         actual = db.single_value("PRAGMA journal_mode = #{@journal_mode}", []).to_s.downcase
         mismatch("journal_mode", @journal_mode, actual) unless actual == @journal_mode
@@ -214,11 +221,6 @@ module Spinoff
         db.run("PRAGMA foreign_keys = #{@foreign_keys ? "ON" : "OFF"}")
         actual = db.single_value("PRAGMA foreign_keys", [])
         mismatch("foreign_keys", @foreign_keys.to_s, actual.to_s) unless actual == (@foreign_keys ? 1 : 0)
-      end
-      unless @busy_timeout.nil?
-        db.run("PRAGMA busy_timeout = #{@busy_timeout}")
-        actual = db.single_value("PRAGMA busy_timeout", [])
-        mismatch("busy_timeout", @busy_timeout.to_s, actual.to_s) unless actual == @busy_timeout
       end
       nil
     end
