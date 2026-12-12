@@ -12,6 +12,7 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- docs/migrations.md lists the operations on an existing table (`add_index` among them), what a unique index does with NULL, rescuing `UniqueConstraintViolation`, and `Migrator.run(target:)` for testing an upgrade. Road's starter exercise found these missing.
 - A rehearsed restore drill: `docs/recovery.md` (the write freeze, a failed upgrade, restoring the `backup:` copy, and when expand/contract allows a binary rollback), `test/recovery_test.rb`, and `probe/recovery.rb` in both `bin/probe` modes. The drill starts from a database Sequel migrated and filled (`test/fixtures/sequel_fixture.rb`, dumped to `probe/fixtures/sequel_app.rb`). Sequel is a test-only gem.
 
 ## [0.8.3] - 2026-12-12
