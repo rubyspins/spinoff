@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-12
+
 ### Fixed
 
 - A native build of a program that loads `uri` (directly or through `net/http`) together with Spinoff no longer fails with refusals from the sqlite3 gem driver. Spinel stopped deciding the driver switch at build time when it was one `&&` condition in such a program; the two conditions are now nested, and the sqlite3 gem driver lives in `lib/spinoff/sqlite_gem.rb`. A new probe, `with_uri`, builds in both `bin/probe` modes.
