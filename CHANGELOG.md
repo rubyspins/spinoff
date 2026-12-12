@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-12
+
 ### Fixed
 
 - `Spinoff.sqlite` applies `busy_timeout:` before its other options. Processes opening one WAL database at the same moment, for example a worker pool starting, could fail at once with "database is locked" while setting `journal_mode:`, despite the timeout they asked for.
