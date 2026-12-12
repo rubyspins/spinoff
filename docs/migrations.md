@@ -63,6 +63,29 @@ nine Sequel migrations: same columns, indexes and foreign keys. Migrations only 
 
 ## Changing a table
 
+These operations work on an existing table, each inside the migration's transaction:
+
+```ruby
+Spinoff.migration(2) do |schema|
+  schema.add_column(:items, :sku, :string)               # null: and default: as in create_table
+  schema.add_index(:items, :sku, unique: true)            # name: defaults to items_sku_index
+  schema.add_foreign_key(:items, :supplier_id, :suppliers) # always nullable on an existing table
+  schema.rename_column(:items, :qty, :quantity)
+  schema.drop_column(:items, :legacy)
+  schema.drop_index(:items, :sku)
+  schema.rename_table(:items, :products)
+end
+```
+
+A unique index allows any number of NULLs, so rows that existed before a new unique column
+can keep NULL there. Inserting a duplicate raises `Spinoff::UniqueConstraintViolation`. Rescue
+it around the insert to answer "already taken" (a 409 in an HTTP app); the index decides
+races, so do not check first and insert after.
+
+`Spinoff::Migrator.run(db, migrations, target: 1)` stops after migration 1. A test can migrate
+a throwaway database part way, add rows as an older release wrote them, then run the rest:
+that is how to test an upgrade.
+
 SQLite can add, drop and rename a column, but not change one. `schema.set_column_allow_null(:edits,
 :word_id)` and `set_column_not_null` rebuild the table the way SQLite documents: a new table, the
 rows, then the new one in the old one's place, with its indexes and triggers.
