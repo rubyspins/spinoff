@@ -382,16 +382,21 @@ module Spinoff
     # The first column of the first row, or nil.
     def single_value(sql, binds)
       st = statement(sql, binds)
-      value = st.step ? value_at(st, 0) : nil
-      st.reset
-      value
+      begin
+        st.step ? value_at(st, 0) : nil
+      ensure
+        st.reset # also after an error: an unreset statement keeps its transaction open
+      end
     end
 
     # Runs a statement without rows; returns the rows changed.
     def write(sql, binds)
       st = statement(sql, binds)
-      st.step
-      st.reset
+      begin
+        st.step
+      ensure
+        st.reset # also after an error: an unreset statement keeps its transaction open
+      end
       @connection.changes
     end
 

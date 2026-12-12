@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Fixed
+
+- `Database#write` and `#single_value` reset their statement when it raises, as `each_row` and `each_values` already did. On the native driver a write refused with "database is locked" kept its statement active, and after a refused `BEGIN IMMEDIATE` the connection stayed locked out of writing and read an old snapshot even once the other writer had committed. The sqlite3 gem driver was not affected. A new probe, `busy_reset`, runs in both `bin/probe` modes.
+
 ## [0.8.2] - 2026-12-12
 
 ### Fixed
