@@ -56,6 +56,7 @@ items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 - [Documentation Index](docs/README.md)
 - [Getting Started](docs/getting-started.md) (datasets, writes, transactions)
 - [Migrations](docs/migrations.md) (compiled-in migrations, backups, Sequel compatibility)
+- [Upgrading and restoring](docs/recovery.md) (the rehearsed restore runbook)
 - [Coming from Sequel](docs/coming-from-sequel.md) (what maps across, and what does not)
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
 - [Changelog](CHANGELOG.md)
