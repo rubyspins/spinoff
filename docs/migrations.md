@@ -48,7 +48,13 @@ Spinoff::Migrator.run(DB, Spinoff.migrations, backup: "#{path}.pre-#{Time.now.to
 To roll a release back, stop the app, restore the copy and start the previous binary. To roll
 back without restoring, change the schema expand/contract: add columns and tables in one
 release, start using them in the next, and drop the old ones only once no running release reads
-them, so the previous binary still runs on the new schema.
+them, so the previous binary still runs on the new schema. [recovery.md](recovery.md) is the
+rehearsed runbook: the write freeze, a failed upgrade, the restore and when a binary rollback
+is safe.
+
+One process should migrate, normally the new release before it serves. A second one running
+the same migrations at the same time waits for each migration's immediate transaction and then
+skips what the first committed; give both a busy_timeout longer than the slowest migration.
 
 The version is Sequel's `schema_info.version`, and `create_table` writes the SQL Sequel
 writes for SQLite. A database Sequel migrated therefore carries on: give each Spinoff

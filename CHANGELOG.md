@@ -6,6 +6,14 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Fixed
+
+- Two processes running the same migrations at once no longer apply one twice. Each migration now runs in an immediate transaction that reads `schema_info` again, so the second process waits and then skips what the first committed; `schema_info` is created the same way. Before, one of them failed on the duplicate change (a column that already exists), and in 2 of 10 rehearsed races the database was left at an older version than a runner reported.
+
+### Added
+
+- A rehearsed restore drill: `docs/recovery.md` (the write freeze, a failed upgrade, restoring the `backup:` copy, and when expand/contract allows a binary rollback), `test/recovery_test.rb`, and `probe/recovery.rb` in both `bin/probe` modes. The drill starts from a database Sequel migrated and filled (`test/fixtures/sequel_fixture.rb`, dumped to `probe/fixtures/sequel_app.rb`). Sequel is a test-only gem.
+
 ## [0.8.3] - 2026-12-12
 
 ### Fixed

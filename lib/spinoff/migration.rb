@@ -76,8 +76,10 @@ module Spinoff
     def self.ahead?(db, migrations) = current(db) > latest(migrations)
 
     # Applies, in version order, each migration newer than the database, up to target
-    # (default: all). Each runs in its own transaction with its version bump. Returns
-    # the version the database is at afterwards.
+    # (default: all). Each runs in its own immediate transaction with its version bump,
+    # after reading the version again, so a second process running the same migrations
+    # at the same time waits and skips what the first committed (give both a busy_timeout
+    # longer than the slowest migration). Returns the version the database is at afterwards.
     #
     # Migrations only go up; the way back is a backup. With backup: a path that does not
     # exist yet, and at least one migration pending, a consistent copy of the database is
@@ -102,17 +104,22 @@ module Spinoff
       db.run("PRAGMA foreign_keys = OFF") if enforced
       pending.each do |migration|
         begin
-          db.transaction do
-            migration.apply(Schema.new(db))
-            check_references(db, migration) if enforced
-            db[:schema_info].update(version: migration.version)
+          # Immediate, and the version read again inside: another process running the same
+          # migrations waits here, then skips what the first one committed.
+          db.transaction(immediate: true) do
+            version = current(db)
+            if migration.version > version
+              migration.apply(Schema.new(db))
+              check_references(db, migration) if enforced
+              db[:schema_info].update(version: migration.version)
+            end
           end
         rescue StandardError => e
           raise e unless backup
           raise MigrationError, "migration #{migration.version} failed: #{e.message} (#{e.class}); " \
-                                "the database is at migration #{version}, and its copy from before migrating is #{backup}"
+                                "the database is at migration #{current(db)}, and its copy from before migrating is #{backup}"
         end
-        version = migration.version
+        version = migration.version if migration.version > version
       end
       version
     ensure
@@ -146,14 +153,15 @@ module Spinoff
       end
     end
 
-    # Sequel's own table: one row, one integer column.
+    # Sequel's own table: one row, one integer column. Immediate, so two processes
+    # migrating a new database at once create it once.
     def self.create_schema_info(db)
-      unless db[:sqlite_master].where(type: "table", name: "schema_info").empty?
+      db.transaction(immediate: true) do
+        if db[:sqlite_master].where(type: "table", name: "schema_info").empty?
+          db.run(%(CREATE TABLE "schema_info" ("version" integer DEFAULT (0) NOT NULL)))
+        end
         db[:schema_info].insert(version: 0) if db[:schema_info].empty?
-        return
       end
-      db.run(%(CREATE TABLE "schema_info" ("version" integer DEFAULT (0) NOT NULL)))
-      db[:schema_info].insert(version: 0)
     end
   end
 end
