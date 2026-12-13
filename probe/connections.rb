@@ -33,14 +33,17 @@ show("new file, no options", plain)
 plain.close
 configured = app_db(path)
 show("with options", configured)
-other = Spinoff.sqlite(path)
-show("second connection, no options", other)
+# The WAL synchronous default varies by SQLite build. Request FULL alongside
+# the existing NORMAL connection and verify that each retains its own setting.
+other = Spinoff.sqlite(path, synchronous: "full")
+show("second connection, full", other)
+raise "changed first connection" unless configured.single_value("PRAGMA synchronous", []) == 1
 other.close
 configured.close
 reopened = app_db(path)
 show("reopened with options", reopened)
 reopened.close
-readonly = Spinoff.sqlite(path, readonly: true, foreign_keys: true, busy_timeout: 100)
+readonly = Spinoff.sqlite(path, readonly: true, foreign_keys: true, busy_timeout: 100, synchronous: "normal")
 show("read-only with options", readonly)
 readonly.close
 memory = Spinoff.sqlite(":memory:", foreign_keys: true)

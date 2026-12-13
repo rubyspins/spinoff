@@ -39,15 +39,16 @@ SQLite 3.43.2) and with the bundled adapter, all identical (`probe/connections.r
 | --- | --- | --- | --- | --- |
 | New file, no options | 0 | 0 | 2 (full) | delete |
 | With the recipe's options | 1 | 2000 | 1 (normal) | wal |
-| A second connection, no options | 0 | 0 | 1 | wal |
+| A second connection, `synchronous: "full"` | 0 | 0 | 2 | wal |
 | Reopened with the options | 1 | 2000 | 1 | wal |
-| Read-only, `foreign_keys:` and `busy_timeout:` | 1 | 100 | 1 | wal |
+| Read-only, `foreign_keys:`, `busy_timeout:`, `synchronous: "normal"` | 1 | 100 | 1 | wal |
 | `":memory:"` | per options | 0 | 2 | memory |
 | A child process, with the options | 1 | 2000 | 1 | wal |
 
 `journal_mode = wal` persists in the file. `foreign_keys` and `busy_timeout` never carry
-over. A second connection shows `synchronous` 1 on these builds because SQLite's
-default for WAL databases is NORMAL; ask for it explicitly rather than rely on that.
+over. The WAL default for `synchronous` varies by SQLite build. CI observed NORMAL
+with the sqlite3 gem and FULL with Ubuntu's system library. The probe explicitly
+requests FULL on a second connection and checks the first still uses NORMAL.
 
 `Spinoff::Migrator.run` turns foreign keys off while migrations run and restores the
 connection's setting afterwards, also when a migration fails.
