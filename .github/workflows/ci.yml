@@ -1,11 +1,23 @@
+# Spinoff's gates (docs/contract.md).
+#
+# test:   rake test and the CRuby side of the probe on every supported CRuby.
+# native: bin/probe (FFI to the system libsqlite3) and bin/probe --bundled-sqlite, each
+#         CRuby output against its native output byte for byte. The compiler is the
+#         Spinel revision Road pins (Road::SPINEL), built once per runner image and cached.
+#         Each mode keeps its own artifact directory (build/ffi, build/bundled).
 name: CI
 on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  SPINEL_REV: 2cee0d0120746651d799d2841bee69864037b041
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
-        ruby: ["3.3", "3.4"]
+        ruby: ["3.3", "3.4", "4.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
@@ -14,3 +26,41 @@ jobs:
           bundler-cache: true
       - run: bundle exec rake test
       - run: mkdir -p build && bundle exec ruby probe/probe.rb build/ruby.db
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      LANG: en_US.UTF-8
+      SPINEL_ROOT: ${{ github.workspace }}/../spinel
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SPINEL_ROOT }}
+          key: spinel-${{ matrix.os }}-${{ env.SPINEL_REV }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --filter=blob:none https://github.com/shogi-dojo/spinel.git "$SPINEL_ROOT"
+          git -C "$SPINEL_ROOT" checkout --detach "$SPINEL_REV"
+          make -C "$SPINEL_ROOT" deps
+          make -C "$SPINEL_ROOT" -j4
+      - run: bundle exec bin/probe
+      - run: bundle exec bin/probe --bundled-sqlite
+      - run: git diff --check
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.os }}
+          path: build/
+          retention-days: 90

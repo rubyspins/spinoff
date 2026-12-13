@@ -6,6 +6,22 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- docs/contract.md: the proposed 1.x contract. It covers stability levels, the API by
+  runtime, the exact bundled-SQLite subset (datasets, statements, transactions and
+  migrations; no models or date and time columns, which Spinel 2cee0d0120 refuses through
+  its date package), the gates and reporting.
+- CI: Ruby 4.0 joins 3.3 and 3.4. A native job runs `bin/probe` and
+  `bin/probe --bundled-sqlite` on macOS arm64 and Linux amd64 against Road's pinned
+  Spinel.
+
+### Changed
+
+- `bin/probe` writes to build/ffi, and `bin/probe --bundled-sqlite` to build/bundled.
+  Before, the two modes shared build/ and the second run overwrote the first one's
+  outputs and binaries.
+
 ### Fixed
 
 - Two processes running the same migrations at once no longer apply one twice. Each migration now runs in an immediate transaction that reads `schema_info` again, so the second process waits and then skips what the first committed; `schema_info` is created the same way. Before, one of them failed on the duplicate change (a column that already exists), and in 2 of 10 rehearsed races the database was left at an older version than a runner reported.

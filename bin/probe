@@ -1,28 +1,32 @@
 #!/bin/bash
 # Runs probe/probe.rb on CRuby, compiles it with Spinel, and requires the native output
 # to equal the CRuby output byte for byte. Needs SPINEL_ROOT (a built Spinel checkout).
+# Each driver writes to its own directory, build/ffi or build/bundled, so running one mode
+# never overwrites the other's outputs and binaries.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-mkdir -p build
 spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"
 "$spinel" --version
 flags=(--strict-require)
+out=build/ffi
 probes=(probe models date_columns contention connections with_uri busy_reset recovery)
 if [[ ${1:-} == --bundled-sqlite ]]; then
   flags+=(-D SPINOFF_BUNDLED_SQLITE)
   probes=(probe contention connections with_uri busy_reset recovery)
+  out=build/bundled
   shift
 fi
 if [[ $# -ne 0 ]]; then
   echo "Usage: bin/probe [--bundled-sqlite]" >&2
   exit 2
 fi
+mkdir -p "$out"
 for probe in "${probes[@]}"; do
-  rm -f build/ruby.db* build/native.db*
-  ruby "probe/$probe.rb" build/ruby.db > "build/$probe.ruby.txt"
-  "$spinel" "${flags[@]}" "probe/$probe.rb" -o "build/$probe"
-  "build/$probe" build/native.db > "build/$probe.native.txt"
-  diff -u "build/$probe.ruby.txt" "build/$probe.native.txt"
-  echo "$probe: $(wc -l < "build/$probe.ruby.txt" | tr -d ' ') lines match"
+  rm -f "$out"/ruby.db* "$out"/native.db*
+  ruby "probe/$probe.rb" "$out/ruby.db" > "$out/$probe.ruby.txt"
+  "$spinel" "${flags[@]}" "probe/$probe.rb" -o "$out/$probe"
+  "$out/$probe" "$out/native.db" > "$out/$probe.native.txt"
+  diff -u "$out/$probe.ruby.txt" "$out/$probe.native.txt"
+  echo "$probe: $(wc -l < "$out/$probe.ruby.txt" | tr -d ' ') lines match"
 done

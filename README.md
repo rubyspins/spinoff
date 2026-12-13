@@ -27,7 +27,9 @@ bundle add spin-off
 On CRuby, Spinoff uses the sqlite3 gem. The default Spinel build calls libsqlite3 through FFI.
 For datasets and migrations, `spinel -D SPINOFF_BUNDLED_SQLITE app.rb` selects Spinel's bundled
 sqlite3 package while keeping the same API and SQLite migration history.
-Use the default FFI adapter for native apps that use `Spinoff::Model`.
+Use the default FFI adapter for native apps that use `Spinoff::Model` or `:date`/`:datetime`
+columns: under the bundled package Spinel refuses both ([docs/contract.md](docs/contract.md)
+lists the exact bundled subset).
 
 ## Quick start
 
