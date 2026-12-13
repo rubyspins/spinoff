@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-24.04]
+        os: [macos-15, ubuntu-24.04] # arm64 and amd64, as in Road
     runs-on: ${{ matrix.os }}
     env:
       LANG: en_US.UTF-8
