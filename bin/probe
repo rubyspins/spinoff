@@ -25,7 +25,11 @@ mkdir -p "$out"
 for probe in "${probes[@]}"; do
   rm -f "$out"/ruby.db* "$out"/native.db*
   ruby "probe/$probe.rb" "$out/ruby.db" > "$out/$probe.ruby.txt"
-  "$spinel" "${flags[@]}" "probe/$probe.rb" -o "$out/$probe"
+  if [[ ! -s "$out/$probe.ruby.txt" ]]; then
+    echo "$probe: empty CRuby reference output" >&2
+    exit 1
+  fi
+  "$spinel" "${flags[@]}" "probe/$probe.rb" -o "$out/$probe" 2>&1 | tee "$out/$probe.build.log"
   "$out/$probe" "$out/native.db" > "$out/$probe.native.txt"
   diff -u "$out/$probe.ruby.txt" "$out/$probe.native.txt"
   echo "$probe: $(wc -l < "$out/$probe.ruby.txt" | tr -d ' ') lines match"

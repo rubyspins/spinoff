@@ -12,8 +12,8 @@ not a port of Sequel and shares no code with it.
   placeholders.
 - **Migrations compiled into the binary:** a literal list that continues Sequel's
   `schema_info`, so a database Sequel migrated carries on where it stopped.
-- **One source, two runtimes:** 39 tests on CRuby, and a parity probe whose CRuby and
-  native output must match line for line (`bin/probe`: 54 lines).
+- **One source, two runtimes:** the test suite runs on CRuby. `bin/probe` compares CRuby
+  and native output byte for byte for each supported probe.
 
 ## Install
 
@@ -27,8 +27,8 @@ bundle add spin-off
 On CRuby, Spinoff uses the sqlite3 gem. The default Spinel build calls libsqlite3 through FFI.
 For datasets and migrations, `spinel -D SPINOFF_BUNDLED_SQLITE app.rb` selects Spinel's bundled
 sqlite3 package while keeping the same API and SQLite migration history.
-Use the default FFI adapter for native apps that use `Spinoff::Model` or `:date`/`:datetime`
-columns: under the bundled package Spinel refuses both ([docs/contract.md](docs/contract.md)
+Use the default FFI adapter for native apps that use `Spinoff::Model` including typed date and
+datetime attributes. The bundled build refuses the model and date probes ([docs/contract.md](docs/contract.md)
 lists the exact bundled subset).
 
 ## Quick start

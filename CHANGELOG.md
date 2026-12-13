@@ -18,6 +18,9 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Changed
 
+- Native CI verifies the pinned compiler, rejects empty reference output and saves
+  parity results and compiler logs without uploading databases or executables.
+
 - `bin/probe` writes to build/ffi, and `bin/probe --bundled-sqlite` to build/bundled.
   Before, the two modes shared build/ and the second run overwrote the first one's
   outputs and binaries.
