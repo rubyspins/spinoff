@@ -62,6 +62,15 @@ class NestedReadsTest < Minitest::Test
     assert_equal [1, 2], ids
   end
 
+  def test_mutating_the_callers_sql_does_not_strand_a_lease
+    [:each_values, :each_row].each do |method|
+      sql = IDS.dup
+      @db.public_send(method, sql, []) { sql << " "; break }
+      assert_equal 1, @db.single_value(IDS, [])
+    end
+    # teardown closes the database and would raise if a lease remained.
+  end
+
   def test_nested_query_with_different_binds
     names = []
     @db.each_row(BY_ID, [1]) do |outer|

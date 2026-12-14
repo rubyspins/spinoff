@@ -356,6 +356,7 @@ module Spinoff
 
     # Each row of sql with binds, as an Array of its values in SELECT order.
     def each_values(sql, binds)
+      sql = sql.dup
       st = acquire(sql)
       begin
         bind(st, binds)
@@ -368,6 +369,7 @@ module Spinoff
 
     # Each row of sql with binds, as a Hash keyed by column name.
     def each_row(sql, binds)
+      sql = sql.dup
       st = acquire(sql)
       names = nil
       begin
@@ -396,6 +398,7 @@ module Spinoff
 
     # The first column of the first row, or nil.
     def single_value(sql, binds)
+      sql = sql.dup
       st = acquire(sql)
       begin
         bind(st, binds)
@@ -407,6 +410,7 @@ module Spinoff
 
     # Runs a statement without rows; returns the rows changed.
     def write(sql, binds)
+      sql = sql.dup
       st = acquire(sql)
       begin
         bind(st, binds)
@@ -444,6 +448,8 @@ module Spinoff
       nil
     end
 
+    # Callers snapshot SQL before acquiring. A callback may edit the original String
+    # before ensure releases the lease, which must still use the original cache key.
     # The statement for sql, reset and leased to the caller until release. The cached one
     # is used unless a query still running further up the stack holds it (a nested query
     # with the same SQL text, from a row callback): then a temporary statement, so the
