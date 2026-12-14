@@ -10,10 +10,10 @@ spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"
 "$spinel" --version
 flags=(--strict-require)
 out=build/ffi
-probes=(probe models date_columns contention connections with_uri busy_reset recovery nested_reads)
+probes=(probe models date_columns contention connections with_uri busy_reset recovery nested_reads transactions)
 if [[ ${1:-} == --bundled-sqlite ]]; then
   flags+=(-D SPINOFF_BUNDLED_SQLITE)
-  probes=(probe contention connections with_uri busy_reset recovery nested_reads)
+  probes=(probe contention connections with_uri busy_reset recovery nested_reads transactions)
   out=build/bundled
   shift
 fi
