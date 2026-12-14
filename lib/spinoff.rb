@@ -384,6 +384,16 @@ module Spinoff
       nil
     end
 
+    # Every row of sql with binds, in order, as an Array of Hashes keyed by column name
+    # (each_row's rows); [] when there are none. Values bind as each_row binds them, never
+    # into the SQL text. It holds the whole result in memory: use each_row to stream a
+    # large one, and a dataset (db[:table].where(...).all) when the query fits one.
+    def fetch_all(sql, binds = [])
+      rows = []
+      each_row(sql, binds) { |row| rows << row }
+      rows
+    end
+
     # The first column of the first row, or nil.
     def single_value(sql, binds)
       st = acquire(sql)
