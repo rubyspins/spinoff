@@ -300,6 +300,7 @@ module Spinoff
       @connection = connection
       @depth = 0
       @statements = {}
+      @leased = {} # SQL text whose cached statement a running query is still stepping
     end
 
     def [](table) = Dataset.new(self, table.to_s)
@@ -353,20 +354,22 @@ module Spinoff
 
     # Each row of sql with binds, as an Array of its values in SELECT order.
     def each_values(sql, binds)
-      st = statement(sql, binds)
+      st = acquire(sql)
       begin
+        bind(st, binds)
         yield (0...st.column_count).map { |i| value_at(st, i) } while st.step
       ensure
-        st.reset
+        release(sql, st)
       end
       nil
     end
 
     # Each row of sql with binds, as a Hash keyed by column name.
     def each_row(sql, binds)
-      st = statement(sql, binds)
+      st = acquire(sql)
       names = nil
       begin
+        bind(st, binds)
         while st.step
           names ||= (0...st.column_count).map { |i| st.column_name(i) }
           row = {}
@@ -374,28 +377,30 @@ module Spinoff
           yield row
         end
       ensure
-        st.reset # also when the block raises: an open statement would hold its snapshot
+        release(sql, st) # also when the block raises: an open statement would hold its snapshot
       end
       nil
     end
 
     # The first column of the first row, or nil.
     def single_value(sql, binds)
-      st = statement(sql, binds)
+      st = acquire(sql)
       begin
+        bind(st, binds)
         st.step ? value_at(st, 0) : nil
       ensure
-        st.reset # also after an error: an unreset statement keeps its transaction open
+        release(sql, st) # also after an error: an unreset statement keeps its transaction open
       end
     end
 
     # Runs a statement without rows; returns the rows changed.
     def write(sql, binds)
-      st = statement(sql, binds)
+      st = acquire(sql)
       begin
+        bind(st, binds)
         st.step
       ensure
-        st.reset # also after an error: an unreset statement keeps its transaction open
+        release(sql, st) # also after an error: an unreset statement keeps its transaction open
       end
       @connection.changes
     end
@@ -417,11 +422,27 @@ module Spinoff
       nil
     end
 
-    def statement(sql, binds)
+    # The statement for sql, reset and leased to the caller until release. The cached one
+    # is used unless a query still running further up the stack holds it (a nested query
+    # with the same SQL text, from a row callback): then a temporary statement, so the
+    # outer cursor keeps its place. Every acquire is paired with release in an ensure.
+    def acquire(sql)
+      return @connection.prepare(sql) if @leased[sql]
       st = (@statements[sql] ||= @connection.prepare(sql))
       st.reset
-      bind(st, binds)
+      @leased[sql] = true
       st
+    end
+
+    # Resets the cached statement and ends its lease, or finalizes a temporary one.
+    def release(sql, st)
+      if @statements[sql] == st
+        @leased.delete(sql)
+        st.reset
+      else
+        st.close
+      end
+      nil
     end
 
     def bind(st, binds)
