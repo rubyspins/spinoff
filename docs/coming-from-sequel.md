@@ -8,6 +8,7 @@
 | `first`, `all`, `each`, `count`, `get`, `empty?`, `insert`, `update`, `delete`, `sql` | Same |
 | `where(day: from..to)`, `reverse_order`, `select_map`, `map` | Same |
 | `where { price > 100 }` (virtual rows) | `where("price > ?", 100)` |
+| `DB.fetch("SELECT … ?", x).all`, `DB.fetch(…).each` (raw SQL) | `DB.fetch_all("SELECT … ?", [x])` returns the rows (an Array, not a dataset: nothing chains); `DB.each_row(sql, [x]) { \|row\| }` streams them |
 | `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit("coalesce(\"category\", ?)", value)` |
 | `insert_conflict(target:, update:, update_where:)` | Same; `Spinoff.excluded(:col)` for `Sequel[:excluded][:col]`, and `update_where:` takes `Spinoff.lit` |
 | `join(:users, id: :user_id)`, `left_join` | Same |

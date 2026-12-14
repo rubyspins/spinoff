@@ -70,7 +70,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 
 | API | Notes |
 |---|---|
-| `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:` and `synchronous:` |
+| `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:` and `synchronous:` |
 | `db.transaction(immediate: false, rollback: false)` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints |
 | `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join` | |
 | `all`, `each`, `first`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil |
