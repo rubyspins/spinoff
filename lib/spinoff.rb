@@ -300,6 +300,7 @@ module Spinoff
       @connection = connection
       @depth = 0
       @statements = {}
+      @leased = {} # SQL text whose cached statement a running query is still stepping
     end
 
     def [](table) = Dataset.new(self, table.to_s)
@@ -343,8 +344,10 @@ module Spinoff
       end
     end
 
-    # Finalizes the cached statements and closes the connection.
+    # Finalizes the cached statements and closes the connection. Refused from inside a
+    # query's row callback: the running query's statement would be finalized under it.
     def close
+      raise SQLiteError, "close called while a query is running" unless @leased.empty?
       @statements.each_value { |st| st.close }
       @statements.clear
       @connection.close
@@ -353,20 +356,24 @@ module Spinoff
 
     # Each row of sql with binds, as an Array of its values in SELECT order.
     def each_values(sql, binds)
-      st = statement(sql, binds)
+      sql = sql.dup
+      st = acquire(sql)
       begin
+        bind(st, binds)
         yield (0...st.column_count).map { |i| value_at(st, i) } while st.step
       ensure
-        st.reset
+        release(sql, st)
       end
       nil
     end
 
     # Each row of sql with binds, as a Hash keyed by column name.
     def each_row(sql, binds)
-      st = statement(sql, binds)
+      sql = sql.dup
+      st = acquire(sql)
       names = nil
       begin
+        bind(st, binds)
         while st.step
           names ||= (0...st.column_count).map { |i| st.column_name(i) }
           row = {}
@@ -374,28 +381,32 @@ module Spinoff
           yield row
         end
       ensure
-        st.reset # also when the block raises: an open statement would hold its snapshot
+        release(sql, st) # also when the block raises: an open statement would hold its snapshot
       end
       nil
     end
 
     # The first column of the first row, or nil.
     def single_value(sql, binds)
-      st = statement(sql, binds)
+      sql = sql.dup
+      st = acquire(sql)
       begin
+        bind(st, binds)
         st.step ? value_at(st, 0) : nil
       ensure
-        st.reset # also after an error: an unreset statement keeps its transaction open
+        release(sql, st) # also after an error: an unreset statement keeps its transaction open
       end
     end
 
     # Runs a statement without rows; returns the rows changed.
     def write(sql, binds)
-      st = statement(sql, binds)
+      sql = sql.dup
+      st = acquire(sql)
       begin
+        bind(st, binds)
         st.step
       ensure
-        st.reset # also after an error: an unreset statement keeps its transaction open
+        release(sql, st) # also after an error: an unreset statement keeps its transaction open
       end
       @connection.changes
     end
@@ -417,9 +428,32 @@ module Spinoff
       nil
     end
 
-    def statement(sql, binds)
+    # Callers snapshot SQL before acquiring. A callback may edit the original String
+    # before ensure releases the lease, which must still use the original cache key.
+    # The statement for sql, reset and leased to the caller until release. The cached one
+    # is used unless a query still running further up the stack holds it (a nested query
+    # with the same SQL text, from a row callback): then a temporary statement, so the
+    # outer cursor keeps its place. Every acquire is paired with release in an ensure.
+    def acquire(sql)
+      return @connection.prepare(sql) if @leased[sql]
       st = (@statements[sql] ||= @connection.prepare(sql))
       st.reset
+      @leased[sql] = true
+      st
+    end
+
+    # Resets the cached statement and ends its lease, or finalizes a temporary one.
+    def release(sql, st)
+      if @statements[sql] == st
+        @leased.delete(sql)
+        st.reset
+      else
+        st.close
+      end
+      nil
+    end
+
+    def bind(st, binds)
       binds.each_with_index do |value, i|
         case value
         when nil then st.bind_null(i + 1)
@@ -432,7 +466,7 @@ module Spinoff
         else st.bind_text(i + 1, value.to_s)
         end
       end
-      st
+      nil
     end
 
     def value_at(st, i)

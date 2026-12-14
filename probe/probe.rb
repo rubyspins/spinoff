@@ -145,6 +145,14 @@ show "group_and_count", plays.where(user_id: 1).group_and_count(:day).order(:day
 show "having", plays.where(user_id: 1).group(:term).select(:term, Spinoff.as(Spinoff.function(:min, :at), :first_at))
                     .having("min(\"at\") >= ?", 15).all
 show "having count", plays.group(:term).having("count(*) > ?", 1).count
+# A query with the same SQL inside a row callback keeps the outer cursor in place
+# (probe/nested_reads.rb covers the cases one by one).
+nested = []
+DB[:plays].order(:at).select(:at).each do |row|
+  nested << [row["at"], DB[:plays].order(:at).select(:at).all.length]
+  break if nested.length > 8
+end
+show "nested", nested
 
 backup_path = "#{path}.pre-4"
 File.delete(backup_path) if File.exist?(backup_path)

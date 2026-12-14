@@ -6,15 +6,19 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
-### Added
+### Fixed
 
-- `lib/spin-off.rb`, which loads `spinoff`. A bare `gem "spin-off"` now loads Spinoff through `Bundler.require`. Before, Bundler looked for `spin-off` and `spin/off`, found neither and loaded nothing, so `Spinoff.sqlite` was undefined unless the Gemfile said `require: "spinoff"`. That option still works. `require "spinoff"` stays the library's name in code and in Spinel builds.
+- A query run from another query's row callback with the same SQL text no longer resets the outer cursor. Before, `each_row`, `each_values` and Dataset#each started the outer loop over (ids 1, 1, 2), and a lookup repeated on every row never finished. The cached statement now stays leased to the running query, and a nested one gets a temporary statement that is finalized when it exits, also after `break`, a raised error or a failed bind. `probe/nested_reads.rb` checks it natively with both drivers (docs/concurrency.md, "Cursors").
+- `Database#close` from inside a query's row callback raises `SQLiteError` ("close called while a query is running") instead of finalizing the running statement under it, which crashed the native binary.
+- The native driver raises `SQLiteError` for a bind SQLite refuses, such as more values than `?` placeholders. Before, it ran the statement without them, while the sqlite3 gem raised its own `SQLite3::RangeException`, which now also arrives as `Spinoff::SQLiteError`.
 
 ### Changed
 
 - Versions: main's `Spinoff::VERSION` is now `0.8.4.dev`, and `bin/package` builds the committed HEAD as `0.8.4.dev.N.gSHA` (N counts the commits), with the same bytes for the same commit. A release version is built only from its tag. Before this, main said 0.8.3 while differing from the v0.8.3 tag. Road's supported range (`>= 0.8.3, < 0.9`) takes releases only; name a `.dev` package's exact version to try it.
 
 ### Added
+
+- `lib/spin-off.rb`, which loads `spinoff`. A bare `gem "spin-off"` now loads Spinoff through `Bundler.require`. Before, Bundler looked for `spin-off` and `spin/off`, found neither and loaded nothing, so `Spinoff.sqlite` was undefined unless the Gemfile said `require: "spinoff"`. That option still works. `require "spinoff"` stays the library's name in code and in Spinel builds.
 
 - docs/contract.md: the proposed 1.x contract. It covers stability levels, the API by
   runtime, the exact bundled-SQLite subset (datasets, statements, transactions and
