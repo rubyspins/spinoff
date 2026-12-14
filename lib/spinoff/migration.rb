@@ -130,8 +130,7 @@ module Spinoff
     # them on, dropping the old one would delete or refuse the rows that refer to it. So each
     # migration is checked as a whole before it is committed.
     def self.check_references(db, migration)
-      broken = []
-      db.each_values("PRAGMA foreign_key_check", []) { |row| broken << "#{row[0]} row #{row[1]} refers to no #{row[2]}" }
+      broken = db.fetch_values("PRAGMA foreign_key_check", []).map { |row| "#{row[0]} row #{row[1]} refers to no #{row[2]}" }
       return if broken.empty?
       raise ForeignKeyConstraintViolation, "migration #{migration.version}: #{broken.first(3).join("; ")}"
     end

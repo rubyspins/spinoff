@@ -8,6 +8,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- Optional per-database instrumentation hooks (`db.observer = sink`, `db.observer`, `db.observer_errors`) matching the profiling contract v1 with no dependency on `spin-profiler` or `road`. Tracks single logical queries across prepare/cache (`hit`, `miss`, `temporary` reentrant lease, `unknown` for direct `run`), bind, step and reset using bounded opaque integer statement IDs, separates streaming row-callback time via `phase("row")`, traces transactions and savepoints with depth and outcomes without counting transaction control SQL as queries, isolates observer errors and recursion, and skips all profiling work when `observer` is `nil`. Checked by `test/observer_test.rb` and `probe/observer.rb` on CRuby, native FFI and bundled SQLite (docs/contract.md, "Instrumentation").
+
 - `db.fetch_all(sql, binds = [])`: every row of a raw query, in order, as the Array of Hashes `each_row` yields one by one; `[]` when there are none. Values bind as in `each_row`, never into the SQL. It holds the whole result in memory, so `each_row` stays the way to stream a large one, and a dataset's `.all` the way when the query fits a dataset. It replaces the `rows = []; db.each_row(...) { |r| rows << r }` pattern (Workshop Desk has three). Named `fetch_all`, not `fetch`, because Sequel's `DB.fetch` returns a chainable dataset and this returns rows.
 
 ### Fixed

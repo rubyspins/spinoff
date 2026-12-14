@@ -41,6 +41,7 @@ block), and the listed passing probes do not reach them.
 | recovery | migrations (add_column, run, set_column_not_null, create_table), restore drill, two migrators racing | ✓ 31 |
 | nested_reads | a query run from another one's row callback, bind and close errors | ✓ 13 |
 | transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 32 |
+| observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
 | date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
 
@@ -148,6 +149,33 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - **`:datetime`:** reads as UTC `Time`. Spinoff writes Time values as `YYYY-MM-DD HH:MM:SS.ffffff` in UTC.
 - **BLOB:** reads as a binary String.
 - Checked by `probe/date_columns.rb` and `test/model_test.rb`, on CRuby and native FFI.
+
+### Instrumentation (`Database#observer`): experimental on all three runtimes
+
+Each `Database` holds one optional observer (`db.observer = sink`, default `nil`; `nil` detaches).
+Spinoff has no dependency on `spin-profiler` or `road`, calls plain methods only, and skips
+all ID assignment, SQL classification and callbacks when `observer` is `nil`.
+
+- **Callbacks**: `hello("spinoff", "query,transaction,rows,phase")`, `query_start(statement, operation, cache, source)`,
+  `query_finish(rows, outcome)`, `phase_start("row")`, `phase_finish(outcome)`, `transaction_start(depth, source)`,
+  `transaction_finish(outcome)`.
+- **Redaction**: arguments are integers and allowlisted strings only — never SQL text, bind values,
+  paths, exception messages or handles. `statement` is a bounded per-database integer ID (at most
+  1024 distinct SQL texts; overflow emits `0`). `source` is `""`.
+- **Queries**: one logical span across prepare/cache, bind, step and reset. `cache` is `"hit"`,
+  `"miss"`, `"temporary"` (reentrant lease while an outer cursor holds the same SQL) or `"unknown"`
+  (direct `db.run`, including multi-statement batches, which count as one query with `rows: -1`).
+  Materializing reads (`all`, `first`, `fetch_all`, `select_map`, `Model.all`) emit only query events;
+  streaming row callbacks (`each_row`, `each_values`, `Dataset#each`, `Dataset#map`) bracket `yield`
+  with `phase("row")` so callback time separates from SQL time.
+- **Transactions**: `BEGIN`, `SAVEPOINT`, `COMMIT`, `RELEASE` and `ROLLBACK` emit only
+  `transaction_start(depth, "")` / `transaction_finish(outcome)` (`"ok"`, `"rollback"` or `"error"`
+  for failed `BEGIN`/`COMMIT`), never query events.
+- **Isolation**: each span finishes on the observer that saw its start. `StandardError` raised by
+  an observer is rescued and counted in `db.observer_errors`; callbacks made while an observer is
+  running on the same `Database` do not re-enter it. `DatabaseBusy` currently maps to `"error"`
+  (elapsed query time is total wall time, not measured lock wait).
+- Checked by `test/observer_test.rb` and `probe/observer.rb` on CRuby, native FFI and bundled SQLite.
 
 ## Gates
 

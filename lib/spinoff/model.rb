@@ -196,7 +196,7 @@ module Spinoff
     def eager(*names) = ModelDataset.new(@model, @rows, @eager + names)
 
     def all
-      records = @rows.map { |row| @model.load(row) }
+      records = @rows.all.map { |row| @model.load(row) }
       @eager.each { |name| @model.load_association(records, name) }
       records
     end
@@ -447,7 +447,7 @@ module Spinoff
 
     def self.schema_problems
       actual = {}
-      db.each_row("PRAGMA table_info(#{Spinoff.quote(table_name)})", []) { |row| actual[row["name"]] = row }
+      db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table_name)})").each { |row| actual[row["name"]] = row }
       return ["#{name}: no table #{table_name}"] if actual.empty?
       found = (actual.keys - columns.keys).map { |column| "#{name}: #{table_name}.#{column} has no column in the class" }
       columns.each do |column, declared|

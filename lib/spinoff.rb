@@ -296,18 +296,51 @@ module Spinoff
   end
 
   class Database
+    MAX_STATEMENT_IDS = 1024
+
+    attr_reader :observer, :observer_errors
+
     def initialize(connection)
       @connection = connection
       @depth = 0
       @statements = {}
       @leased = {} # SQL text whose cached statement a running query is still stepping
+      @observer = nil
+      @observer_errors = 0
+      @observing = false
+      @statement_ids = {}
+      @statement_ops = {}
+      @next_statement_id = 0
+    end
+
+    # Boot-time instrumentation observer (default nil). nil detaches; spans already open
+    # finish on the observer that saw them start.
+    def observer=(sink)
+      @observer = sink
+      notify_hello(sink) unless sink.nil? || @observing
+      sink
     end
 
     def [](table) = Dataset.new(self, table.to_s)
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run(sql)
-      @connection.exec(sql)
+      sink = active_observer
+      if sink.nil?
+        @connection.exec(sql)
+        return nil
+      end
+      key = sql.dup
+      notify_query_start(sink, key, "unknown")
+      outcome = "ok"
+      begin
+        @connection.exec(key)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
+      ensure
+        notify_query_finish(sink, -1, outcome)
+      end
       nil
     end
 
@@ -326,21 +359,42 @@ module Spinoff
     def transaction(immediate: false, rollback: false)
       depth = @depth
       savepoint = "spinoff_#{depth}"
-      @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : immediate ? "BEGIN IMMEDIATE" : "BEGIN")
+      sink = active_observer
+      notify_transaction_start(sink, depth + 1) unless sink.nil?
+      outcome = "error"
+      begin
+        @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : immediate ? "BEGIN IMMEDIATE" : "BEGIN")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        notify_transaction_finish(sink, "error") unless sink.nil?
+        raise e
+      end
       @depth = depth + 1
       open = true
+      committing = false
       begin
         result = yield
+        committing = true
         finish(depth, savepoint, rollback)
         open = false
+        outcome = rollback ? "rollback" : "ok"
         result
       rescue Exception => e # rubocop:disable Lint/RescueException
         undo(depth, savepoint)
         open = false
+        outcome = committing ? "error" : "rollback"
         raise e
       ensure
         @depth = depth
-        finish_after_jump(depth, savepoint, rollback) if open # left by return, break or throw
+        if open # left by return, break or throw
+          begin
+            finish_after_jump(depth, savepoint, rollback)
+            outcome = rollback ? "rollback" : "ok"
+          ensure
+            notify_transaction_finish(sink, outcome) unless sink.nil?
+          end
+        else
+          notify_transaction_finish(sink, outcome) unless sink.nil?
+        end
       end
     end
 
@@ -350,6 +404,8 @@ module Spinoff
       raise SQLiteError, "close called while a query is running" unless @leased.empty?
       @statements.each_value { |st| st.close }
       @statements.clear
+      @statement_ids.clear
+      @statement_ops.clear
       @connection.close
       nil
     end
@@ -357,12 +413,20 @@ module Spinoff
     # Each row of sql with binds, as an Array of its values in SELECT order.
     def each_values(sql, binds)
       sql = sql.dup
-      st = acquire(sql)
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      rows = 0
+      outcome = "ok"
       begin
-        bind(st, binds)
-        yield (0...st.column_count).map { |i| value_at(st, i) } while st.step
+        while st.step
+          rows += 1
+          yield_row(sink, (0...st.column_count).map { |i| value_at(st, i) }) { |values| yield values }
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
       ensure
-        release(sql, st)
+        finish_statement(sink, sql, st, rows, outcome)
       end
       nil
     end
@@ -370,18 +434,22 @@ module Spinoff
     # Each row of sql with binds, as a Hash keyed by column name.
     def each_row(sql, binds)
       sql = sql.dup
-      st = acquire(sql)
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
       names = nil
+      rows = 0
+      outcome = "ok"
       begin
-        bind(st, binds)
         while st.step
-          names ||= (0...st.column_count).map { |i| st.column_name(i) }
-          row = {}
-          names.each_with_index { |name, i| row[name] = value_at(st, i) }
-          yield row
+          names ||= column_names(st)
+          rows += 1
+          yield_row(sink, row_hash(st, names)) { |row| yield row }
         end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
       ensure
-        release(sql, st) # also when the block raises: an open statement would hold its snapshot
+        finish_statement(sink, sql, st, rows, outcome) # also when the block raises: an open statement would hold its snapshot
       end
       nil
     end
@@ -391,39 +459,297 @@ module Spinoff
     # into the SQL text. It holds the whole result in memory: use each_row to stream a
     # large one, and a dataset (db[:table].where(...).all) when the query fits one.
     def fetch_all(sql, binds = [])
+      sql = sql.dup
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      names = nil
       rows = []
-      each_row(sql, binds) { |row| rows << row }
+      outcome = "ok"
+      begin
+        while st.step
+          names ||= column_names(st)
+          rows << row_hash(st, names)
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
+      ensure
+        finish_statement(sink, sql, st, rows.length, outcome)
+      end
+      rows
+    end
+
+    # Every row of sql with binds, in order, as an Array of value Arrays. Used by Dataset
+    # column readers so materializing reads emit one query span without per-row callback phases.
+    def fetch_values(sql, binds = [])
+      sql = sql.dup
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      rows = []
+      outcome = "ok"
+      begin
+        rows << (0...st.column_count).map { |i| value_at(st, i) } while st.step
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
+      ensure
+        finish_statement(sink, sql, st, rows.length, outcome)
+      end
       rows
     end
 
     # The first column of the first row, or nil.
     def single_value(sql, binds)
       sql = sql.dup
-      st = acquire(sql)
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      rows = 0
+      outcome = "ok"
       begin
-        bind(st, binds)
-        st.step ? value_at(st, 0) : nil
+        return nil unless st.step
+        rows = 1
+        value_at(st, 0)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
       ensure
-        release(sql, st) # also after an error: an unreset statement keeps its transaction open
+        finish_statement(sink, sql, st, rows, outcome) # also after an error: an unreset statement keeps its transaction open
       end
     end
 
     # Runs a statement without rows; returns the rows changed.
     def write(sql, binds)
       sql = sql.dup
-      st = acquire(sql)
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      rows = -1
+      outcome = "ok"
       begin
-        bind(st, binds)
         st.step
+        rows = @connection.changes
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
       ensure
-        release(sql, st) # also after an error: an unreset statement keeps its transaction open
+        finish_statement(sink, sql, st, rows, outcome) # also after an error: an unreset statement keeps its transaction open
       end
-      @connection.changes
+      rows
     end
 
     def last_insert_id = @connection.last_insert_id
 
     private
+
+    def active_observer
+      sink = @observer
+      return nil if sink.nil? || @observing
+      sink
+    end
+
+    def cache_state(sql)
+      return "temporary" if @leased[sql]
+      @statements.key?(sql) ? "hit" : "miss"
+    end
+
+    def statement_id(sql)
+      found = @statement_ids[sql]
+      return found if found
+      return 0 if @statement_ids.size >= MAX_STATEMENT_IDS
+      @next_statement_id += 1
+      @statement_ids[sql] = @next_statement_id
+      @statement_ops[sql] = classify_operation(sql)
+      @next_statement_id
+    end
+
+    def statement_operation(sql, id)
+      return classify_operation(sql) if id == 0
+      @statement_ops[sql]
+    end
+
+    def notify_hello(sink)
+      @observing = true
+      begin
+        sink.hello("spinoff", "query,transaction,rows,phase")
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    def notify_query_start(sink, sql, cache)
+      id = statement_id(sql)
+      op = statement_operation(sql, id)
+      @observing = true
+      begin
+        sink.query_start(id, op, cache, "")
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    def notify_query_finish(sink, rows, outcome)
+      @observing = true
+      begin
+        sink.query_finish(rows, outcome)
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    def notify_phase_start(sink, name)
+      @observing = true
+      begin
+        sink.phase_start(name)
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    def notify_phase_finish(sink, outcome)
+      @observing = true
+      begin
+        sink.phase_finish(outcome)
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    def notify_transaction_start(sink, depth)
+      @observing = true
+      begin
+        sink.transaction_start(depth, "")
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    def notify_transaction_finish(sink, outcome)
+      @observing = true
+      begin
+        sink.transaction_finish(outcome)
+      rescue StandardError
+        @observer_errors += 1
+      ensure
+        @observing = false
+      end
+      nil
+    end
+
+    # Maps the leading SQL verb to the profiling contract's allowlist, skipping leading
+    # whitespace, semicolons and SQL comments. Never exposes SQL text.
+    def classify_operation(sql)
+      i = skip_sql_trivia(sql, 0)
+      word, next_i = sql_word_at(sql, i)
+      return "other" if word.empty?
+      case word
+      when "select", "values" then "select"
+      when "insert", "replace" then "insert"
+      when "update" then "update"
+      when "delete" then "delete"
+      when "begin" then "begin"
+      when "commit", "end" then "commit"
+      when "rollback" then "rollback"
+      when "savepoint", "release" then "savepoint"
+      when "create", "alter", "drop" then "ddl"
+      when "pragma" then "pragma"
+      when "with" then classify_cte_operation(sql, next_i)
+      else "other"
+      end
+    end
+
+    def classify_cte_operation(sql, i)
+      len = sql.bytesize
+      depth = 0
+      while i < len
+        i = skip_sql_trivia(sql, i)
+        break if i >= len
+        b = sql.getbyte(i)
+        if b == 40 # (
+          depth += 1
+          i += 1
+        elsif b == 41 # )
+          depth -= 1 if depth > 0
+          i += 1
+        elsif b == 39 || b == 34 || b == 96 # ', ", `
+          quote = b
+          i += 1
+          while i < len
+            if sql.getbyte(i) == quote
+              i += 1
+              break unless i < len && sql.getbyte(i) == quote
+            end
+            i += 1
+          end
+        elsif b == 91 # [
+          i += 1
+          i += 1 while i < len && sql.getbyte(i) != 93
+          i += 1 if i < len
+        elsif sql_letter?(b)
+          word, i = sql_word_at(sql, i)
+          if depth == 0
+            case word
+            when "select", "values" then return "select"
+            when "insert", "replace" then return "insert"
+            when "update" then return "update"
+            when "delete" then return "delete"
+            end
+          end
+        else
+          i += 1
+        end
+      end
+      "other"
+    end
+
+    def skip_sql_trivia(sql, i)
+      len = sql.bytesize
+      while i < len
+        b = sql.getbyte(i)
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 59 # space, \t, \n, \r, ;
+          i += 1
+        elsif b == 45 && i + 1 < len && sql.getbyte(i + 1) == 45 # --
+          i += 2
+          i += 1 while i < len && sql.getbyte(i) != 10
+        elsif b == 47 && i + 1 < len && sql.getbyte(i + 1) == 42 # /*
+          i += 2
+          while i + 1 < len && !(sql.getbyte(i) == 42 && sql.getbyte(i + 1) == 47)
+            i += 1
+          end
+          i = i + 1 < len ? i + 2 : len
+        else
+          break
+        end
+      end
+      i
+    end
+
+    def sql_letter?(b)
+      (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+    end
+
+    def sql_word_at(sql, i)
+      len = sql.bytesize
+      start = i
+      i += 1 while i < len && sql_letter?(sql.getbyte(i))
+      [sql.byteslice(start, i - start).downcase, i]
+    end
 
     # A block left by return, break or throw commits (or rolls back with rollback: true),
     # as a normal end does. When that COMMIT fails, the transaction is undone as after an
@@ -460,6 +786,50 @@ module Spinoff
       st.reset
       @leased[sql] = true
       st
+    end
+
+    # Acquires sql's statement and binds it, opening a query span when sink is set.
+    def start_statement(sink, sql, binds)
+      notify_query_start(sink, sql, cache_state(sql)) unless sink.nil?
+      st = nil
+      begin
+        st = acquire(sql)
+        bind(st, binds)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        finish_statement(sink, sql, st, -1, "error")
+        raise e
+      end
+      st
+    end
+
+    # Releases st (nil when acquire failed) and closes the query span opened for it.
+    def finish_statement(sink, sql, st, rows, outcome)
+      release(sql, st) unless st.nil?
+    ensure
+      notify_query_finish(sink, outcome == "ok" ? rows : -1, outcome) unless sink.nil?
+    end
+
+    # Yields one row, inside a "row" phase when sink is set.
+    def yield_row(sink, row)
+      return yield(row) if sink.nil?
+      outcome = "ok"
+      notify_phase_start(sink, "row")
+      begin
+        yield row
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
+      ensure
+        notify_phase_finish(sink, outcome)
+      end
+    end
+
+    def column_names(st) = (0...st.column_count).map { |i| st.column_name(i) }
+
+    def row_hash(st, names)
+      row = {}
+      names.each_with_index { |name, i| row[name] = value_at(st, i) }
+      row
     end
 
     # Resets the cached statement and ends its lease, or finalizes a temporary one.
@@ -572,9 +942,7 @@ module Spinoff
     def offset(count) = copy(offset: count)
 
     def all
-      rows = []
-      each { |row| rows << row }
-      rows
+      @db.fetch_all(select_sql, query_binds)
     end
 
     def each(&block)
@@ -593,7 +961,7 @@ module Spinoff
     def as_hash(column)
       key = column.to_s
       rows = {}
-      each { |row| rows[row[key]] = row }
+      @db.fetch_all(select_sql, query_binds).each { |row| rows[row[key]] = row }
       rows
     end
 
@@ -601,30 +969,26 @@ module Spinoff
     def to_hash_groups(column)
       key = column.to_s
       groups = {}
-      each { |row| (groups[row[key]] ||= []) << row }
+      @db.fetch_all(select_sql, query_binds).each { |row| (groups[row[key]] ||= []) << row }
       groups
     end
 
     # The values of one column, in order: select_map(:id) => [1, 2, 3].
     def select_map(column)
-      values = []
-      each_selected([column]) { |row| values << row[0] }
-      values
+      fetch_selected([column]).map { |row| row[0] }
     end
 
     # The values of several columns, an Array for each row: select_rows(:id, :name) =>
     # [[1, "Pen"], [2, "Ink"]]. Sequel's select_map([:id, :name]).
     def select_rows(*columns)
-      rows = []
-      each_selected(columns) { |row| rows << row }
-      rows
+      fetch_selected(columns)
     end
 
     # One column's values by another's: select_hash(:id, :name) => {1 => "Pen"}. The last row
     # wins.
     def select_hash(key, value)
       values = {}
-      each_selected([key, value]) { |row| values[row[0]] = row[1] }
+      fetch_selected([key, value]).each { |row| values[row[0]] = row[1] }
       values
     end
 
@@ -632,16 +996,14 @@ module Spinoff
     # {1 => ["Pen", "Ink"]}.
     def select_hash_groups(key, value)
       groups = {}
-      each_selected([key, value]) { |row| (groups[row[0]] ||= []) << row[1] }
+      fetch_selected([key, value]).each { |row| (groups[row[0]] ||= []) << row[1] }
       groups
     end
 
     # The first row, or nil: first, first(slug: "pen").
     def first(conditions = nil)
       return where(conditions).first unless conditions.nil?
-      found = nil
-      @db.each_row(limit(1).select_sql, query_binds) { |row| found ||= row }
-      found
+      @db.fetch_all(limit(1).select_sql, query_binds).first
     end
 
     def count = @db.single_value("SELECT count(*) FROM (#{select_sql})", query_binds)
@@ -732,9 +1094,9 @@ module Spinoff
 
     private
 
-    def each_selected(columns, &block)
+    def fetch_selected(columns)
       scope = select(*columns)
-      @db.each_values(scope.select_sql, scope.query_binds, &block)
+      @db.fetch_values(scope.select_sql, scope.query_binds)
     end
 
     def aggregate(function, column)
