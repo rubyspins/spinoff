@@ -340,7 +340,7 @@ module Spinoff
         raise e
       ensure
         @depth = depth
-        finish(depth, savepoint, rollback) if open # left by return or break
+        finish_after_jump(depth, savepoint, rollback) if open # left by return, break or throw
       end
     end
 
@@ -410,6 +410,16 @@ module Spinoff
     def last_insert_id = @connection.last_insert_id
 
     private
+
+    # A block left by return, break or throw commits (or rolls back with rollback: true),
+    # as a normal end does. When that COMMIT fails, the transaction is undone as after an
+    # error, so the connection is not left inside it.
+    def finish_after_jump(depth, savepoint, rollback)
+      finish(depth, savepoint, rollback)
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      undo(depth, savepoint)
+      raise e
+    end
 
     def finish(depth, savepoint, rollback)
       return undo(depth, savepoint) if rollback
