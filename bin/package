@@ -6,10 +6,10 @@
 #
 #   bin/package [--out DIR]      # default DIR: pkg/
 #
-# On main, Spinoff::VERSION ends in ".dev" (say 0.6.0.dev). The package is stamped
+# On main, Spinoff::VERSION ends in ".dev" (say 0.8.4.dev). The package is stamped
 # VERSION.N.gSHA, where N counts the commits on HEAD and SHA is HEAD's first 12 digits:
-# 0.6.0.dev.214.g55ac61c0a1b2. Later commits give higher versions, any two commits give
-# different ones, and every one sorts below the 0.6.0 release. A release version (no
+# 0.8.4.dev.214.g55ac61c0a1b2. Later commits give higher versions, any two commits give
+# different ones, and every one sorts below the 0.8.4 release. A release version (no
 # ".dev") is built only from a commit tagged vVERSION, so a tag's package never changes.
 #
 # Uncommitted changes are not packaged. SOURCE_DATE_EPOCH is HEAD's commit time, so
@@ -33,22 +33,25 @@ end
 out_dir = File.expand_path(ARGV[ARGV.index("--out") + 1], Dir.pwd) if ARGV.include?("--out")
 out_dir ||= File.join(ROOT, "pkg")
 sha = git("rev-parse", "HEAD")
-base = git("show", "HEAD:#{VERSION_FILE}")[/VERSION = "([^"]+)"/, 1] or abort "no VERSION in #{VERSION_FILE}"
+base = git("show", "#{sha}:#{VERSION_FILE}")[/VERSION = "([^"]+)"/, 1] or abort "no VERSION in #{VERSION_FILE}"
 version =
   if base.end_with?(".dev")
-    "#{base}.#{git("rev-list", "--count", "HEAD")}.g#{sha[0, 12]}"
+    abort "bin/package needs full history for development versions" if git("rev-parse", "--is-shallow-repository") == "true"
+    "#{base}.#{git("rev-list", "--count", sha)}.g#{sha[0, 12]}"
   else
-    tags = git("tag", "--points-at", "HEAD").split("\n")
+    tags = git("tag", "--points-at", sha).split("\n")
     abort "#{base} is a release: build it from the commit tagged v#{base}" unless tags.include?("v#{base}")
     base
   end
 warn "note: uncommitted changes are not in the package" unless git("status", "--porcelain").empty?
 
 Dir.mktmpdir("#{GEM}-package") do |dir|
-  system("sh", "-c", %(git -C "$1" archive HEAD | tar -x -C "$2"), "sh", ROOT, dir, exception: true)
+  archive = File.join(dir, "source.tar")
+  system("git", "-C", ROOT, "archive", "--output", archive, sha, exception: true)
+  system("tar", "-xf", archive, "-C", dir, exception: true)
   path = File.join(dir, VERSION_FILE)
   File.write(path, File.read(path).sub(/VERSION = "[^"]+"/, %(VERSION = "#{version}")))
-  env = {"SOURCE_DATE_EPOCH" => git("log", "-1", "--format=%ct", "HEAD")}
+  env = {"SOURCE_DATE_EPOCH" => git("log", "-1", "--format=%ct", sha)}
   _, err, status = Open3.capture3(env, "gem", "build", "#{GEM == "spin-off" ? "spinoff" : GEM}.gemspec",
                                   "-o", "#{GEM}-#{version}.gem", chdir: dir)
   abort "gem build failed:\n#{err}" unless status.success?
