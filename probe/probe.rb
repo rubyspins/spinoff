@@ -153,6 +153,8 @@ DB[:plays].order(:at).select(:at).each do |row|
   break if nested.length > 8
 end
 show "nested", nested
+show "fetch_all", DB.fetch_all("SELECT term, count(*) AS n FROM plays WHERE user_id = ? GROUP BY term ORDER BY term", [1])
+show "fetch_all empty", DB.fetch_all("SELECT * FROM plays WHERE user_id = ?", [99])
 
 backup_path = "#{path}.pre-4"
 File.delete(backup_path) if File.exist?(backup_path)

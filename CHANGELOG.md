@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `db.fetch_all(sql, binds = [])`: every row of a raw query, in order, as the Array of Hashes `each_row` yields one by one; `[]` when there are none. Values bind as in `each_row`, never into the SQL. It holds the whole result in memory, so `each_row` stays the way to stream a large one, and a dataset's `.all` the way when the query fits a dataset. It replaces the `rows = []; db.each_row(...) { |r| rows << r }` pattern (Workshop Desk has three). Named `fetch_all`, not `fetch`, because Sequel's `DB.fetch` returns a chainable dataset and this returns rows.
+
 ### Fixed
 
 - A transaction left by `break`, `return` or `throw` whose COMMIT fails (`DatabaseBusy` while a reader holds the rollback journal, a full disk) is now rolled back and the error raised, as after a normal end. Before, the transaction stayed open and every later `transaction` on that `Database` failed with "cannot start a transaction within a transaction". docs/contract.md, "Transactions", now lists every exit (end, `next`, `break`, `return`, an Exception such as a Road halt, `rollback: true`, failed BEGIN, failed COMMIT), savepoints, `immediate:`, retries, ownership and bind rules; `probe/transactions.rb` checks them on CRuby and both native drivers, with nulls, BLOBs, timestamps, foreign keys and migration history.
