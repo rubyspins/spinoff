@@ -283,7 +283,7 @@ class ObserverTest < Minitest::Test
     assert_equal [:query_start, :query_finish], obs.events.map { |e| e[:kind] }
     assert_equal 2, obs.events.last[:rows]
   ensure
-    Spinoff::Model.models.delete(model_class) if model_class
+    Spinoff::Model.subclasses_seen.delete(model_class) if model_class
   end
 
   def test_operation_classification_comments_whitespace_and_ctes
