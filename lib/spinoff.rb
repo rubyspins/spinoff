@@ -414,47 +414,19 @@ module Spinoff
     def each_values(sql, binds)
       sql = sql.dup
       sink = active_observer
-      if sink.nil?
-        st = acquire(sql)
-        begin
-          bind(st, binds)
-          yield (0...st.column_count).map { |i| value_at(st, i) } while st.step
-        ensure
-          release(sql, st)
-        end
-        return nil
-      end
-      cache = cache_state(sql)
-      notify_query_start(sink, sql, cache)
-      st = nil
+      st = start_statement(sink, sql, binds)
       rows = 0
       outcome = "ok"
       begin
-        st = acquire(sql)
-        bind(st, binds)
         while st.step
-          values = (0...st.column_count).map { |i| value_at(st, i) }
           rows += 1
-          row_outcome = "ok"
-          notify_phase_start(sink, "row")
-          begin
-            yield values
-          rescue Exception => e # rubocop:disable Lint/RescueException
-            row_outcome = "error"
-            raise e
-          ensure
-            notify_phase_finish(sink, row_outcome)
-          end
+          yield_row(sink, (0...st.column_count).map { |i| value_at(st, i) }) { |values| yield values }
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         raise e
       ensure
-        begin
-          release(sql, st) if st
-        ensure
-          notify_query_finish(sink, outcome == "ok" ? rows : -1, outcome)
-        end
+        finish_statement(sink, sql, st, rows, outcome)
       end
       nil
     end
@@ -463,56 +435,21 @@ module Spinoff
     def each_row(sql, binds)
       sql = sql.dup
       sink = active_observer
-      if sink.nil?
-        st = acquire(sql)
-        names = nil
-        begin
-          bind(st, binds)
-          while st.step
-            names ||= (0...st.column_count).map { |i| st.column_name(i) }
-            row = {}
-            names.each_with_index { |name, i| row[name] = value_at(st, i) }
-            yield row
-          end
-        ensure
-          release(sql, st) # also when the block raises: an open statement would hold its snapshot
-        end
-        return nil
-      end
-      cache = cache_state(sql)
-      notify_query_start(sink, sql, cache)
-      st = nil
+      st = start_statement(sink, sql, binds)
       names = nil
       rows = 0
       outcome = "ok"
       begin
-        st = acquire(sql)
-        bind(st, binds)
         while st.step
-          names ||= (0...st.column_count).map { |i| st.column_name(i) }
-          row = {}
-          names.each_with_index { |name, i| row[name] = value_at(st, i) }
+          names ||= column_names(st)
           rows += 1
-          row_outcome = "ok"
-          notify_phase_start(sink, "row")
-          begin
-            yield row
-          rescue Exception => e # rubocop:disable Lint/RescueException
-            row_outcome = "error"
-            raise e
-          ensure
-            notify_phase_finish(sink, row_outcome)
-          end
+          yield_row(sink, row_hash(st, names)) { |row| yield row }
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         raise e
       ensure
-        begin
-          release(sql, st) if st # also when the block raises: an open statement would hold its snapshot
-        ensure
-          notify_query_finish(sink, outcome == "ok" ? rows : -1, outcome)
-        end
+        finish_statement(sink, sql, st, rows, outcome) # also when the block raises: an open statement would hold its snapshot
       end
       nil
     end
@@ -524,47 +461,20 @@ module Spinoff
     def fetch_all(sql, binds = [])
       sql = sql.dup
       sink = active_observer
-      if sink.nil?
-        rows = []
-        st = acquire(sql)
-        names = nil
-        begin
-          bind(st, binds)
-          while st.step
-            names ||= (0...st.column_count).map { |i| st.column_name(i) }
-            row = {}
-            names.each_with_index { |name, i| row[name] = value_at(st, i) }
-            rows << row
-          end
-        ensure
-          release(sql, st)
-        end
-        return rows
-      end
-      cache = cache_state(sql)
-      notify_query_start(sink, sql, cache)
-      st = nil
+      st = start_statement(sink, sql, binds)
       names = nil
       rows = []
       outcome = "ok"
       begin
-        st = acquire(sql)
-        bind(st, binds)
         while st.step
-          names ||= (0...st.column_count).map { |i| st.column_name(i) }
-          row = {}
-          names.each_with_index { |name, i| row[name] = value_at(st, i) }
-          rows << row
+          names ||= column_names(st)
+          rows << row_hash(st, names)
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         raise e
       ensure
-        begin
-          release(sql, st) if st
-        ensure
-          notify_query_finish(sink, outcome == "ok" ? rows.length : -1, outcome)
-        end
+        finish_statement(sink, sql, st, rows.length, outcome)
       end
       rows
     end
@@ -574,35 +484,16 @@ module Spinoff
     def fetch_values(sql, binds = [])
       sql = sql.dup
       sink = active_observer
-      if sink.nil?
-        rows = []
-        st = acquire(sql)
-        begin
-          bind(st, binds)
-          rows << (0...st.column_count).map { |i| value_at(st, i) } while st.step
-        ensure
-          release(sql, st)
-        end
-        return rows
-      end
-      cache = cache_state(sql)
-      notify_query_start(sink, sql, cache)
-      st = nil
+      st = start_statement(sink, sql, binds)
       rows = []
       outcome = "ok"
       begin
-        st = acquire(sql)
-        bind(st, binds)
         rows << (0...st.column_count).map { |i| value_at(st, i) } while st.step
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         raise e
       ensure
-        begin
-          release(sql, st) if st
-        ensure
-          notify_query_finish(sink, outcome == "ok" ? rows.length : -1, outcome)
-        end
+        finish_statement(sink, sql, st, rows.length, outcome)
       end
       rows
     end
@@ -611,38 +502,18 @@ module Spinoff
     def single_value(sql, binds)
       sql = sql.dup
       sink = active_observer
-      if sink.nil?
-        st = acquire(sql)
-        begin
-          bind(st, binds)
-          return st.step ? value_at(st, 0) : nil
-        ensure
-          release(sql, st) # also after an error: an unreset statement keeps its transaction open
-        end
-      end
-      cache = cache_state(sql)
-      notify_query_start(sink, sql, cache)
-      st = nil
+      st = start_statement(sink, sql, binds)
       rows = 0
       outcome = "ok"
       begin
-        st = acquire(sql)
-        bind(st, binds)
-        if st.step
-          rows = 1
-          value_at(st, 0)
-        else
-          nil
-        end
+        return nil unless st.step
+        rows = 1
+        value_at(st, 0)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         raise e
       ensure
-        begin
-          release(sql, st) if st # also after an error: an unreset statement keeps its transaction open
-        ensure
-          notify_query_finish(sink, outcome == "ok" ? rows : -1, outcome)
-        end
+        finish_statement(sink, sql, st, rows, outcome) # also after an error: an unreset statement keeps its transaction open
       end
     end
 
@@ -650,35 +521,17 @@ module Spinoff
     def write(sql, binds)
       sql = sql.dup
       sink = active_observer
-      if sink.nil?
-        st = acquire(sql)
-        begin
-          bind(st, binds)
-          st.step
-        ensure
-          release(sql, st) # also after an error: an unreset statement keeps its transaction open
-        end
-        return @connection.changes
-      end
-      cache = cache_state(sql)
-      notify_query_start(sink, sql, cache)
-      st = nil
+      st = start_statement(sink, sql, binds)
       rows = -1
       outcome = "ok"
       begin
-        st = acquire(sql)
-        bind(st, binds)
         st.step
         rows = @connection.changes
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         raise e
       ensure
-        begin
-          release(sql, st) if st # also after an error: an unreset statement keeps its transaction open
-        ensure
-          notify_query_finish(sink, outcome == "ok" ? rows : -1, outcome)
-        end
+        finish_statement(sink, sql, st, rows, outcome) # also after an error: an unreset statement keeps its transaction open
       end
       rows
     end
@@ -933,6 +786,50 @@ module Spinoff
       st.reset
       @leased[sql] = true
       st
+    end
+
+    # Acquires sql's statement and binds it, opening a query span when sink is set.
+    def start_statement(sink, sql, binds)
+      notify_query_start(sink, sql, cache_state(sql)) unless sink.nil?
+      st = nil
+      begin
+        st = acquire(sql)
+        bind(st, binds)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        finish_statement(sink, sql, st, -1, "error")
+        raise e
+      end
+      st
+    end
+
+    # Releases st (nil when acquire failed) and closes the query span opened for it.
+    def finish_statement(sink, sql, st, rows, outcome)
+      release(sql, st) unless st.nil?
+    ensure
+      notify_query_finish(sink, outcome == "ok" ? rows : -1, outcome) unless sink.nil?
+    end
+
+    # Yields one row, inside a "row" phase when sink is set.
+    def yield_row(sink, row)
+      return yield(row) if sink.nil?
+      outcome = "ok"
+      notify_phase_start(sink, "row")
+      begin
+        yield row
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        raise e
+      ensure
+        notify_phase_finish(sink, outcome)
+      end
+    end
+
+    def column_names(st) = (0...st.column_count).map { |i| st.column_name(i) }
+
+    def row_hash(st, names)
+      row = {}
+      names.each_with_index { |name, i| row[name] = value_at(st, i) }
+      row
     end
 
     # Resets the cached statement and ends its lease, or finalizes a temporary one.
