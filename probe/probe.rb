@@ -149,7 +149,7 @@ show "having count", plays.group(:term).having("count(*) > ?", 1).count
 # (probe/nested_reads.rb covers the cases one by one).
 nested = []
 DB[:plays].order(:at).select(:at).each do |row|
-  nested << [row["at"], DB[:plays].order(:at).select(:at).count]
+  nested << [row["at"], DB[:plays].order(:at).select(:at).all.length]
   break if nested.length > 8
 end
 show "nested", nested
@@ -300,4 +300,3 @@ rescue Spinoff::SQLiteError
 ensure
   readonly.close
 end
-
