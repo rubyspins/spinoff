@@ -89,6 +89,15 @@ rescue Spinoff::SQLiteError => e
 end
 
 show "extra bind", [error_of { db.single_value("SELECT ?", [1, 2]) }, db.single_value("SELECT ?", [7])]
+outer = []
+refused = []
+db.each_row(ids_sql, []) do |row|
+  outer << row["id"]
+  refused << error_of { db.close }
+  break if outer.length > 4
+end
+show "close inside a query", [outer, refused, ids(db, ids_sql)]
+
 other = Spinoff.sqlite(path, busy_timeout: 0)
 show "other write", other.write("INSERT INTO items (name) VALUES (?)", ["Ink"])
 other.close

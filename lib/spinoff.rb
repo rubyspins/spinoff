@@ -344,8 +344,10 @@ module Spinoff
       end
     end
 
-    # Finalizes the cached statements and closes the connection.
+    # Finalizes the cached statements and closes the connection. Refused from inside a
+    # query's row callback: the running query's statement would be finalized under it.
     def close
+      raise SQLiteError, "close called while a query is running" unless @leased.empty?
       @statements.each_value { |st| st.close }
       @statements.clear
       @connection.close

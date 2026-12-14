@@ -130,6 +130,20 @@ class NestedReadsTest < Minitest::Test
     assert_equal 7, @db.single_value("SELECT ?", [7])
   end
 
+  def test_close_is_refused_inside_a_running_query
+    outer = []
+    @db.each_row(IDS, []) do |row|
+      step!
+      outer << row["id"]
+      error = assert_raises(Spinoff::SQLiteError) { @db.close }
+      assert_equal "close called while a query is running", error.message
+    end
+    assert_equal [1, 2], outer
+    assert_equal [1, 2], ids
+    @db.close
+    @closed = true
+  end
+
   def test_the_next_write_and_a_checkpoint_complete_after_nesting
     @db.each_row(IDS, []) { |_| step!; ids }
     other = Spinoff.sqlite(@path, busy_timeout: 0)

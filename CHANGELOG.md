@@ -9,6 +9,7 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 ### Fixed
 
 - A query run from another query's row callback with the same SQL text no longer resets the outer cursor. Before, `each_row`, `each_values` and Dataset#each started the outer loop over (ids 1, 1, 2), and a lookup repeated on every row never finished. The cached statement now stays leased to the running query, and a nested one gets a temporary statement that is finalized when it exits, also after `break`, a raised error or a failed bind. `probe/nested_reads.rb` checks it natively with both drivers (docs/concurrency.md, "Cursors").
+- `Database#close` from inside a query's row callback raises `SQLiteError` ("close called while a query is running") instead of finalizing the running statement under it, which crashed the native binary.
 - The native driver raises `SQLiteError` for a bind SQLite refuses, such as more values than `?` placeholders. Before, it ran the statement without them, while the sqlite3 gem raised its own `SQLite3::RangeException`, which now also arrives as `Spinoff::SQLiteError`.
 
 ### Changed
