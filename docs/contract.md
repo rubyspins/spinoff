@@ -26,19 +26,21 @@ The Spinel revision is the one Road pins: `Road::SPINEL`, 2cee0d0120 for this pr
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-13. Every bundled build
+Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-14. Every bundled build
 reports two refusals deferred to run time. Both are in Spinel's own
 `packages/sqlite3/sqlite3/database.rb:477,481` (`define_method` with a non-literal
 block), and the listed passing probes do not reach them.
 
 | Probe | What it uses | Bundled |
 |---|---|---|
-| probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 86 lines match |
+| probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 87 lines match |
 | contention | `DatabaseBusy`, busy timeout, retry, cursors | ✓ 55 |
 | connections | connection settings, per-process connections | ✓ 23 |
 | with_uri | `file:` URIs | ✓ 3 |
 | busy_reset | a connection that can write again after `database is locked` | ✓ 6 |
 | recovery | migrations (add_column, run, set_column_not_null, create_table), restore drill, two migrators racing | ✓ 31 |
+| nested_reads | a query run from another one's row callback, bind and close errors | ✓ 13 |
+| transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 32 |
 | models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
 | date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
 
@@ -69,12 +71,52 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | API | Notes |
 |---|---|
 | `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:` and `synchronous:` |
-| `db.transaction(immediate: false, rollback: false)` | Nested blocks use savepoints. An exception rolls back the block. Use `immediate: true` to acquire the write lock at the start of an outer transaction |
+| `db.transaction(immediate: false, rollback: false)` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints |
 | `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join` | |
 | `all`, `each`, `first`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil |
 | `insert`, `insert_conflict`, `update`, `delete` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. After an upsert updates a row, that rowid can refer to an earlier insert. Query by the conflict key to identify the row |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `or`, `qualify`, `excluded` | |
+
+### Transactions: stable on all three runtimes
+
+`db.transaction(immediate: false, rollback: false) { ... }` returns the block's value. How
+the block is left decides what is kept. [probe/transactions.rb](../probe/transactions.rb)
+reads the result from a second connection after each exit, on CRuby and both native
+drivers; [test/transaction_exits_test.rb](../test/transaction_exits_test.rb) has the same cases.
+
+| The block | Outer transaction | Nested (a savepoint) | Raised to the caller |
+|---|---|---|---|
+| ends, or `next value` | COMMIT | RELEASE: kept if the outer one commits | — |
+| `break value`, `return` (and `throw`, checked on CRuby only: the native probes do not use catch/throw) | COMMIT, as an end | RELEASE | — |
+| raises any Exception (a `StandardError`, or a Road `halt`, which is not one) | ROLLBACK | ROLLBACK TO: only its own writes are undone | the same exception |
+| any of the above with `rollback: true` | ROLLBACK | ROLLBACK TO | the block's exception, if any |
+
+- **Failed BEGIN** (`DatabaseBusy` from `BEGIN IMMEDIATE`, or any error): the block does
+  not run, nothing is open afterwards, and the error is raised.
+- **Failed COMMIT** (`DatabaseBusy` when a reader holds the rollback journal, a full disk):
+  the transaction is rolled back, so none of the block's writes persist, and the COMMIT's
+  error is raised. This holds after `break` and `return` too (from 0.8.4; before,
+  such a COMMIT failure left the transaction open and every later `transaction` failed
+  with "cannot start a transaction within a transaction"). If SQLite already rolled back,
+  the first error is the one raised.
+- **Depth**: after any exit, the next `transaction` on the same `Database` starts a fresh
+  outer transaction (or a savepoint one level up, inside an open one).
+- **immediate: true** takes the write lock at BEGIN, so a block that reads and then writes
+  waits for the busy timeout there, instead of failing on a stale snapshot later. Inside
+  an open transaction it is a savepoint like any other.
+- **Retrying** is the app's: Spinoff never runs a block twice. Retry the whole block on
+  `DatabaseBusy` ([concurrency.md](concurrency.md)). Side effects outside the database
+  (mail, HTTP) are not undone by a rollback.
+- **Ownership**: one `Database` belongs to one thread at a time and to the process that
+  opened it ([connections.md](connections.md)). The depth and the statement cache are
+  per `Database`, not per thread.
+
+**Binds** (every query): values bind by position. A value left out is NULL, never the
+value of an earlier run of the same statement (both drivers clear bindings on reset). More
+values than `?` placeholders raise `SQLiteError` ("column index out of range") on all
+three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC text
+(`Spinoff.timestamp`); `Spinoff.blob(bytes)` as a BLOB; anything else as text.
 
 ### Migrations (`spinoff/migration`, `spinoff/schema`): stable on all three runtimes
 
