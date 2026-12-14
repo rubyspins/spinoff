@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Fixed
+
+- A query run from another query's row callback with the same SQL text no longer resets the outer cursor. Before, `each_row`, `each_values` and Dataset#each started the outer loop over (ids 1, 1, 2), and a lookup repeated on every row never finished. The cached statement now stays leased to the running query, and a nested one gets a temporary statement that is finalized when it exits, also after `break`, a raised error or a failed bind. `probe/nested_reads.rb` checks it natively with both drivers (docs/concurrency.md, "Cursors").
+
 ### Changed
 
 - Versions: main's `Spinoff::VERSION` is now `0.8.4.dev`, and `bin/package` builds the committed HEAD as `0.8.4.dev.N.gSHA` (N counts the commits), with the same bytes for the same commit. A release version is built only from its tag. Before this, main said 0.8.3 while differing from the v0.8.3 tag. Road's supported range (`>= 0.8.3, < 0.9`) takes releases only; name a `.dev` package's exact version to try it.
