@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Changed
+
+- Versions: main's `Spinoff::VERSION` is now `0.8.4.dev`, and `bin/package` builds the committed HEAD as `0.8.4.dev.N.gSHA` (N counts the commits), with the same bytes for the same commit. A release version is built only from its tag. Before this, main said 0.8.3 while differing from the v0.8.3 tag. Road's supported range (`>= 0.8.3, < 0.9`) takes releases only; name a `.dev` package's exact version to try it.
+
 ### Added
 
 - docs/contract.md: the proposed 1.x contract. It covers stability levels, the API by
