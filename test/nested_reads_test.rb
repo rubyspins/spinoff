@@ -117,6 +117,19 @@ class NestedReadsTest < Minitest::Test
     assert_equal ["Pen!", "Pad!"], items.order(:id).select_map(:name)
   end
 
+  def test_a_bind_SQLite_refuses_raises_and_releases_the_statement
+    error = assert_raises(Spinoff::SQLiteError) { @db.single_value("SELECT ?", [1, 2]) }
+    assert_equal "column index out of range", error.message
+    outer = []
+    @db.each_row(IDS, []) do |row|
+      step!
+      outer << row["id"]
+      assert_raises(Spinoff::SQLiteError) { @db.each_row(IDS, [1]) { |_| step! } }
+    end
+    assert_equal [1, 2], outer
+    assert_equal 7, @db.single_value("SELECT ?", [7])
+  end
+
   def test_the_next_write_and_a_checkpoint_complete_after_nesting
     @db.each_row(IDS, []) { |_| step!; ids }
     other = Spinoff.sqlite(@path, busy_timeout: 0)

@@ -81,6 +81,14 @@ items.order(:id).each do |row|
 end
 show "datasets", [counts, changed, items.order(:id).select_map(:name)]
 
+def error_of
+  yield
+  "none"
+rescue Spinoff::SQLiteError => e
+  e.message
+end
+
+show "extra bind", [error_of { db.single_value("SELECT ?", [1, 2]) }, db.single_value("SELECT ?", [7])]
 other = Spinoff.sqlite(path, busy_timeout: 0)
 show "other write", other.write("INSERT INTO items (name) VALUES (?)", ["Ink"])
 other.close

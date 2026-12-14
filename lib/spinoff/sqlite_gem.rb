@@ -22,33 +22,18 @@ module Spinoff
         self
       end
 
-      def bind_int(i, value)
-        @st.bind_param(i, value)
-        self
-      end
+      def bind_int(i, value) = bind(i, value)
 
       # Always TEXT, as the native binding is: the sqlite3 gem binds a binary (ASCII-8BIT)
       # String, such as a Rack path segment, as a BLOB, which never equals the same text.
       def bind_text(i, value)
         value = value.dup.force_encoding(Encoding::UTF_8) if value.encoding == Encoding::BINARY
-        @st.bind_param(i, value)
-        self
+        bind(i, value)
       end
 
-      def bind_float(i, value)
-        @st.bind_param(i, value)
-        self
-      end
-
-      def bind_null(i)
-        @st.bind_param(i, nil)
-        self
-      end
-
-      def bind_blob(i, value)
-        @st.bind_param(i, value.b)
-        self
-      end
+      def bind_float(i, value) = bind(i, value)
+      def bind_null(i) = bind(i, nil)
+      def bind_blob(i, value) = bind(i, value.b)
 
       def blob(i) = @row[i].to_s.b
 
@@ -87,6 +72,16 @@ module Spinoff
 
       def close
         @st.close
+      end
+
+      private
+
+      # A refused bind raises Spinoff's error, as the native driver's does.
+      def bind(i, value)
+        @st.bind_param(i, value)
+        self
+      rescue SQLite3::Exception => e
+        raise Spinoff::SQLiteError.for(SQLite.message(e))
       end
     end
 

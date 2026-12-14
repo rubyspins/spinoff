@@ -183,27 +183,28 @@ if RUBY_ENGINE == "spinel"
           end
 
           def bind_int(i, value)
-            SpinoffSQL.spinoff_st_bind_int(@st, i, value)
-            self
+            bound(SpinoffSQL.spinoff_st_bind_int(@st, i, value))
           end
 
           def bind_text(i, value)
-            SpinoffSQL.spinoff_st_bind_text(@st, i, value, value.bytesize)
-            self
+            bound(SpinoffSQL.spinoff_st_bind_text(@st, i, value, value.bytesize))
           end
 
           def bind_float(i, value)
-            SpinoffSQL.spinoff_st_bind_float(@st, i, value)
-            self
+            bound(SpinoffSQL.spinoff_st_bind_float(@st, i, value))
           end
 
           def bind_null(i)
-            SpinoffSQL.spinoff_st_bind_null(@st, i)
-            self
+            bound(SpinoffSQL.spinoff_st_bind_null(@st, i))
           end
 
           def bind_blob(i, value)
-            rc = SpinoffSQL.spinoff_st_bind_blob(@st, i, value, value.bytesize)
+            bound(SpinoffSQL.spinoff_st_bind_blob(@st, i, value, value.bytesize))
+          end
+
+          # A bind SQLite refused (an index past the statement's last ?) raises, as the
+          # sqlite3 gem's driver does, instead of running the statement without it.
+          def bound(rc)
             raise Spinoff::SQLiteError.for(SpinoffSQL.spinoff_db_errmsg(@db)) unless rc.zero?
             self
           end
