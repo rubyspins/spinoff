@@ -420,6 +420,11 @@ module Spinoff
     def statement(sql, binds)
       st = (@statements[sql] ||= @connection.prepare(sql))
       st.reset
+      bind(st, binds)
+      st
+    end
+
+    def bind(st, binds)
       binds.each_with_index do |value, i|
         case value
         when nil then st.bind_null(i + 1)
@@ -432,7 +437,7 @@ module Spinoff
         else st.bind_text(i + 1, value.to_s)
         end
       end
-      st
+      nil
     end
 
     def value_at(st, i)
