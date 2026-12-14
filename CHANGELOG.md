@@ -20,6 +20,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `lib/spin-off.rb`, which loads `spinoff`. A bare `gem "spin-off"` now loads Spinoff through `Bundler.require`. Before, Bundler looked for `spin-off` and `spin/off`, found neither and loaded nothing, so `Spinoff.sqlite` was undefined unless the Gemfile said `require: "spinoff"`. That option still works. `require "spinoff"` stays the library's name in code and in Spinel builds.
+
 - docs/contract.md: the proposed 1.x contract. It covers stability levels, the API by
   runtime, the exact bundled-SQLite subset (datasets, statements, transactions and
   migrations; no models or date and time columns, which Spinel 2cee0d0120 refuses through

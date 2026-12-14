@@ -98,6 +98,13 @@ db.each_row(ids_sql, []) do |row|
 end
 show "close inside a query", [outer, refused, ids(db, ids_sql)]
 
+mutable_sql = ids_sql.dup
+db.each_row(mutable_sql, []) do |_row|
+  mutable_sql << " "
+  break
+end
+show "after caller changed the SQL", ids(db, ids_sql)
+
 other = Spinoff.sqlite(path, busy_timeout: 0)
 show "other write", other.write("INSERT INTO items (name) VALUES (?)", ["Ink"])
 other.close
