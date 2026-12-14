@@ -24,6 +24,10 @@ is `require "spinoff"`. Ruby 3.3+:
 bundle add spin-off
 ```
 
+A bare `gem "spin-off"` is enough for `Bundler.require`: the gem's `lib/spin-off.rb` loads
+`spinoff`. Packages built before 0.8.4 have no such file, so with one of those write
+`gem "spin-off", require: "spinoff"`, which keeps working afterwards too.
+
 On CRuby, Spinoff uses the sqlite3 gem. The default Spinel build calls libsqlite3 through FFI.
 For datasets and migrations, `spinel -D SPINOFF_BUNDLED_SQLITE app.rb` selects Spinel's bundled
 sqlite3 package while keeping the same API and SQLite migration history.

@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `lib/spin-off.rb`, which loads `spinoff`. A bare `gem "spin-off"` now loads Spinoff through `Bundler.require`. Before, Bundler looked for `spin-off` and `spin/off`, found neither and loaded nothing, so `Spinoff.sqlite` was undefined unless the Gemfile said `require: "spinoff"`. That option still works. `require "spinoff"` stays the library's name in code and in Spinel builds.
+
 ### Changed
 
 - Versions: main's `Spinoff::VERSION` is now `0.8.4.dev`, and `bin/package` builds the committed HEAD as `0.8.4.dev.N.gSHA` (N counts the commits), with the same bytes for the same commit. A release version is built only from its tag. Before this, main said 0.8.3 while differing from the v0.8.3 tag. Road's supported range (`>= 0.8.3, < 0.9`) takes releases only; name a `.dev` package's exact version to try it.
