@@ -245,8 +245,7 @@ module Spinoff
     def rebuild(table, parts)
       kept = @db[:sqlite_master].where(type: ["index", "trigger"], tbl_name: table).exclude(sql: nil).order(:name).select_map(:sql)
       numbered = @db.table_exists?(:sqlite_sequence) ? @db[:sqlite_sequence].where(name: table).get(:seq) : nil
-      names = []
-      @db.each_row("PRAGMA table_info(#{Spinoff.quote(table)})", []) { |row| names << Spinoff.quote(row["name"]) }
+      names = @db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map { |row| Spinoff.quote(row["name"]) }
       copy = "#{table}_rebuilt"
       @db.run("CREATE TABLE #{Spinoff.quote(copy)} (#{parts.join(", ")})")
       @db.run("INSERT INTO #{Spinoff.quote(copy)} (#{names.join(", ")}) SELECT #{names.join(", ")} FROM #{Spinoff.quote(table)}")
