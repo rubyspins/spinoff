@@ -1,6 +1,6 @@
 # Spinoff
 
-[![CI](https://github.com/shogi-dojo/spinoff/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shogi-dojo/spinoff/actions/workflows/ci.yml)
+[![CI](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml)
 
 A SQLite toolkit for Ruby with a [Sequel](https://sequel.jeremyevans.net)-style dataset API
 that [Spinel](https://github.com/matz/spinel), matz's ahead-of-time Ruby compiler, compiles
@@ -67,7 +67,7 @@ items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
 - [Changelog](CHANGELOG.md)
 
-Spinoff grew out of [Ruby on Road](https://github.com/shogi-dojo/ruby-on-road), whose
+Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), whose
 `docs/sequel-on-spinel.md` records why porting Sequel itself is not practical.
 
 ## License

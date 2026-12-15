@@ -21,13 +21,13 @@ SPINEL_ROOT=/path/to/spinel bin/probe --bundled-sqlite
 
 The probes compare native output with CRuby. The default probe covers datasets, migrations,
 models and typed date columns. The bundled adapter probe covers datasets and migrations and
-requires the compiler's sqlite3 C extension. On [Road's Spinel pin](https://github.com/shogi-dojo/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
+requires the compiler's sqlite3 C extension. On [Road's Spinel pin](https://github.com/rubyspins/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
 the bundled package refuses models and date columns: Spinel's date package, which it loads
 with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the default adapter
 for native models. docs/contract.md lists the exact bundled subset. The two modes write to
 build/ffi and build/bundled, so both sets of outputs survive a run of the other.
 
-Spinoff grew out of [Ruby on Road](https://github.com/shogi-dojo/road), whose
+Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), whose
 `docs/sequel-on-spinel.md` records why porting Sequel itself is not practical.
 
 CI runs the tests and the CRuby side of the probe on Ruby 3.3, 3.4 and 4.0, and both

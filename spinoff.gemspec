@@ -9,7 +9,7 @@ Gem::Specification.new do |s|
                   "metaprogramming so the same code runs on CRuby and as a Spinel native binary."
   s.authors = ["Spinoff contributors"]
   s.license = "MIT"
-  s.homepage = "https://github.com/shogi-dojo/spinoff"
+  s.homepage = "https://github.com/rubyspins/spinoff"
   s.files = Dir["lib/**/*.rb"] + ["README.md", "LICENSE", "CHANGELOG.md"]
   s.required_ruby_version = ">= 3.3"
   s.add_dependency "sqlite3", ">= 2.0" # Spinel bundles sqlite3 for builds that select it

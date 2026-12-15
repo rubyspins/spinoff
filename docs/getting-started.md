@@ -8,7 +8,7 @@ so the same code runs on CRuby and as a native binary.
 
 Add the gem (`gem "spin-off"`; `Bundler.require` then loads it, from 0.8.4) and
 `require "spinoff"`. A Spinel build finds it through
-`spinel -I <the gem's lib>` (Ruby on Road's `road-build` adds that for you), or with
+`spinel -I <the gem's lib>` (Spin Road's `road-build` adds that for you), or with
 `require_relative` to a checkout.
 
 ```ruby
