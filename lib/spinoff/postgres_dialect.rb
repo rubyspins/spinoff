@@ -137,6 +137,17 @@ module Spinoff
       ).nil?
     end
 
+    def table_columns(db, table)
+      db.fetch_all(
+        "SELECT a.attname AS name, a.attnotnull AS notnull, " \
+        "EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)) AS pk " \
+        "FROM pg_attribute a " \
+        "WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped " \
+        "ORDER BY a.attnum",
+        [Spinoff.quote(table)]
+      )
+    end
+
     def bind_value(st, index, value)
       case value
       when nil then st.bind_null(index)

@@ -1,0 +1,168 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../lib/spinoff"
+require_relative "../lib/spinoff/postgres"
+require_relative "../lib/spinoff/model"
+
+class PostgresModelTest < Minitest::Test
+  class PgRecord < Spinoff::Model
+    def self.db=(database)
+      @current_db = database
+    end
+
+    def self.db
+      PgRecord.instance_variable_get(:@current_db)
+    end
+  end
+
+  class PgAuthor < PgRecord
+    table :pg_m_authors
+    primary_key :code
+    column :code, :string, null: false
+    column :name, :string, null: false
+    one_to_many :books, class_name: "PgBook", key: :author_code, order: :id
+    one_to_one :first_book, class_name: "PgBook", key: :author_code
+  end
+
+  class PgBook < PgRecord
+    table :pg_m_books
+    timestamps
+    column :id, :integer
+    column :title, :string, null: false
+    column :author_code, :string
+    column :sold, :boolean, null: false, default: false
+    column :pages, :integer
+    column :rating, :float
+    column :published_on, :date
+    column :tags, :json
+    column :created_at, :datetime
+    column :updated_at, :datetime
+    many_to_one :author, class_name: "PgAuthor", key: :author_code
+
+    def validate
+      errors.add(:base, "A sold book needs an author") if sold && author_code.nil?
+    end
+  end
+
+  class PgShelfItem < PgRecord
+    table :pg_m_shelf_items
+    primary_key :shelf_id, :book_id
+    column :shelf_id, :integer, null: false
+    column :book_id, :integer, null: false
+  end
+
+  class PgDrift < PgRecord
+    table :pg_m_authors
+    primary_key :code
+    column :code, :string, null: false
+    column :name, :string, null: true # DB has NOT NULL
+    column :ghost, :string
+  end
+
+  def setup
+    @url = ENV["SPINOFF_PG_URL"].to_s
+    skip "set SPINOFF_PG_URL to run PostgreSQL tests" if @url.empty?
+    @db = Spinoff.postgres(@url)
+    @schema_name = "spinoff_pg_model_#{Process.pid}_#{rand(1_000_000)}"
+    @db.run("CREATE SCHEMA #{Spinoff.quote(@schema_name)}")
+    @db.run("SET search_path TO #{Spinoff.quote(@schema_name)}")
+    PgRecord.db = @db
+
+    Spinoff::Migrator.run(@db, [
+      Spinoff::Migration.new(1) do |s|
+        s.create_table(:pg_m_authors) do |t|
+          t.string :code, primary_key: true
+          t.string :name, null: false
+        end
+        s.create_table(:pg_m_books) do |t|
+          t.primary_key :id
+          t.string :title, null: false, unique: true
+          t.string :author_code
+          t.boolean :sold, null: false, default: false
+          t.integer :pages
+          t.float :rating
+          t.date :published_on
+          t.text :tags
+          t.datetime :created_at
+          t.datetime :updated_at
+        end
+        s.create_table(:pg_m_shelf_items) do |t|
+          t.integer :shelf_id, null: false
+          t.integer :book_id, null: false
+          t.primary_key [:shelf_id, :book_id]
+        end
+      end
+    ])
+  end
+
+  def teardown
+    if @db && !@db.connection.bad?
+      @db.run("DROP SCHEMA IF EXISTS #{Spinoff.quote(@schema_name)} CASCADE")
+      @db.close
+    end
+  end
+
+  def test_crud_types_validations_and_associations
+    soseki = PgAuthor.create(code: "soseki", name: "Natsume Soseki")
+    assert_equal "soseki", soseki.pk
+
+    day = Date.new(1906, 4, 1)
+    book = PgBook.create(
+      title: "Botchan",
+      author_code: "soseki",
+      pages: 240,
+      rating: 4.5,
+      published_on: day,
+      tags: %w[school classic]
+    )
+    assert_equal 1, book.id
+    assert_equal false, book.sold
+    assert_equal 240, book.pages
+    assert_in_delta 4.5, book.rating, 1e-9
+    assert_equal day, book.published_on
+    assert_equal %w[school classic], book.tags
+    assert_kind_of Time, book.created_at
+    assert_kind_of Time, book.updated_at
+
+    # Writing same boolean value does not mark changed
+    book.sold = false
+    refute book.changed?
+
+    book.update(sold: true)
+    assert_equal true, PgBook[book.id].sold
+
+    # Validation and unique constraint pass through
+    assert_raises(Spinoff::ValidationFailed) { PgBook.create(title: "NoAuthor", sold: true) }
+    assert_raises(Spinoff::ValidationFailed) { book.update(sold: "maybe") }
+    assert_raises(Spinoff::UniqueConstraintViolation) { PgBook.create(title: "Botchan") }
+
+    # Associations and eager loading
+    loaded = PgBook.where(id: book.id).eager(:author).all
+    assert_equal "Natsume Soseki", loaded.first.author.name
+    assert_equal ["Botchan"], soseki.books.map(&:title)
+    assert_equal "Botchan", soseki.first_book.title
+
+    # Composite primary key
+    item = PgShelfItem.create(shelf_id: 1, book_id: book.id)
+    assert_equal [1, book.id], item.pk
+    assert_equal item, PgShelfItem[1, book.id]
+
+    # Bulk update with booleans
+    assert_equal 1, PgBook.where(sold: true).update(sold: false)
+    assert_equal [false], PgBook.all.map(&:sold)
+
+    book.destroy
+    assert_nil PgBook[book.id]
+  end
+
+  def test_schema_problems_on_postgres
+    assert_equal [], PgAuthor.schema_problems
+    assert_equal [], PgBook.schema_problems
+    assert_equal [], PgShelfItem.schema_problems
+
+    problems = PgDrift.schema_problems
+    assert_includes problems, "PostgresModelTest::PgDrift: pg_m_authors.name may not be null"
+    assert_includes problems, "PostgresModelTest::PgDrift: pg_m_authors has no column ghost"
+  end
+end

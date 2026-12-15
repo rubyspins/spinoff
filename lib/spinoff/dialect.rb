@@ -18,6 +18,12 @@ module Spinoff
       !db.single_value("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [name.to_s]).nil?
     end
 
+    def table_columns(db, table)
+      db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map do |row|
+        { "name" => row["name"], "pk" => row["pk"] != 0, "notnull" => row["notnull"] != 0 }
+      end
+    end
+
     def bind_value(st, index, value)
       case value
       when nil then st.bind_null(index)
