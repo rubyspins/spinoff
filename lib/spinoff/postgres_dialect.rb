@@ -229,15 +229,14 @@ module Spinoff
       nil
     end
 
-    def on_ddl(_db)
-      @primary_keys.clear
+    def on_ddl(db)
+      invalidate_cache(db)
       nil
     end
 
-    def on_run(_db, sql)
-      head = sql.lstrip
-      if head.match?(/\A(?:CREATE|DROP|ALTER)\b/i)
-        @primary_keys.clear
+    def on_run(db, sql)
+      if sql.lstrip.match?(/\A(?:CREATE|DROP|ALTER)\b/i) || sql.match?(/\bsearch_path\b/i)
+        invalidate_cache(db)
       end
       nil
     end
@@ -247,6 +246,12 @@ module Spinoff
     end
 
     private
+
+    def invalidate_cache(db)
+      @primary_keys.clear
+      db.clear_statements!(close_handles: true)
+      nil
+    end
 
     def primary_key_column(db, table)
       key = table.to_s

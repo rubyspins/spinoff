@@ -309,8 +309,12 @@ module Spinoff
     def in_transaction? = @depth > 0
 
     def clear_statements!(close_handles: true)
-      @statements.each_value { |st| st.close } if close_handles
-      @statements.clear
+      keys = @statements.keys
+      keys.each do |sql|
+        next if @leased[sql]
+        st = @statements.delete(sql)
+        st.close if close_handles && st
+      end
       nil
     end
 
