@@ -6,6 +6,14 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.8.5.pre1] - 2026-12-15
+
+First package for RubyGems, as an experimental prerelease. The code is 0.8.4's.
+
+### Changed
+
+- The gem names its source and changelog, and requires two-factor sign-in to publish.
+
 ## [0.8.4] - 2026-12-15
 
 ### Added
