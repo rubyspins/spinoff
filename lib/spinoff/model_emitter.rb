@@ -721,9 +721,14 @@ module Spinoff
       if (m = rest.match(/\blimit:\s*(\d+)\b/))
         opts[:limit] = m[1].to_i
       end
-      if (m = rest.match(/\bdefault:\s*(.+?)(?:,\s*(?:null|limit):|\z)/))
-        raw = m[1].strip
-        opts[:default] = parse_ruby_literal(raw)
+      if (at = rest.index(/\bdefault:/))
+        # Up to the next null: or limit: option, scanned once (no backtracking).
+        after = rest[(at + 8)..]
+        unless after.empty?
+          tail = after.lstrip
+          stop = tail.index(/,\s*(?:null|limit):/)
+          opts[:default] = parse_ruby_literal((stop ? tail[0, stop] : tail).strip)
+        end
       end
       opts
     end
