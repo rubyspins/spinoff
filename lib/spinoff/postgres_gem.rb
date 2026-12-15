@@ -129,6 +129,21 @@ module Spinoff
       @conn.nil? || @conn.finished? || @conn.status != PG::CONNECTION_OK
     end
 
+    # Non-blocking idle socket check: 0s select costs no network round-trip when healthy,
+    # and drains any server-sent FATAL/EOF when the backend terminated while idle.
+    def alive?
+      return false if bad?
+      io = @conn.socket_io
+      8.times do
+        return true if IO.select([io], nil, nil, 0).nil?
+        @conn.consume_input
+        return false if @conn.status != PG::CONNECTION_OK
+      end
+      @conn.status == PG::CONNECTION_OK
+    rescue PG::Error, IOError, SystemCallError
+      false
+    end
+
     def in_transaction?
       return false if bad?
       tx = @conn.transaction_status

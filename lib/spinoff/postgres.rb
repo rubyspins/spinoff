@@ -99,6 +99,7 @@ if RUBY_ENGINE == "spinel"
       #include <stdlib.h>
       #include <stdint.h>
       #include <string.h>
+      #include <poll.h>
 
       typedef unsigned int Oid;
       typedef struct pg_conn PGconn;
@@ -126,6 +127,8 @@ if RUBY_ENGINE == "spinel"
       extern void PQreset(PGconn *conn);
       extern int PQstatus(const PGconn *conn);
       extern int PQtransactionStatus(const PGconn *conn);
+      extern int PQsocket(const PGconn *conn);
+      extern int PQconsumeInput(PGconn *conn);
       extern char *PQerrorMessage(const PGconn *conn);
       extern PGresult *PQexec(PGconn *conn, const char *query);
       extern PGresult *PQexecParams(PGconn *conn, const char *command, int nParams,
@@ -187,6 +190,28 @@ if RUBY_ENGINE == "spinel"
       int spinoff_pg_tx_status(long conn) {
         if (!conn) return SP_PQTRANS_UNKNOWN;
         return PQtransactionStatus((PGconn *)(intptr_t)conn);
+      }
+
+      /* Non-blocking idle socket check: 0ms poll costs no network round-trip when healthy,
+         and drains any server-sent FATAL/EOF when the backend terminated while idle. */
+      int spinoff_pg_alive(long conn) {
+        if (!conn) return 0;
+        PGconn *c = (PGconn *)(intptr_t)conn;
+        if (PQstatus(c) != SP_CONNECTION_OK) return 0;
+        int fd = PQsocket(c);
+        if (fd < 0) return 0;
+        for (int i = 0; i < 8; i++) {
+          struct pollfd pfd;
+          pfd.fd = fd;
+          pfd.events = POLLIN;
+          pfd.revents = 0;
+          int rc = poll(&pfd, 1, 0);
+          if (rc < 0) return 0;
+          if (rc == 0) return 1;
+          if (pfd.revents & (POLLERR | POLLNVAL)) return 0;
+          if (!PQconsumeInput(c) || PQstatus(c) != SP_CONNECTION_OK) return 0;
+        }
+        return PQstatus(c) == SP_CONNECTION_OK ? 1 : 0;
       }
 
       const char *spinoff_pg_errmsg(long conn) {
@@ -447,6 +472,7 @@ if RUBY_ENGINE == "spinel"
     ffi_func :spinoff_pg_connect, [:str], :long, blocking: true
     ffi_func :spinoff_pg_status, [:long], :int
     ffi_func :spinoff_pg_tx_status, [:long], :int
+    ffi_func :spinoff_pg_alive, [:long], :int
     ffi_func :spinoff_pg_errmsg, [:long], :str
     ffi_func :spinoff_pg_reset, [:long], :void, blocking: true
     ffi_func :spinoff_pg_close, [:long], :void, blocking: true
@@ -622,6 +648,10 @@ if RUBY_ENGINE == "spinel"
 
       def bad?
         @conn == 0 || SpinoffPG.spinoff_pg_status(@conn) != CONNECTION_OK
+      end
+
+      def alive?
+        @conn != 0 && SpinoffPG.spinoff_pg_alive(@conn) == 1
       end
 
       def in_transaction?

@@ -143,6 +143,17 @@ killer.join
 new_pid = DB.single_value("SELECT pg_backend_pid()", [])
 show "reconnected", [new_pid != pid, DB[:probe_pg_tx].where(n: 1).count]
 
+# Kill backend while idle between requests: next request reconnects transparently
+READER.single_value("SELECT pg_terminate_backend(?)", [new_pid])
+sleep 0.05
+idle_pid = DB.single_value("SELECT pg_backend_pid()", [])
+show "reconnected_idle", [idle_pid != new_pid, DB[:probe_pg_tx].where(n: 1).count]
+
+# DDL invalidates cached SELECT * statements cleanly
+items.order(:id).all
+DB.run("ALTER TABLE probe_pg_items ADD COLUMN extra text DEFAULT 'ok'")
+show "after_ddl_select_star", items.order(:id).first["extra"]
+
 DB.run("DROP TABLE probe_pg_notes, probe_pg_items, probe_pg_tx, probe_pg_deferred")
 DB.close
 READER.close

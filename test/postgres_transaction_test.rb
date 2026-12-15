@@ -184,4 +184,16 @@ class PostgresTransactionTest < Minitest::Test
     @db.transaction { add(51) }
     assert_equal [51], committed
   end
+
+  def test_kill_while_idle_reconnects_transparently_on_next_query
+    pid = @db.single_value("SELECT pg_backend_pid()", [])
+    @reader.single_value("SELECT pg_terminate_backend(?)", [pid])
+    sleep 0.05
+
+    # Next top-level query detects the dead idle socket and reconnects on the first attempt.
+    new_pid = @db.single_value("SELECT pg_backend_pid()", [])
+    refute_equal pid, new_pid
+    @db[:pg_tx_items].insert(n: 77)
+    assert_equal [77], committed
+  end
 end

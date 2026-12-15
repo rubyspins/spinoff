@@ -215,7 +215,7 @@ module Spinoff
 
     def prepare_for_query(db)
       return if db.in_transaction?
-      return unless @needs_reconnect || db.connection.bad?
+      return unless @needs_reconnect || !db.connection.alive?
       db.clear_statements!(close_handles: false)
       @primary_keys.clear
       db.connection.reset!
