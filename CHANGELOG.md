@@ -6,6 +6,12 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.8.5.pre3] - 2026-12-15
+
+### Added
+
+- `Spinoff::ModelEmitter` (`require "spinoff/model_emitter"`, CRuby only): writes literal `Spinoff::Model` columns from a migrated SQLite table (`emit`), keeping custom code in the model file, and reports schema drift read-only (`check_models`, `check_files`). Used by `road generate model` and `road db check`. See `docs/models.md`.
+
 ## [0.8.5.pre2] - 2026-12-15
 
 ### Added
