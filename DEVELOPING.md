@@ -41,4 +41,4 @@ Spinoff follows [Semantic Versioning](https://semver.org). `Spinoff::VERSION` is
 current version and [CHANGELOG.md](CHANGELOG.md) records each release. To release, move
 the Unreleased entries under a new dated `## [X.Y.Z] - YYYY-MM-DD` heading, set
 `Spinoff::VERSION` to match (`rake test` fails when they disagree), and tag the merged
-commit `vX.Y.Z`. Apps pin a tag, never a branch.
+commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.

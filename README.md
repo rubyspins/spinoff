@@ -18,7 +18,8 @@ not a port of Sequel and shares no code with it.
 ## Install
 
 The gem is `spin-off` (the name `spinoff` on rubygems.org is an unrelated gem); the library
-is `require "spinoff"`. Ruby 3.3+:
+is `require "spinoff"`. Spinoff is experimental: before 1.0 a minor release may change the
+API, and RubyGems has only prereleases so far. Ruby 3.3+:
 
 ```sh
 bundle add spin-off
