@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-15
+
 ### Added
 
 - Optional per-database instrumentation hooks (`db.observer = sink`, `db.observer`, `db.observer_errors`) matching the profiling contract v1 with no dependency on `spin-profiler` or `road`. Tracks single logical queries across prepare/cache (`hit`, `miss`, `temporary` reentrant lease, `unknown` for direct `run`), bind, step and reset using bounded opaque integer statement IDs, separates streaming row-callback time via `phase("row")`, traces transactions and savepoints with depth and outcomes without counting transaction control SQL as queries, isolates observer errors and recursion, and skips all profiling work when `observer` is `nil`. Checked by `test/observer_test.rb` and `probe/observer.rb` on CRuby, native FFI and bundled SQLite (docs/contract.md, "Instrumentation").
