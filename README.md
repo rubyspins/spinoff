@@ -36,6 +36,11 @@ Use the default FFI adapter for native apps that use `Spinoff::Model` including 
 datetime attributes. The bundled build refuses the model and date probes ([docs/contract.md](docs/contract.md)
 lists the exact bundled subset).
 
+PostgreSQL support is opt-in and experimental: add `gem "pg"` on CRuby (native builds link
+libpq), `require "spinoff/postgres"` after `spinoff`, then connect with
+`Spinoff.postgres("postgres://localhost/app")` ([docs/contract.md](docs/contract.md) lists
+the differences from SQLite).
+
 ## Quick start
 
 ```ruby
