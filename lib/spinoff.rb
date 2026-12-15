@@ -21,6 +21,7 @@
 # Row values are Integer, Float, String or nil, keyed by column name.
 require_relative "spinoff/version"
 require_relative "spinoff/sqlite"
+require_relative "spinoff/dialect"
 require_relative "spinoff/schema"
 require_relative "spinoff/migration"
 
@@ -89,7 +90,7 @@ module Spinoff
       return "(#{condition.sql})"
     end
     parts = condition.map { |column, value| comparison_sql(quote(column), value, binds) }
-    parts.empty? ? "(1)" : "(#{parts.join(" AND ")})"
+    parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
   end
 
   # name compared with one where value: nil, an Array, a Range, a Dataset or a plain value.
@@ -97,6 +98,7 @@ module Spinoff
     case value
     when nil then "#{name} IS NULL"
     when Array
+      return "(1 = 0)" if value.empty?
       binds.concat(value)
       "#{name} IN (#{Array.new(value.size, "?").join(", ")})"
     when Range then range_sql(name, value, binds)
@@ -298,10 +300,11 @@ module Spinoff
   class Database
     MAX_STATEMENT_IDS = 1024
 
-    attr_reader :observer, :observer_errors
+    attr_reader :observer, :observer_errors, :dialect, :connection
 
-    def initialize(connection)
+    def initialize(connection, dialect = Spinoff.sqlite_dialect)
       @connection = connection
+      @dialect = dialect
       @depth = 0
       @statements = {}
       @leased = {} # SQL text whose cached statement a running query is still stepping
@@ -311,6 +314,14 @@ module Spinoff
       @statement_ids = {}
       @statement_ops = {}
       @next_statement_id = 0
+    end
+
+    def in_transaction? = @depth > 0
+
+    def clear_statements!(close_handles: true)
+      @statements.each_value { |st| st.close } if close_handles
+      @statements.clear
+      nil
     end
 
     # Boot-time instrumentation observer (default nil). nil detaches; spans already open
@@ -325,9 +336,15 @@ module Spinoff
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run(sql)
+      @dialect.prepare_for_query(self)
       sink = active_observer
       if sink.nil?
-        @connection.exec(sql)
+        begin
+          @connection.exec(sql)
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          @dialect.after_error(self, e)
+          raise e
+        end
         return nil
       end
       key = sql.dup
@@ -337,6 +354,7 @@ module Spinoff
         @connection.exec(key)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         notify_query_finish(sink, -1, outcome)
@@ -345,7 +363,7 @@ module Spinoff
     end
 
     def table_exists?(name)
-      !single_value("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [name.to_s]).nil?
+      @dialect.table_exists?(self, name)
     end
 
     # Runs the block in a transaction: COMMIT when it returns, ROLLBACK when it raises
@@ -363,8 +381,10 @@ module Spinoff
       notify_transaction_start(sink, depth + 1) unless sink.nil?
       outcome = "error"
       begin
-        @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : immediate ? "BEGIN IMMEDIATE" : "BEGIN")
+        @dialect.prepare_for_query(self) if depth == 0
+        @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : @dialect.begin_sql(immediate))
       rescue Exception => e # rubocop:disable Lint/RescueException
+        @dialect.after_error(self, e)
         notify_transaction_finish(sink, "error") unless sink.nil?
         raise e
       end
@@ -401,7 +421,7 @@ module Spinoff
     # Finalizes the cached statements and closes the connection. Refused from inside a
     # query's row callback: the running query's statement would be finalized under it.
     def close
-      raise SQLiteError, "close called while a query is running" unless @leased.empty?
+      raise @dialect.error_class, "close called while a query is running" unless @leased.empty?
       @statements.each_value { |st| st.close }
       @statements.clear
       @statement_ids.clear
@@ -424,6 +444,7 @@ module Spinoff
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         finish_statement(sink, sql, st, rows, outcome)
@@ -447,6 +468,7 @@ module Spinoff
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         finish_statement(sink, sql, st, rows, outcome) # also when the block raises: an open statement would hold its snapshot
@@ -472,6 +494,7 @@ module Spinoff
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         finish_statement(sink, sql, st, rows.length, outcome)
@@ -491,6 +514,7 @@ module Spinoff
         rows << (0...st.column_count).map { |i| value_at(st, i) } while st.step
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         finish_statement(sink, sql, st, rows.length, outcome)
@@ -511,6 +535,7 @@ module Spinoff
         value_at(st, 0)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         finish_statement(sink, sql, st, rows, outcome) # also after an error: an unreset statement keeps its transaction open
@@ -529,6 +554,7 @@ module Spinoff
         rows = @connection.changes
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
+        @dialect.after_error(self, e)
         raise e
       ensure
         finish_statement(sink, sql, st, rows, outcome) # also after an error: an unreset statement keeps its transaction open
@@ -764,13 +790,18 @@ module Spinoff
     def finish(depth, savepoint, rollback)
       return undo(depth, savepoint) if rollback
       @connection.exec(depth > 0 ? "RELEASE #{savepoint}" : "COMMIT")
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      @dialect.after_error(self, e)
+      raise e
     end
 
-    # SQLite may have rolled back by itself already (a full disk, a failed COMMIT): then
-    # there is nothing to undo, and the first error is the one to raise.
+    # SQLite may have rolled back by itself already (a full disk, a failed COMMIT), or a
+    # PostgreSQL connection may already be lost: then there is nothing to undo, and the first
+    # error is the one to raise.
     def undo(depth, savepoint)
       @connection.exec(depth > 0 ? "ROLLBACK TO #{savepoint}; RELEASE #{savepoint}" : "ROLLBACK")
-    rescue SQLiteError
+    rescue Error => e
+      @dialect.after_error(self, e)
       nil
     end
 
@@ -781,8 +812,9 @@ module Spinoff
     # with the same SQL text, from a row callback): then a temporary statement, so the
     # outer cursor keeps its place. Every acquire is paired with release in an ensure.
     def acquire(sql)
-      return @connection.prepare(sql) if @leased[sql]
-      st = (@statements[sql] ||= @connection.prepare(sql))
+      @dialect.prepare_for_query(self)
+      return @connection.prepare(@dialect.translate_sql(sql)) if @leased[sql]
+      st = (@statements[sql] ||= @connection.prepare(@dialect.translate_sql(sql)))
       st.reset
       @leased[sql] = true
       st
@@ -796,6 +828,7 @@ module Spinoff
         st = acquire(sql)
         bind(st, binds)
       rescue Exception => e # rubocop:disable Lint/RescueException
+        @dialect.after_error(self, e)
         finish_statement(sink, sql, st, -1, "error")
         raise e
       end
@@ -844,29 +877,12 @@ module Spinoff
     end
 
     def bind(st, binds)
-      binds.each_with_index do |value, i|
-        case value
-        when nil then st.bind_null(i + 1)
-        when true then st.bind_int(i + 1, 1)
-        when false then st.bind_int(i + 1, 0)
-        when Integer then st.bind_int(i + 1, value)
-        when Float then st.bind_float(i + 1, value)
-        when Time then st.bind_text(i + 1, Spinoff.timestamp(value))
-        when Blob then st.bind_blob(i + 1, value.bytes)
-        else st.bind_text(i + 1, value.to_s)
-        end
-      end
+      binds.each_with_index { |value, i| @dialect.bind_value(st, i + 1, value) }
       nil
     end
 
     def value_at(st, i)
-      case st.column_type(i)
-      when SQLite::INTEGER then st.int(i)
-      when SQLite::FLOAT then st.float(i)
-      when SQLite::NULL then nil
-      when SQLite::BLOB then st.blob(i)
-      else st.text(i)
-      end
+      @dialect.read_value(st, i)
     end
   end
 
@@ -1006,7 +1022,7 @@ module Spinoff
       @db.fetch_all(limit(1).select_sql, query_binds).first
     end
 
-    def count = @db.single_value("SELECT count(*) FROM (#{select_sql})", query_binds)
+    def count = @db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds)
 
     # The value of one column in the first row.
     def get(column) = @db.single_value(select(column).limit(1).select_sql, query_binds)
@@ -1028,7 +1044,7 @@ module Spinoff
       group(*columns).select(*(columns + [Spinoff.as(Spinoff.function(:count), :count)]))
     end
 
-    def empty? = @db.single_value("SELECT 1 FROM (#{select_sql}) LIMIT 1", query_binds).nil?
+    def empty? = @db.single_value("SELECT 1 FROM (#{select_sql}) AS \"_spinoff\" LIMIT 1", query_binds).nil?
     def any? = !empty?
     def none? = empty?
 
@@ -1042,16 +1058,15 @@ module Spinoff
       copy(conflict: Conflict.new(target, update, update_where))
     end
 
-    # Inserts one row; returns its rowid, or nil when an insert_conflict skipped it. After an
-    # upsert that updated instead, SQLite leaves last_insert_rowid as it was: query the row.
+    # Inserts one row; returns its primary key / rowid, or nil when an insert_conflict skipped it.
+    # After an upsert that updated instead, SQLite leaves last_insert_rowid as it was: query the row.
     def insert(values)
       columns = values.keys.map { |k| Spinoff.quote(k) }
       binds = []
       marks = values.values.map { |v| value_sql(v, binds) }
       sql = +"INSERT INTO #{Spinoff.quote(@table)} (#{columns.join(", ")}) VALUES (#{marks.join(", ")})"
       sql << conflict_sql(binds) if @conflict
-      return nil if @db.write(sql, binds).zero?
-      @db.last_insert_id
+      @db.dialect.insert(@db, @table, sql, binds)
     end
 
     # Updates the rows this dataset selects; returns how many changed.
@@ -1080,7 +1095,7 @@ module Spinoff
       sql << " HAVING #{@having.join(" AND ")}" unless @having.empty?
       sql << " ORDER BY #{@orders.join(", ")}" unless @orders.empty?
       sql << " LIMIT #{@limit}" if @limit
-      sql << " LIMIT -1" if @offset && !@limit
+      sql << @db.dialect.offset_without_limit_sql if @offset && !@limit
       sql << " OFFSET #{@offset}" if @offset
       sql
     end
@@ -1089,7 +1104,7 @@ module Spinoff
     def sql
       i = -1
       binds = query_binds
-      select_sql.gsub("?") { Spinoff.literal(binds[i += 1]) }
+      select_sql.gsub("?") { @db.dialect.literal(binds[i += 1]) }
     end
 
     private
@@ -1100,7 +1115,7 @@ module Spinoff
     end
 
     def aggregate(function, column)
-      @db.single_value("SELECT #{function}(#{Spinoff.quote(column)}) FROM (#{select_sql})", query_binds)
+      @db.single_value("SELECT #{function}(#{Spinoff.quote(column)}) FROM (#{select_sql}) AS \"_spinoff\"", query_binds)
     end
 
     def conflict_sql(binds)

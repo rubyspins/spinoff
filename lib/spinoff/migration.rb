@@ -61,7 +61,7 @@ module Spinoff
 
     # The database's schema_info version; 0 when it has none yet.
     def self.current(db)
-      return 0 if db[:sqlite_master].where(type: "table", name: "schema_info").empty?
+      return 0 unless db.table_exists?("schema_info")
       db[:schema_info].get(:version) || 0
     end
 
@@ -98,32 +98,7 @@ module Spinoff
       end
       pending = ordered.select { |m| m.version > version && (target.nil? || m.version <= target) }
       return version if pending.empty?
-      back_up(db, backup) if backup
-      create_schema_info(db)
-      enforced = db.single_value("PRAGMA foreign_keys", []) == 1
-      db.run("PRAGMA foreign_keys = OFF") if enforced
-      pending.each do |migration|
-        begin
-          # Immediate, and the version read again inside: another process running the same
-          # migrations waits here, then skips what the first one committed.
-          db.transaction(immediate: true) do
-            version = current(db)
-            if migration.version > version
-              migration.apply(Schema.new(db))
-              check_references(db, migration) if enforced
-              db[:schema_info].update(version: migration.version)
-            end
-          end
-        rescue StandardError => e
-          raise e unless backup
-          raise MigrationError, "migration #{migration.version} failed: #{e.message} (#{e.class}); " \
-                                "the database is at migration #{current(db)}, and its copy from before migrating is #{backup}"
-        end
-        version = migration.version if migration.version > version
-      end
-      version
-    ensure
-      db.run("PRAGMA foreign_keys = ON") if enforced
+      db.dialect.migrate(db, pending, backup: backup)
     end
 
     # Foreign keys are off while migrations run, as SQLite advises for rebuilding a table: with
@@ -156,8 +131,8 @@ module Spinoff
     # migrating a new database at once create it once.
     def self.create_schema_info(db)
       db.transaction(immediate: true) do
-        if db[:sqlite_master].where(type: "table", name: "schema_info").empty?
-          db.run(%(CREATE TABLE "schema_info" ("version" integer DEFAULT (0) NOT NULL)))
+        unless db.table_exists?("schema_info")
+          db.run(%(CREATE TABLE "schema_info" ("version" integer#{db.dialect.default_sql(0)} NOT NULL)))
         end
         db[:schema_info].insert(version: 0) if db[:schema_info].empty?
       end
