@@ -189,9 +189,16 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
 - **Errors**: `Spinoff::Error` is the common base of `SQLiteError` and `PostgresError`.
   PostgreSQL maps `23505`/`23503`/`23502`/`23514` to Spinoff's `ConstraintViolation` subclasses,
   `40001`/`40P01` to `SerializationFailure`, and connection/shutdown failures (`08000`–`08007`,
-  `57P01`–`57P03`, `CONNECTION_BAD`) to `ConnectionLost`.
+  `57P01`–`57P03`, `CONNECTION_BAD`) to `ConnectionLost`, `55P03` (lock timeout) to `DatabaseBusy`,
+  and `0A000` to `FeatureNotSupported`. Constraint errors and `DatabaseBusy` are not
+  `PostgresError`s: rescue `Spinoff::Error` to catch everything.
 - **Exceptions vs SQLite**:
   - **Placeholders**: `?` placeholders are translated to `$1, $2, ...` outside quotes and comments.
+    For the `?` operators of `jsonb`, call the functions: `jsonb_exists(data, ?)`.
+  - **Integers**: `integer` columns and primary keys in migrations are `bigint`, 64-bit as in SQLite.
+  - **`numeric`**: a whole number that fits 64 bits reads as Integer, any other as Float, which can
+    lose digits. Keep money in integer cents, or select `price::text`.
+  - **Times**: the session is UTF-8 and UTC, so a `timestamptz` reads as UTC.
   - **Booleans**: bind and read as Ruby `true`/`false` (not `1`/`0`).
   - **NUL bytes**: PostgreSQL text rejects `\0` (`PostgresError`); use `Spinoff.blob` (`bytea`) for binary data.
   - **`insert` return value**: uses `RETURNING <pk>` for tables with a single-column primary key
@@ -199,12 +206,18 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
     a row; note PostgreSQL identity sequences still advance on skipped inserts).
   - **Transactions**: `immediate: true` runs `BEGIN`; `isolation:` accepts `:read_committed`,
     `:repeatable_read` or `:serializable`. Spinoff never retries a transaction silently.
+    An error aborts the whole transaction, even when rescued, and the block then raises instead of
+    pretending to commit. To rescue an error and go on, put that statement in a nested `transaction`.
   - **Reconnect**: killing the server mid-query raises `ConnectionLost`; the next top-level query
     or transaction reconnects automatically and rebuilds cached statements. Idle sockets closed
     between requests are detected via non-blocking `poll`/`select` before the next top-level
-    query and reconnected transparently.
+    query and reconnected transparently. A reconnect loses your own `SET`s: put them in the
+    connection URI or on the role. After `close`, queries raise.
+  - **Processes**: open the database after forking. A connection must not be shared by processes.
   - **DDL and `search_path`**: DDL (`CREATE`, `DROP`, `ALTER`) and `SET search_path` invalidate
-    cached prepared statements and primary-key metadata automatically.
+    cached prepared statements and primary-key metadata automatically. When another
+    connection changes a table, the next `SELECT *` prepares itself again; inside a transaction it
+    raises `FeatureNotSupported` once, because PostgreSQL has aborted the transaction.
   - **Migrations**: use PostgreSQL transactional DDL and a session advisory lock so concurrent
     deploys do not migrate at once. `backup:` raises `MigrationError` — backups are the operator's job.
   - **Models**: `Spinoff::Model` (typed columns including `:boolean`, `:date`, `:datetime`, `:json`,

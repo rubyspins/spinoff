@@ -16,9 +16,12 @@ module Spinoff
     end
 
     class Statement
-      def initialize(connection, name)
+      def initialize(connection, name, sql)
         @connection = connection
         @name = name
+        @sql = sql
+        @used = false
+        @stale = false
         @params = []
         @res = nil
         @row = -1
@@ -52,11 +55,19 @@ module Spinoff
       def step
         unless @executed
           @executed = true
+          renew if @stale
           begin
-            @res = @connection.raw.exec_prepared(@name, @params)
-          rescue PG::Error => e
-            raise Postgres.translate_pg_error(e, @connection.raw)
+            @res = execute
+          rescue FeatureNotSupported => e
+            # Another connection changed the columns this statement returns. A transaction
+            # is aborted by now, so only a statement on its own can run again.
+            raise e unless @used
+            @stale = true
+            raise e if @connection.in_transaction?
+            renew
+            @res = execute
           end
+          @used = true
           @ntuples = @res.ntuples
           @connection.record_changes(@res.cmd_tuples)
           @row = 0
@@ -98,6 +109,19 @@ module Spinoff
 
       private
 
+      def renew
+        @connection.deallocate(@name)
+        @name = @connection.prepare_name(@sql)
+        @stale = false
+        @used = false
+      end
+
+      def execute
+        @connection.raw.exec_prepared(@name, @params)
+      rescue PG::Error => e
+        raise Postgres.translate_pg_error(e, @connection.raw)
+      end
+
       def clear_result
         if @res
           @res.clear
@@ -116,12 +140,14 @@ module Spinoff
       @conninfo = conninfo
       @changes = 0
       @stmt_seq = 0
+      @closed = false
       @conn = PG.connect(conninfo)
+      exec(SESSION_SQL)
     rescue PG::Error => e
       raise Postgres.translate_pg_error(e)
     end
 
-    def raw = @conn
+    def raw = @conn || raise(Spinoff::PostgresError, CLOSED)
     def changes = @changes
     def record_changes(n) = (@changes = n)
 
@@ -150,7 +176,11 @@ module Spinoff
       tx == PG::PQTRANS_INTRANS || tx == PG::PQTRANS_INERROR
     end
 
+    # True after an error inside a transaction, until it is rolled back.
+    def aborted? = !bad? && @conn.transaction_status == PG::PQTRANS_INERROR
+
     def reset!
+      raise Spinoff::PostgresError, CLOSED if @closed
       if @conn.nil? || @conn.finished?
         @conn = PG.connect(@conninfo)
       else
@@ -158,13 +188,14 @@ module Spinoff
       end
       @stmt_seq = 0
       @changes = 0
+      exec(SESSION_SQL)
       self
     rescue PG::Error => e
       raise Postgres.translate_pg_error(e, @conn)
     end
 
     def exec(sql)
-      res = @conn.exec(sql)
+      res = raw.exec(sql)
       begin
         @changes = res.cmd_tuples
       ensure
@@ -177,7 +208,7 @@ module Spinoff
 
     def exec_params(sql, binds = [])
       encoded = binds.map { |v| encode_param(v) }
-      res = @conn.exec_params(sql, encoded)
+      res = raw.exec_params(sql, encoded)
       begin
         @changes = res.cmd_tuples
         extract_rows(res)
@@ -188,11 +219,14 @@ module Spinoff
       raise Postgres.translate_pg_error(e, @conn)
     end
 
-    def prepare(sql)
+    def prepare(sql) = Statement.new(self, prepare_name(sql), sql)
+
+    # Prepares sql on the server and returns the name it has there.
+    def prepare_name(sql)
       @stmt_seq += 1
       name = "spinoff_s#{@stmt_seq}"
-      @conn.prepare(name, sql)
-      Statement.new(self, name)
+      raw.prepare(name, sql)
+      name
     rescue PG::Error => e
       raise Postgres.translate_pg_error(e, @conn)
     end
@@ -209,6 +243,7 @@ module Spinoff
     end
 
     def close
+      @closed = true
       if @conn && !@conn.finished?
         @conn.close
       end

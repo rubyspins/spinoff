@@ -59,6 +59,10 @@ module Spinoff
     FLOAT8OID = 701
     NUMERICOID = 1700
 
+    # Spinoff reads and writes UTF-8 and UTC, whatever the server's defaults are.
+    SESSION_SQL = "SET client_encoding TO 'UTF8'; SET timezone TO 'UTC'"
+    CLOSED = "the PostgreSQL connection is closed"
+
     INT64_MIN = -9_223_372_036_854_775_808
     INT64_MAX = 9_223_372_036_854_775_807
 
@@ -517,9 +521,12 @@ if RUBY_ENGINE == "spinel"
       PQTRANS_INERROR = 3
 
       class Statement
-        def initialize(connection, name)
+        def initialize(connection, name, sql)
           @connection = connection
           @name = name
+          @sql = sql
+          @used = false
+          @stale = false
           @params = SpinoffPG.spinoff_pg_params_new
           @res = 0
           @row = -1
@@ -569,14 +576,19 @@ if RUBY_ENGINE == "spinel"
         def step
           unless @executed
             @executed = true
-            res = SpinoffPG.spinoff_pg_exec_prepared(@connection.handle, @name, @params)
+            renew if @stale
             begin
-              @connection.check_result!(res)
-            rescue Exception => e # rubocop:disable Lint/RescueException
-              SpinoffPG.spinoff_pg_res_clear(res) if res != 0
-              raise e
+              @res = execute
+            rescue FeatureNotSupported => e
+              # Another connection changed the columns this statement returns. A transaction
+              # is aborted by now, so only a statement on its own can run again.
+              raise e unless @used
+              @stale = true
+              raise e if @connection.in_transaction?
+              renew
+              @res = execute
             end
-            @res = res
+            @used = true
             @ntuples = SpinoffPG.spinoff_pg_res_ntuples(@res)
             @connection.record_changes(SpinoffPG.spinoff_pg_res_cmd_tuples(@res))
             @row = 0
@@ -616,6 +628,24 @@ if RUBY_ENGINE == "spinel"
 
         private
 
+        def renew
+          @connection.deallocate(@name)
+          @name = @connection.prepare_name(@sql)
+          @stale = false
+          @used = false
+        end
+
+        def execute
+          res = SpinoffPG.spinoff_pg_exec_prepared(@connection.handle, @name, @params)
+          begin
+            @connection.check_result!(res)
+          rescue Exception => e # rubocop:disable Lint/RescueException
+            SpinoffPG.spinoff_pg_res_clear(res) if res != 0
+            raise e
+          end
+          res
+        end
+
         def clear_result
           if @res != 0
             SpinoffPG.spinoff_pg_res_clear(@res)
@@ -634,12 +664,14 @@ if RUBY_ENGINE == "spinel"
         @conn = SpinoffPG.spinoff_pg_connect(conninfo)
         @changes = 0
         @stmt_seq = 0
+        @closed = false
         if @conn == 0 || SpinoffPG.spinoff_pg_status(@conn) != CONNECTION_OK
           msg = @conn == 0 ? "cannot connect to PostgreSQL" : SpinoffPG.spinoff_pg_errmsg(@conn)
           SpinoffPG.spinoff_pg_close(@conn) if @conn != 0
           @conn = 0
           raise Spinoff::PostgresError.for("", msg, bad_connection: true)
         end
+        exec(SESSION_SQL)
       end
 
       def handle = @conn
@@ -660,7 +692,13 @@ if RUBY_ENGINE == "spinel"
         tx == PQTRANS_INTRANS || tx == PQTRANS_INERROR
       end
 
+      # True after an error inside a transaction, until it is rolled back.
+      def aborted?
+        !bad? && SpinoffPG.spinoff_pg_tx_status(@conn) == PQTRANS_INERROR
+      end
+
       def reset!
+        raise Spinoff::PostgresError, CLOSED if @closed
         if @conn == 0
           @conn = SpinoffPG.spinoff_pg_connect(@conninfo)
         else
@@ -672,6 +710,7 @@ if RUBY_ENGINE == "spinel"
           msg = @conn == 0 ? "cannot reconnect to PostgreSQL" : SpinoffPG.spinoff_pg_errmsg(@conn)
           raise Spinoff::PostgresError.for("", msg, bad_connection: true)
         end
+        exec(SESSION_SQL)
         self
       end
 
@@ -701,7 +740,10 @@ if RUBY_ENGINE == "spinel"
         end
       end
 
-      def prepare(sql)
+      def prepare(sql) = Statement.new(self, prepare_name(sql), sql)
+
+      # Prepares sql on the server and returns the name it has there.
+      def prepare_name(sql)
         @stmt_seq += 1
         name = "spinoff_s#{@stmt_seq}"
         res = SpinoffPG.spinoff_pg_prepare(@conn, name, sql)
@@ -710,7 +752,7 @@ if RUBY_ENGINE == "spinel"
         ensure
           SpinoffPG.spinoff_pg_res_clear(res) if res != 0
         end
-        Statement.new(self, name)
+        name
       end
 
       def deallocate(name)
@@ -723,6 +765,7 @@ if RUBY_ENGINE == "spinel"
       end
 
       def close
+        @closed = true
         if @conn != 0
           SpinoffPG.spinoff_pg_close(@conn)
           @conn = 0
@@ -731,6 +774,7 @@ if RUBY_ENGINE == "spinel"
       end
 
       def check_result!(res)
+        raise Spinoff::PostgresError, CLOSED if @closed
         if res == 0
           raise Spinoff::PostgresError.for("", SpinoffPG.spinoff_pg_errmsg(@conn), bad_connection: bad?)
         end

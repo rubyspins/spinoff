@@ -14,6 +14,8 @@ module Spinoff
     def begin_sql(immediate, _isolation = nil) = immediate ? "BEGIN IMMEDIATE" : "BEGIN"
     def offset_without_limit_sql = " LIMIT -1"
 
+    def check_commit!(_db) = nil
+
     def table_exists?(db, name)
       !db.single_value("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [name.to_s]).nil?
     end

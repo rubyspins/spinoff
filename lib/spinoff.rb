@@ -785,6 +785,7 @@ module Spinoff
 
     def finish(depth, savepoint, rollback)
       return undo(depth, savepoint) if rollback
+      @dialect.check_commit!(self) if depth == 0
       @connection.exec(depth > 0 ? "RELEASE #{savepoint}" : "COMMIT")
     rescue Exception => e # rubocop:disable Lint/RescueException
       @dialect.after_error(self, e)

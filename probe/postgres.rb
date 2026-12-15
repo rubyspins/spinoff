@@ -154,6 +154,45 @@ items.order(:id).all
 DB.run("ALTER TABLE probe_pg_items ADD COLUMN extra text DEFAULT 'ok'")
 show "after_ddl_select_star", items.order(:id).first["extra"]
 
-DB.run("DROP TABLE probe_pg_notes, probe_pg_items, probe_pg_tx, probe_pg_deferred")
+# Another connection adds a column: the cached statement is prepared again
+READER.run("ALTER TABLE probe_pg_items ADD COLUMN later text DEFAULT 'new'")
+show "after_other_ddl", items.order(:id).first["later"]
+READER.run("ALTER TABLE probe_pg_items ADD COLUMN last text DEFAULT 'end'")
+begin
+  DB.transaction { items.order(:id).first }
+rescue Spinoff::FeatureNotSupported => e
+  show "after_other_ddl_tx", e.class.name
+end
+show "after_other_ddl_again", DB.transaction { items.order(:id).first }["last"]
+
+# A rescued error aborts the transaction: it must not look committed
+begin
+  DB.transaction do
+    tx_add(50)
+    begin
+      tx_add(50)
+    rescue Spinoff::UniqueConstraintViolation
+      show "tx_rescued", true
+    end
+  end
+rescue Spinoff::PostgresError => e
+  show "tx_aborted", [e.message, DB.in_transaction?, READER[:probe_pg_tx].where(n: 50).count]
+end
+
+show "placeholders", DB.fetch_all("SELECT 'éééééééééé' AS a, $$?$$ AS b, E'it\\'s ?' AS c, ?::text AS d", ["v"])
+show "utc", DB.single_value("SELECT '2026-12-15 10:00:00+02'::timestamptz", [])
+DB.run("DROP TABLE IF EXISTS probe_pg_wide")
+Spinoff::Schema.new(DB).create_table(:probe_pg_wide) do |t|
+  t.primary_key :id
+  t.integer :ms
+end
+show "wide", [DB[:probe_pg_wide].insert(id: 5_000_000_000, ms: 1_765_000_000_000), DB[:probe_pg_wide].get(:ms)]
+
+DB.run("DROP TABLE probe_pg_notes, probe_pg_items, probe_pg_tx, probe_pg_deferred, probe_pg_wide")
 DB.close
+begin
+  DB.single_value("SELECT 1", [])
+rescue Spinoff::PostgresError => e
+  show "closed", e.message
+end
 READER.close

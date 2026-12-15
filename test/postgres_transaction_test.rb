@@ -114,6 +114,87 @@ class PostgresTransactionTest < Minitest::Test
     assert_equal [99], committed
   end
 
+  def test_rescued_error_never_commits_silently
+    error = assert_raises(Spinoff::PostgresError) do
+      @db.transaction do
+        add(1)
+        begin
+          add(1)
+        rescue Spinoff::UniqueConstraintViolation
+          nil
+        end
+      end
+    end
+    assert_match(/nothing was saved/, error.message)
+    assert_raises(Spinoff::PostgresError) do
+      @db.transaction do
+        begin
+          @db.run("SELECT nope")
+        rescue Spinoff::PostgresError
+          nil
+        end
+        break
+      end
+    end
+    refute @db.in_transaction?
+    assert_equal [], committed
+    @db.transaction { add(2) }
+    assert_equal [2], committed
+  end
+
+  def test_column_added_by_another_connection
+    items = @db[:pg_tx_items]
+    add(1)
+    assert_equal %w[id n], items.first.keys
+    @reader.run("ALTER TABLE pg_tx_items ADD COLUMN note text")
+    assert_equal %w[id n note], items.first.keys
+    @reader.run("ALTER TABLE pg_tx_items ADD COLUMN more text")
+    assert_raises(Spinoff::FeatureNotSupported) { @db.transaction { items.first } }
+    assert_equal %w[id n note more], @db.transaction { items.first }.keys
+    # One that is refused every time is raised, not retried for ever.
+    2.times { assert_raises(Spinoff::FeatureNotSupported) { @db.fetch_all("SELECT count(DISTINCT n) OVER () FROM pg_tx_items") } }
+  end
+
+  def test_lock_timeout_is_database_busy
+    @db.run("SET lock_timeout = '50ms'")
+    @reader.transaction do
+      @reader.run("LOCK TABLE pg_tx_items")
+      assert_raises(Spinoff::DatabaseBusy) { add(1) }
+    end
+  end
+
+  def test_closed_database_stays_closed
+    db = Spinoff.postgres(@url)
+    db.single_value("SELECT 1", [])
+    db.close
+    error = assert_raises(Spinoff::PostgresError) { db.single_value("SELECT 1", []) }
+    assert_match(/closed/, error.message)
+    assert_raises(Spinoff::PostgresError) { db.run("SELECT 1") }
+    assert_raises(Spinoff::PostgresError) { db.transaction { nil } }
+    db.close
+  end
+
+  def test_session_is_utc_again_after_a_reconnect
+    sql = "SELECT '2026-12-15 10:00:00+02'::timestamptz"
+    assert_equal "2026-12-15 08:00:00+00", @db.single_value(sql, [])
+    @db.run("SET timezone TO 'Asia/Tokyo'")
+    @reader.single_value("SELECT pg_terminate_backend(?)", [@db.single_value("SELECT pg_backend_pid()", [])])
+    sleep 0.05
+    assert_equal "2026-12-15 08:00:00+00", @db.single_value(sql, [])
+  end
+
+  def test_schema_integers_are_64_bit
+    @db.run("DROP TABLE IF EXISTS pg_tx_wide")
+    Spinoff::Schema.new(@db).create_table(:pg_tx_wide) do |t|
+      t.primary_key :id
+      t.integer :ms
+    end
+    assert_equal 5_000_000_000, @db[:pg_tx_wide].insert(id: 5_000_000_000, ms: 1_765_000_000_000)
+    assert_equal 1_765_000_000_000, @db[:pg_tx_wide].get(:ms)
+  ensure
+    @db&.run("DROP TABLE IF EXISTS pg_tx_wide")
+  end
+
   def test_serialization_failure_raises_without_silent_retry
     add(1)
     add(2)

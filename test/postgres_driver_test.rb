@@ -48,6 +48,21 @@ class PostgresErrorMappingTest < Minitest::Test
   end
 end
 
+class PostgresPlaceholderTest < Minitest::Test
+  def test_placeholders_stay_out_of_strings_names_and_comments
+    {
+      "SELECT 'éééééééééé', $$?$$, ?" => "SELECT 'éééééééééé', $$?$$, $1",
+      "SELECT 'é', $q$ $$ ? $q$, ?" => "SELECT 'é', $q$ $$ ? $q$, $1",
+      "SELECT E'it\\'s ?', ?" => "SELECT E'it\\'s ?', $1",
+      "SELECT e'\\\\', ?, 'x'" => "SELECT e'\\\\', $1, 'x'",
+      "SELECT 'C:\\', ?" => "SELECT 'C:\\', $1",
+      "SELECT name'\\', ?" => "SELECT name'\\', $1",
+      "SELECT a$b$, ?, c$b$" => "SELECT a$b$, $1, c$b$",
+      "SELECT 'it''s ?', \"?\", ? -- ?\n/* ? */ + ?" => "SELECT 'it''s ?', \"?\", $1 -- ?\n/* ? */ + $2"
+    }.each { |sql, want| assert_equal want, Spinoff::PostgresDialect.new.translate_sql(sql) }
+  end
+end
+
 class PostgresDriverTest < Minitest::Test
   def setup
     url = ENV["SPINOFF_PG_URL"].to_s
