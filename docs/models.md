@@ -79,3 +79,25 @@ stores its ISO 8601 calendar date. Declare the matching migration field with
 For a raw dataset that stores opaque bytes, use `Spinoff.blob(bytes)` as the
 bound value. SQLite BLOB columns read as binary strings. Plain strings bind as
 TEXT even if they were read from a binary input stream.
+
+## Generating declarations and checking drift (CRuby only)
+
+`require "spinoff/model_emitter"` (development/tooling only; never required by an app)
+emits literal `table`, `primary_key`, `timestamps` and `column` macros from an existing
+SQLite schema and checks model files or loaded models read-only:
+
+```ruby
+require "spinoff/model_emitter"
+
+Spinoff::ModelEmitter.emit(
+  db_or_path: "app.sqlite3", table: :books, class_name: "Book",
+  path: "app/models/book.rb", superclass: "Record", dry_run: true
+)
+
+result = Spinoff::ModelEmitter.check_files(["app/models/book.rb"], db_or_path: "app.sqlite3")
+abort result.problems.join("\n") unless result.ok?
+```
+
+`emit` replaces only the `# spinoff:schema:start` .. `# spinoff:schema:end` block,
+preserving custom validations, associations and hooks. `check_files` and `check_models`
+open the database read-only and never create or migrate it.
