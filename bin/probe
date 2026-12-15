@@ -20,7 +20,7 @@ if [[ ${1:-} == --bundled-sqlite ]]; then
   shift
 elif [[ ${1:-} == --postgres ]]; then
   mode=postgres
-  probes=(postgres_driver postgres postgres_migrations)
+  probes=(postgres_driver postgres postgres_migrations postgres_models)
   out=build/pg
   shift
 fi

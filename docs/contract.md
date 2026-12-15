@@ -200,11 +200,17 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
   - **Transactions**: `immediate: true` runs `BEGIN`; `isolation:` accepts `:read_committed`,
     `:repeatable_read` or `:serializable`. Spinoff never retries a transaction silently.
   - **Reconnect**: killing the server mid-query raises `ConnectionLost`; the next top-level query
-    or transaction reconnects automatically and rebuilds cached statements.
+    or transaction reconnects automatically and rebuilds cached statements. Idle sockets closed
+    between requests are detected via non-blocking `poll`/`select` before the next top-level
+    query and reconnected transparently.
+  - **DDL and `search_path`**: DDL (`CREATE`, `DROP`, `ALTER`) and `SET search_path` invalidate
+    cached prepared statements and primary-key metadata automatically.
   - **Migrations**: use PostgreSQL transactional DDL and a session advisory lock so concurrent
     deploys do not migrate at once. `backup:` raises `MigrationError` — backups are the operator's job.
-  - **Out of scope for now**: `Spinoff::Model`, cross-process connection pooling, and `LISTEN`/`NOTIFY`.
-- Checked by `test/postgres_*_test.rb` and `bin/probe --postgres` on PostgreSQL 16+.
+  - **Models**: `Spinoff::Model` (typed columns including `:boolean`, `:date`, `:datetime`, `:json`,
+    associations, hooks, and `Model.problems`) works on PostgreSQL on CRuby and native FFI.
+  - **Out of scope for now**: cross-process connection pooling and `LISTEN`/`NOTIFY`.
+- Checked by `test/postgres_*_test.rb` and `bin/probe --postgres` on PostgreSQL 16+ (workflow `postgres`).
 
 ## Gates
 
