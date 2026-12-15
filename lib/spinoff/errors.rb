@@ -43,6 +43,26 @@ module Spinoff
 
   # PostgreSQL driver error (bad SQL, parameter error, server error).
   class PostgresError < Error
+    def self.clean_message(message)
+      line = message.to_s.lines.first.to_s.strip
+      line.sub(/\A(?:ERROR|FATAL):\s+/, "")
+    end
+
+    def self.for(sqlstate, message, bad_connection: false)
+      text = clean_message(message)
+      return ConnectionLost.new(text) if bad_connection
+      case sqlstate
+      when "23505" then UniqueConstraintViolation.new(text)
+      when "23503" then ForeignKeyConstraintViolation.new(text)
+      when "23502" then NotNullConstraintViolation.new(text)
+      when "23514" then CheckConstraintViolation.new(text)
+      when "23000", "23001", "23P01" then ConstraintViolation.new(text)
+      when "40001", "40P01" then SerializationFailure.new(text)
+      when "57P01", "57P02", "57P03", "08000", "08001", "08003", "08004", "08006", "08007"
+        ConnectionLost.new(text)
+      else new(text)
+      end
+    end
   end
 
   # PostgreSQL serialization failure (40001) or deadlock detected (40P01).

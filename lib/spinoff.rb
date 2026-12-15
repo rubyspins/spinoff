@@ -20,6 +20,7 @@
 # reset, bind_*, step, column_count, column_name, column_type, int, float and text.
 # Row values are Integer, Float, String or nil, keyed by column name.
 require_relative "spinoff/version"
+require_relative "spinoff/blob"
 require_relative "spinoff/sqlite"
 require_relative "spinoff/dialect"
 require_relative "spinoff/schema"
@@ -51,17 +52,6 @@ module Spinoff
   end
 
   def self.lit(sql, *binds) = Literal.new(sql, binds)
-
-  # Binary SQLite values are explicit so a binary-encoded HTTP String still binds as TEXT.
-  class Blob
-    attr_reader :bytes
-
-    def initialize(bytes)
-      @bytes = bytes.b
-    end
-  end
-
-  def self.blob(bytes) = Blob.new(bytes)
 
   # column LIKE pattern as a condition, with \\ escaping: where(Spinoff.like(:name, "pen%")).
   # column may be an SQL expression: Spinoff.like(Spinoff.lit("replace(\"reading\", '.', '')"), "ta%").
