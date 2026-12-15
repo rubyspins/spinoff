@@ -399,10 +399,10 @@ module Spinoff
       current = nil
 
       source.each_line do |raw_line|
-        line = raw_line.sub(/#.*\z/, "").strip
+        line = raw_line.split("#", 2).first.to_s.strip
         next if line.empty?
 
-        if (m = line.match(/\Aclass\s+([A-Z][A-Za-z0-9_:]*)/))
+        if line.start_with?("class ") && (m = line.match(/\Aclass[ \t]+([A-Z][A-Za-z0-9_:]*)/))
           current = {
             class_name: m[1],
             table: nil,
@@ -415,18 +415,24 @@ module Spinoff
         end
         next unless current
 
-        if (m = line.match(/\Atable\s+(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])\z/))
+        if (m = line.match(/\Atable[ \t]+(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])\z/))
           current[:table] = m[1] || m[2]
-        elsif (m = line.match(/\Aprimary_key\s+(.+)\z/))
-          keys = m[1].scan(/(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])/).map { |a, b| a || b }
+        elsif line.start_with?("primary_key ")
+          keys = line.delete_prefix("primary_key").scan(/(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])/).map { |a, b| a || b }
           current[:primary_key] = keys unless keys.empty?
         elsif line == "timestamps"
           current[:timestamps] = true
-        elsif (m = line.match(/\Acolumn\s+(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])\s*,\s*:([a-z0-9_]+)(.*)\z/))
-          name = m[1] || m[2]
-          type = m[3].to_sym
-          rest = m[4].to_s
-          opts = parse_column_options(rest)
+        elsif line.start_with?("column ")
+          head, after_name = line.delete_prefix("column").split(",", 2)
+          next unless head && after_name
+          nm = head.strip.match(/\A(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])\z/)
+          next unless nm
+          name = nm[1] || nm[2]
+          type_tok, rest = after_name.split(",", 2)
+          tm = type_tok.to_s.strip.match(/\A:([a-z0-9_]+)\z/)
+          next unless tm
+          type = tm[1].to_sym
+          opts = parse_column_options(rest.to_s)
           current[:columns][name] = {
             name: name,
             type: type,
@@ -740,20 +746,21 @@ module Spinoff
     # Merges regenerated schema declarations into an existing model source file,
     # preserving all custom methods, validations, hooks, and associations.
     def merge_into_existing(source, schema, class_name:)
+      lines = source.lines
       # 1. Preferred: replace strictly between managed markers, preserving surrounding indentation.
-      if source.include?(MARKER_START) && source.include?(MARKER_END)
-        indent = source[/^([ \t]*)#{Regexp.escape(MARKER_START)}/, 1] || "  "
-        replacement = render_declarations(schema, indent: indent, include_markers: true)
-        return source.sub(
-          /^[ \t]*#{Regexp.escape(MARKER_START)}.*?^[ \t]*#{Regexp.escape(MARKER_END)}/m,
-          replacement,
-        )
+      start_idx = lines.index { |l| l.strip == MARKER_START }
+      end_idx = start_idx ? lines[(start_idx + 1)..].index { |l| l.strip == MARKER_END } : nil
+      if start_idx && end_idx
+        end_idx += start_idx + 1
+        indent = lines[start_idx][/\A[ \t]*/] || "  "
+        replacement = render_declarations(schema, indent: indent, include_markers: true) + "\n"
+        lines[start_idx..end_idx] = [replacement]
+        return lines.join
       end
 
       # 2. Fallback for an unmarked model file: replace the contiguous table/primary_key/
       #    timestamps/column declaration block inside the target class, leaving everything else intact.
-      lines = source.lines
-      class_idx = lines.index { |l| l.match?(/\A[ \t]*class\s+#{Regexp.escape(class_name)}\b/) }
+      class_idx = lines.index { |l| l.lstrip.start_with?("class #{class_name}") }
       unless class_idx
         raise Error, "existing file does not define class #{class_name} or #{MARKER_START}..#{MARKER_END} markers"
       end
