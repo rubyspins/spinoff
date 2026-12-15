@@ -153,7 +153,7 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 ### Instrumentation (`Database#observer`): experimental on all three runtimes
 
 Each `Database` holds one optional observer (`db.observer = sink`, default `nil`; `nil` detaches).
-Spinoff has no dependency on `spin-profiler` or `road`, calls plain methods only, and skips
+Spinoff has no dependency on `spin-profiler` or `spin-road`, calls plain methods only, and skips
 all ID assignment, SQL classification and callbacks when `observer` is `nil`.
 
 - **Callbacks**: `hello("spinoff", "query,transaction,rows,phase")`, `query_start(statement, operation, cache, source)`,
