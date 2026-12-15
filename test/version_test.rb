@@ -7,13 +7,13 @@ class VersionTest < Minitest::Test
   CHANGELOG = File.read(File.expand_path("../CHANGELOG.md", __dir__))
 
   def test_source_version_format
-    assert_match(/\A\d+\.\d+\.\d+(?:\.dev)?\z/, Spinoff::VERSION)
+    assert_match(/\A\d+\.\d+\.\d+(?:\.dev|\.pre\d+)?\z/, Spinoff::VERSION)
   end
 
   def test_newest_release_is_dated_and_consistent_with_source
-    heading = CHANGELOG[/^## \[(\d+\.\d+\.\d+)\][^\n]*/]
+    heading = CHANGELOG[/^## \[(\d+\.\d+\.\d+(?:\.pre\d+)?)\][^\n]*/]
     refute_nil heading, "CHANGELOG.md has no release heading"
-    released = heading[/\d+\.\d+\.\d+/]
+    released = heading[/\d+\.\d+\.\d+(?:\.pre\d+)?/]
     if Spinoff::VERSION.end_with?(".dev")
       assert_operator Gem::Version.new(Spinoff::VERSION), :>, Gem::Version.new(released)
     else

@@ -10,6 +10,9 @@ Gem::Specification.new do |s|
   s.authors = ["Spinoff contributors"]
   s.license = "MIT"
   s.homepage = "https://github.com/rubyspins/spinoff"
+  s.metadata = {"changelog_uri" => "https://github.com/rubyspins/spinoff/blob/main/CHANGELOG.md",
+                "source_code_uri" => "https://github.com/rubyspins/spinoff",
+                "rubygems_mfa_required" => "true"}
   s.files = Dir["lib/**/*.rb"] + ["README.md", "LICENSE", "CHANGELOG.md"]
   s.required_ruby_version = ">= 3.3"
   s.add_dependency "sqlite3", ">= 2.0" # Spinel bundles sqlite3 for builds that select it
