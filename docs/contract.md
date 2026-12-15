@@ -177,6 +177,35 @@ all ID assignment, SQL classification and callbacks when `observer` is `nil`.
   (elapsed query time is total wall time, not measured lock wait).
 - Checked by `test/observer_test.rb` and `probe/observer.rb` on CRuby, native FFI and bundled SQLite.
 
+### PostgreSQL (`spinoff/postgres`): experimental on CRuby and native FFI
+
+Opt-in via `require "spinoff/postgres"`. SQLite-only builds never load `spinoff/postgres`,
+never link `libpq`, and do not change binary size. CRuby wraps the `pg` gem; Spinel native
+builds call `libpq` through FFI with `blocking: true` on network calls so other threads can run.
+
+- **API**: `Spinoff::Postgres.new(conninfo)` (`exec`, `exec_params`, `prepare`, `changes`,
+  `bad?`, `reset!`, `close`) and `Spinoff.postgres(conninfo, readonly: false)` returning a
+  `Spinoff::Database` sharing datasets, transactions, schema DDL and migrations.
+- **Errors**: `Spinoff::Error` is the common base of `SQLiteError` and `PostgresError`.
+  PostgreSQL maps `23505`/`23503`/`23502`/`23514` to Spinoff's `ConstraintViolation` subclasses,
+  `40001`/`40P01` to `SerializationFailure`, and connection/shutdown failures (`08000`–`08007`,
+  `57P01`–`57P03`, `CONNECTION_BAD`) to `ConnectionLost`.
+- **Exceptions vs SQLite**:
+  - **Placeholders**: `?` placeholders are translated to `$1, $2, ...` outside quotes and comments.
+  - **Booleans**: bind and read as Ruby `true`/`false` (not `1`/`0`).
+  - **NUL bytes**: PostgreSQL text rejects `\0` (`PostgresError`); use `Spinoff.blob` (`bytea`) for binary data.
+  - **`insert` return value**: uses `RETURNING <pk>` for tables with a single-column primary key
+    and returns `nil` on PK-less or composite-PK tables (and when `ON CONFLICT DO NOTHING` skips
+    a row; note PostgreSQL identity sequences still advance on skipped inserts).
+  - **Transactions**: `immediate: true` runs `BEGIN`; `isolation:` accepts `:read_committed`,
+    `:repeatable_read` or `:serializable`. Spinoff never retries a transaction silently.
+  - **Reconnect**: killing the server mid-query raises `ConnectionLost`; the next top-level query
+    or transaction reconnects automatically and rebuilds cached statements.
+  - **Migrations**: use PostgreSQL transactional DDL and a session advisory lock so concurrent
+    deploys do not migrate at once. `backup:` raises `MigrationError` — backups are the operator's job.
+  - **Out of scope for now**: `Spinoff::Model`, cross-process connection pooling, and `LISTEN`/`NOTIFY`.
+- Checked by `test/postgres_*_test.rb` and `bin/probe --postgres` on PostgreSQL 16+.
+
 ## Gates
 
 | Gate | Command | Where |
@@ -184,6 +213,7 @@ all ID assignment, SQL classification and callbacks when `observer` is `nil`.
 | CRuby | `bundle exec rake test` and `ruby probe/probe.rb` | 3.3, 3.4, 4.0, every PR |
 | Native FFI | `bin/probe` | macOS arm64, Linux amd64 |
 | Native bundled | `bin/probe --bundled-sqlite` | macOS arm64, Linux amd64 |
+| PostgreSQL | `SPINOFF_PG_URL=... bundle exec rake test` and `bin/probe --postgres` | PostgreSQL 16+, CRuby and native FFI |
 
 The gates fail if tests or compilation fail, a probe exits unsuccessfully, the CRuby
 reference is empty or the native output differs. Deferred compiler refusals appear

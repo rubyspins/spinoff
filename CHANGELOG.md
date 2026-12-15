@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in PostgreSQL support (`require "spinoff/postgres"`): standalone `Spinoff::Postgres` driver over `libpq` through Spinel FFI (with `blocking: true` on network calls) and the `pg` gem on CRuby, `Spinoff.postgres(conninfo, readonly: false)` sharing datasets, transactions, schema DDL and advisory-locked migrations, `Spinoff::Error` base class with `PostgresError`, `SerializationFailure` and `ConnectionLost`, and automatic reconnect after server disconnects. SQLite-only builds do not load or link `libpq`.
+
 ## [0.8.4] - 2026-12-15
 
 ### Added
