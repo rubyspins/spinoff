@@ -1,0 +1,133 @@
+# frozen_string_literal: true
+
+module Spinoff
+  # SQL and behavior differences for SQLite. PostgreSQL supplies its own dialect object
+  # with the same small method set when spinoff/postgres is required.
+  class SQLiteDialect
+    def name = "sqlite"
+    def error_class = SQLiteError
+    def translate_sql(sql) = sql
+    def literal(value) = Spinoff.literal(value)
+    def column_type(type) = Spinoff.column_type(type)
+    def primary_key_sql(column) = "#{Spinoff.quote(column)} integer NOT NULL PRIMARY KEY AUTOINCREMENT"
+    def default_sql(value) = " DEFAULT (#{literal(value)})"
+    def begin_sql(immediate, _isolation = nil) = immediate ? "BEGIN IMMEDIATE" : "BEGIN"
+    def offset_without_limit_sql = " LIMIT -1"
+
+    def check_commit!(_db) = nil
+
+    def table_exists?(db, name)
+      !db.single_value("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [name.to_s]).nil?
+    end
+
+    def table_columns(db, table)
+      db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map do |row|
+        { "name" => row["name"], "pk" => row["pk"] != 0, "notnull" => row["notnull"] != 0 }
+      end
+    end
+
+    def bind_value(st, index, value)
+      case value
+      when nil then st.bind_null(index)
+      when true then st.bind_int(index, 1)
+      when false then st.bind_int(index, 0)
+      when Integer then st.bind_int(index, value)
+      when Float then st.bind_float(index, value)
+      when Time then st.bind_text(index, Spinoff.timestamp(value))
+      when Blob then st.bind_blob(index, value.bytes)
+      else st.bind_text(index, value.to_s)
+      end
+      nil
+    end
+
+    def read_value(st, index)
+      case st.column_type(index)
+      when SQLite::INTEGER then st.int(index)
+      when SQLite::FLOAT then st.float(index)
+      when SQLite::NULL then nil
+      when SQLite::BLOB then st.blob(index)
+      else st.text(index)
+      end
+    end
+
+    def insert(db, _table, sql, binds)
+      return nil if db.write(sql, binds).zero?
+      db.last_insert_id
+    end
+
+    def set_column_null(db, table, name, allow_null)
+      source = table.to_s
+      unless db.single_value("PRAGMA foreign_keys", []) == 0
+        raise ArgumentError, "#{source}.#{name}: changing null rebuilds the table; do it in a migration"
+      end
+      old = db[:sqlite_master].where(type: "table", name: source).get(:sql) || raise(ArgumentError, "no table #{source}")
+      found = false
+      parts = Spinoff.table_parts(old).map do |part|
+        next part unless ["\"#{name}\"", "`#{name}`", "[#{name}]", name.to_s].include?(part.split(" ").first)
+        found = true
+        plain = part.sub(/ NOT NULL\b/i, "").sub(/(?<!DEFAULT) NULL\b/i, "")
+        allow_null ? plain : "#{plain} NOT NULL"
+      end
+      raise ArgumentError, "no column #{source}.#{name}" unless found
+      rebuild_table(db, source, parts)
+    end
+
+    def migrate(db, pending, backup:)
+      Migrator.back_up(db, backup) if backup
+      Migrator.create_schema_info(db)
+      enforced = db.single_value("PRAGMA foreign_keys", []) == 1
+      db.run("PRAGMA foreign_keys = OFF") if enforced
+      version = 0
+      pending.each do |migration|
+        begin
+          # Immediate, and the version read again inside: another process running the same
+          # migrations waits here, then skips what the first one committed.
+          db.transaction(immediate: true) do
+            version = Migrator.current(db)
+            if migration.version > version
+              migration.apply(Schema.new(db))
+              Migrator.check_references(db, migration) if enforced
+              db[:schema_info].update(version: migration.version)
+            end
+          end
+        rescue StandardError => e
+          raise e unless backup
+          raise MigrationError, "migration #{migration.version} failed: #{e.message} (#{e.class}); " \
+                                "the database is at migration #{Migrator.current(db)}, and its copy from before migrating is #{backup}"
+        end
+        version = migration.version if migration.version > version
+      end
+      version
+    ensure
+      db.run("PRAGMA foreign_keys = ON") if enforced
+    end
+
+    def check_backup!(_backup) = nil
+    def prepare_for_query(_db) = nil
+    def after_error(_db, _error) = nil
+    def on_ddl(_db) = nil
+    def on_run(_db, _sql) = nil
+    def needs_rollback?(_db, _depth) = true
+
+    private
+
+    # SQLite's own procedure: a new table, the rows, then the new one in the old one's place.
+    def rebuild_table(db, table, parts)
+      kept = db[:sqlite_master].where(type: ["index", "trigger"], tbl_name: table).exclude(sql: nil).order(:name).select_map(:sql)
+      numbered = db.table_exists?(:sqlite_sequence) ? db[:sqlite_sequence].where(name: table).get(:seq) : nil
+      names = db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map { |row| Spinoff.quote(row["name"]) }
+      copy = "#{table}_rebuilt"
+      db.run("CREATE TABLE #{Spinoff.quote(copy)} (#{parts.join(", ")})")
+      db.run("INSERT INTO #{Spinoff.quote(copy)} (#{names.join(", ")}) SELECT #{names.join(", ")} FROM #{Spinoff.quote(table)}")
+      db.run("DROP TABLE #{Spinoff.quote(table)}")
+      db.run("ALTER TABLE #{Spinoff.quote(copy)} RENAME TO #{Spinoff.quote(table)}")
+      db[:sqlite_sequence].where(name: table).update(seq: numbered) if numbered
+      kept.each { |sql| db.run(sql) }
+      nil
+    end
+  end
+
+  def self.sqlite_dialect
+    @sqlite_dialect ||= SQLiteDialect.new
+  end
+end

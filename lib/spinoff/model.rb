@@ -121,11 +121,17 @@ module Spinoff
       case @type
       when :integer then stored.is_a?(Integer) ? nil : "is not a whole number"
       when :float then stored.is_a?(Float) ? nil : "is not a number"
-      when :boolean then [0, 1].include?(stored) ? nil : "is not true or false"
+      when :boolean then (stored == true || stored == false || stored == 0 || stored == 1) ? nil : "is not true or false"
       when :date then date?(stored) ? nil : "is not a date"
       when :datetime then stored.is_a?(String) && stored.match?(/\A\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d/) ? nil : "is not a time"
       else text_problem(stored)
       end
+    end
+
+    # Whether two stored representations denote the same column value (e.g. SQLite 0/1 vs boolean).
+    def same?(a, b)
+      return a == b unless @type == :boolean
+      boolean(a) == boolean(b)
     end
 
     private
@@ -137,8 +143,8 @@ module Spinoff
     end
 
     def boolean(value)
-      return 1 if value == true || value == "true" || value == "1"
-      return 0 if value == false || value == "false" || value == "0"
+      return true if value == true || value == 1 || value == "true" || value == "1"
+      return false if value == false || value == 0 || value == "false" || value == "0"
       value
     end
 
@@ -447,15 +453,15 @@ module Spinoff
 
     def self.schema_problems
       actual = {}
-      db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table_name)})").each { |row| actual[row["name"]] = row }
+      db.dialect.table_columns(db, table_name).each { |row| actual[row["name"]] = row }
       return ["#{name}: no table #{table_name}"] if actual.empty?
       found = (actual.keys - columns.keys).map { |column| "#{name}: #{table_name}.#{column} has no column in the class" }
       columns.each do |column, declared|
         row = actual[column]
         if row.nil?
           found << "#{name}: #{table_name} has no column #{column}"
-        elsif row["pk"] == 0 && (row["notnull"] == 0) != declared.null
-          found << "#{name}: #{table_name}.#{column} #{row["notnull"] == 1 ? "may not" : "may"} be null"
+        elsif !row["pk"] && (!row["notnull"]) != declared.null
+          found << "#{name}: #{table_name}.#{column} #{row["notnull"] ? "may not" : "may"} be null"
         end
       end
       found
@@ -598,8 +604,9 @@ module Spinoff
     end
 
     def write(name, value)
-      stored = self.class.column!(name).dump(value)
-      return if @stored.key?(name) && @stored[name] == stored
+      col = self.class.column!(name)
+      stored = col.dump(value)
+      return if @stored.key?(name) && col.same?(@stored[name], stored)
       @stored[name] = stored
       @changed |= [name]
       @related = {}

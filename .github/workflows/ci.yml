@@ -80,3 +80,57 @@ jobs:
             build/*/*.txt
             build/*/*.log
           retention-days: 90
+
+  postgres:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: spinoff
+          POSTGRES_PASSWORD: spinoff
+          POSTGRES_DB: spinoff_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      LANG: en_US.UTF-8
+      SPINEL_ROOT: ${{ github.workspace }}/../spinel
+      SPINOFF_PG_URL: postgres://spinoff:spinoff@127.0.0.1:5432/spinoff_test
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev libpq-dev
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: bundle exec rake test
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SPINEL_ROOT }}
+          key: spinel-ubuntu-24.04-${{ env.SPINEL_REV }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --filter=blob:none https://github.com/rubyspins/spinel.git "$SPINEL_ROOT"
+          git -C "$SPINEL_ROOT" checkout --detach "$SPINEL_REV"
+          make -C "$SPINEL_ROOT" deps
+          make -C "$SPINEL_ROOT" -j4
+      - name: Check compiler revision
+        run: |
+          test "$(git -C "$SPINEL_ROOT" rev-parse HEAD)" = "$SPINEL_REV"
+          "$SPINEL_ROOT/bin/spinel" --version | grep -F "${SPINEL_REV:0:8}"
+      - name: Check PostgreSQL FFI parity
+        run: bundle exec bin/probe --postgres
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-postgres-ubuntu-24.04
+          path: |
+            build/pg/*.txt
+            build/pg/*.log
+          retention-days: 90

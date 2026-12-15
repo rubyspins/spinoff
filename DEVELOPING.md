@@ -14,9 +14,11 @@
 ## Verify
 
 ```bash
-bundle exec rake test                               # CRuby
+bundle exec rake test                               # CRuby (SQLite)
+SPINOFF_PG_URL=postgres://... bundle exec rake test # CRuby (SQLite + PostgreSQL)
 SPINEL_ROOT=/path/to/spinel bin/probe
 SPINEL_ROOT=/path/to/spinel bin/probe --bundled-sqlite
+SPINEL_ROOT=/path/to/spinel SPINOFF_PG_URL=postgres://... bin/probe --postgres
 ```
 
 The probes compare native output with CRuby. The default probe covers datasets, migrations,

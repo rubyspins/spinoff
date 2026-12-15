@@ -8,29 +8,44 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"
 "$spinel" --version
+mode=ffi
 flags=(--strict-require)
 out=build/ffi
 probes=(probe models date_columns contention connections with_uri busy_reset recovery nested_reads transactions observer)
 if [[ ${1:-} == --bundled-sqlite ]]; then
+  mode=bundled
   flags+=(-D SPINOFF_BUNDLED_SQLITE)
   probes=(probe contention connections with_uri busy_reset recovery nested_reads transactions observer)
   out=build/bundled
   shift
+elif [[ ${1:-} == --postgres ]]; then
+  mode=postgres
+  probes=(postgres_driver postgres postgres_migrations postgres_models)
+  out=build/pg
+  shift
 fi
 if [[ $# -ne 0 ]]; then
-  echo "Usage: bin/probe [--bundled-sqlite]" >&2
+  echo "Usage: bin/probe [--bundled-sqlite | --postgres]" >&2
   exit 2
 fi
 mkdir -p "$out"
 for probe in "${probes[@]}"; do
-  rm -f "$out"/ruby.db* "$out"/native.db*
-  ruby "probe/$probe.rb" "$out/ruby.db" > "$out/$probe.ruby.txt"
+  if [[ "$mode" == postgres ]]; then
+    arg="${SPINOFF_PG_URL:?set SPINOFF_PG_URL to a PostgreSQL 16+ connection URI}"
+    ruby_arg="$arg"
+    native_arg="$arg"
+  else
+    rm -f "$out"/ruby.db* "$out"/native.db*
+    ruby_arg="$out/ruby.db"
+    native_arg="$out/native.db"
+  fi
+  bundle exec ruby "probe/$probe.rb" "$ruby_arg" > "$out/$probe.ruby.txt"
   if [[ ! -s "$out/$probe.ruby.txt" ]]; then
     echo "$probe: empty CRuby reference output" >&2
     exit 1
   fi
   "$spinel" "${flags[@]}" "probe/$probe.rb" -o "$out/$probe" 2>&1 | tee "$out/$probe.build.log"
-  "$out/$probe" "$out/native.db" > "$out/$probe.native.txt"
+  "$out/$probe" "$native_arg" > "$out/$probe.native.txt"
   diff -u "$out/$probe.ruby.txt" "$out/$probe.native.txt"
   echo "$probe: $(wc -l < "$out/$probe.ruby.txt" | tr -d ' ') lines match"
 done

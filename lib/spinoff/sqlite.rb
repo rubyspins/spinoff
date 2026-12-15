@@ -26,43 +26,9 @@
 # CRuby wraps the sqlite3 gem.
 #
 # A failing call raises Spinoff::SQLiteError with SQLite's message.
+require_relative "errors"
+
 module Spinoff
-  class SQLiteError < StandardError
-    # The error for SQLite's message: a constraint failure has a class of its own, so an
-    # app can rescue "this slug is taken" without reading the text.
-    def self.for(message)
-      case message
-      when /\AUNIQUE constraint failed/ then UniqueConstraintViolation.new(message)
-      when /\AFOREIGN KEY constraint failed/ then ForeignKeyConstraintViolation.new(message)
-      when /\ANOT NULL constraint failed/ then NotNullConstraintViolation.new(message)
-      when /\ACHECK constraint failed/ then CheckConstraintViolation.new(message)
-      when /\Adatabase (table )?is locked/ then DatabaseBusy.new(message)
-      else new(message)
-      end
-    end
-  end
-
-  # SQLITE_BUSY or SQLITE_LOCKED ("database is locked"): another connection holds the lock
-  # past the busy timeout, or this transaction read a snapshot another process has since
-  # written past. Roll back and retry the whole transaction; never retry one statement.
-  class DatabaseBusy < SQLiteError
-  end
-
-  class ConstraintViolation < SQLiteError
-  end
-
-  class UniqueConstraintViolation < ConstraintViolation
-  end
-
-  class ForeignKeyConstraintViolation < ConstraintViolation
-  end
-
-  class NotNullConstraintViolation < ConstraintViolation
-  end
-
-  class CheckConstraintViolation < ConstraintViolation
-  end
-
   class SQLite
     # Column types, as sqlite3_column_type numbers them.
     INTEGER = 1
