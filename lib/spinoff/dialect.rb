@@ -94,6 +94,7 @@ module Spinoff
       db.run("PRAGMA foreign_keys = ON") if enforced
     end
 
+    def check_backup!(_backup) = nil
     def prepare_for_query(_db) = nil
     def after_error(_db, _error) = nil
     def on_ddl(_db) = nil

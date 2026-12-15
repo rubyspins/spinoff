@@ -88,6 +88,7 @@ module Spinoff
     def self.run(db, migrations, target: nil, backup: nil)
       ordered = migrations.sort_by { |m| m.version }
       check_versions(ordered)
+      db.dialect.check_backup!(backup)
       version = current(db)
       newest = latest(ordered)
       if version > newest

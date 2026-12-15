@@ -178,10 +178,13 @@ module Spinoff
       nil
     end
 
+    def check_backup!(backup)
+      return if backup.nil?
+      raise MigrationError, "backup: is not supported on PostgreSQL; backups are the operator's job (use pg_dump or snapshots)"
+    end
+
     def migrate(db, pending, backup:)
-      unless backup.nil?
-        raise MigrationError, "backup: is not supported on PostgreSQL; backups are the operator's job (use pg_dump or snapshots)"
-      end
+      check_backup!(backup)
       locked = false
       begin
         db.single_value("SELECT pg_advisory_lock(?)", [MIGRATION_LOCK_KEY])
