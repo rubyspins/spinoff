@@ -11,7 +11,7 @@ module Spinoff
     def column_type(type) = Spinoff.column_type(type)
     def primary_key_sql(column) = "#{Spinoff.quote(column)} integer NOT NULL PRIMARY KEY AUTOINCREMENT"
     def default_sql(value) = " DEFAULT (#{literal(value)})"
-    def begin_sql(immediate) = immediate ? "BEGIN IMMEDIATE" : "BEGIN"
+    def begin_sql(immediate, _isolation = nil) = immediate ? "BEGIN IMMEDIATE" : "BEGIN"
     def offset_without_limit_sql = " LIMIT -1"
 
     def table_exists?(db, name)
@@ -97,6 +97,8 @@ module Spinoff
     def prepare_for_query(_db) = nil
     def after_error(_db, _error) = nil
     def on_ddl(_db) = nil
+    def on_run(_db, _sql) = nil
+    def needs_rollback?(_db, _depth) = true
 
     private
 

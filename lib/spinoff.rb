@@ -331,6 +331,7 @@ module Spinoff
       if sink.nil?
         begin
           @connection.exec(sql)
+          @dialect.on_run(self, sql)
         rescue Exception => e # rubocop:disable Lint/RescueException
           @dialect.after_error(self, e)
           raise e
@@ -342,6 +343,7 @@ module Spinoff
       outcome = "ok"
       begin
         @connection.exec(key)
+        @dialect.on_run(self, key)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         @dialect.after_error(self, e)
@@ -364,7 +366,7 @@ module Spinoff
     # then writes and several processes share the file: SQLite refuses to turn a read
     # transaction into a write one ("database is locked", whatever the busy timeout) after
     # another process wrote. rollback: true always rolls back, for tests.
-    def transaction(immediate: false, rollback: false)
+    def transaction(immediate: false, rollback: false, isolation: nil)
       depth = @depth
       savepoint = "spinoff_#{depth}"
       sink = active_observer
@@ -372,7 +374,7 @@ module Spinoff
       outcome = "error"
       begin
         @dialect.prepare_for_query(self) if depth == 0
-        @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : @dialect.begin_sql(immediate))
+        @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : @dialect.begin_sql(immediate, isolation))
       rescue Exception => e # rubocop:disable Lint/RescueException
         @dialect.after_error(self, e)
         notify_transaction_finish(sink, "error") unless sink.nil?
@@ -789,6 +791,7 @@ module Spinoff
     # PostgreSQL connection may already be lost: then there is nothing to undo, and the first
     # error is the one to raise.
     def undo(depth, savepoint)
+      return nil unless @dialect.needs_rollback?(self, depth)
       @connection.exec(depth > 0 ? "ROLLBACK TO #{savepoint}; RELEASE #{savepoint}" : "ROLLBACK")
     rescue Error => e
       @dialect.after_error(self, e)

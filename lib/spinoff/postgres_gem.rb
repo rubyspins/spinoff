@@ -129,6 +129,12 @@ module Spinoff
       @conn.nil? || @conn.finished? || @conn.status != PG::CONNECTION_OK
     end
 
+    def in_transaction?
+      return false if bad?
+      tx = @conn.transaction_status
+      tx == PG::PQTRANS_INTRANS || tx == PG::PQTRANS_INERROR
+    end
+
     def reset!
       if @conn.nil? || @conn.finished?
         @conn = PG.connect(@conninfo)

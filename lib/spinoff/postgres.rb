@@ -22,8 +22,24 @@
 # so other threads can run while a query waits.
 require_relative "errors"
 require_relative "blob"
+require_relative "postgres_dialect"
 
 module Spinoff
+  # A Spinoff::Database on a new Spinoff::Postgres connection. Requires `require "spinoff"`
+  # as well as `require "spinoff/postgres"` so SQLite-only apps never link libpq.
+  def self.postgres(conninfo, readonly: false)
+    conn = Postgres.new(conninfo)
+    if readonly
+      begin
+        conn.exec("SET default_transaction_read_only = on")
+      rescue StandardError => e
+        conn.close
+        raise e
+      end
+    end
+    Database.new(conn, PostgresDialect.new(readonly: readonly))
+  end
+
   class Postgres
     # Column types: 1..5 match Spinoff::SQLite; BOOL is PostgreSQL's native boolean.
     INTEGER = 1
@@ -472,6 +488,7 @@ if RUBY_ENGINE == "spinel"
       PGRES_TUPLES_OK = 2
       PQTRANS_IDLE = 0
       PQTRANS_INTRANS = 2
+      PQTRANS_INERROR = 3
 
       class Statement
         def initialize(connection, name)
@@ -605,6 +622,12 @@ if RUBY_ENGINE == "spinel"
 
       def bad?
         @conn == 0 || SpinoffPG.spinoff_pg_status(@conn) != CONNECTION_OK
+      end
+
+      def in_transaction?
+        return false if bad?
+        tx = SpinoffPG.spinoff_pg_tx_status(@conn)
+        tx == PQTRANS_INTRANS || tx == PQTRANS_INERROR
       end
 
       def reset!
