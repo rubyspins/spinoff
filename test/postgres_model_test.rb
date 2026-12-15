@@ -60,9 +60,13 @@ class PostgresModelTest < Minitest::Test
     column :ghost, :string
   end
 
+  PG_MODEL_CLASSES = [PgRecord, PgAuthor, PgBook, PgShelfItem, PgDrift].freeze
+  PG_MODEL_CLASSES.each { |klass| Spinoff::Model.subclasses_seen.delete(klass) }
+
   def setup
     @url = ENV["SPINOFF_PG_URL"].to_s
     skip "set SPINOFF_PG_URL to run PostgreSQL tests" if @url.empty?
+    PG_MODEL_CLASSES.each { |klass| Spinoff::Model.subclasses_seen << klass }
     @db = Spinoff.postgres(@url)
     @schema_name = "spinoff_pg_model_#{Process.pid}_#{rand(1_000_000)}"
     @db.run("CREATE SCHEMA #{Spinoff.quote(@schema_name)}")
@@ -97,6 +101,8 @@ class PostgresModelTest < Minitest::Test
   end
 
   def teardown
+    PG_MODEL_CLASSES.each { |klass| Spinoff::Model.subclasses_seen.delete(klass) }
+    PgRecord.db = nil
     if @db && !@db.connection.bad?
       @db.run("DROP SCHEMA IF EXISTS #{Spinoff.quote(@schema_name)} CASCADE")
       @db.close
