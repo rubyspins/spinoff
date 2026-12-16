@@ -3,9 +3,9 @@ require_relative "lib/spinoff/version"
 Gem::Specification.new do |s|
   s.name = "spin-off"
   s.version = Spinoff::VERSION
-  s.summary = "Sequel-influenced SQLite datasets in Ruby that Spinel compiles natively"
+  s.summary = "Sequel-like datasets, models and migrations that Spinel compiles natively"
   s.description = "Immutable, chainable datasets (where, exclude, select, order, limit, insert, " \
-                  "update, delete, transactions) over prepared SQLite statements, written without " \
+                  "update, delete, transactions) over prepared statements, written without " \
                   "metaprogramming so the same code runs on CRuby and as a Spinel native binary."
   s.authors = ["Spinoff contributors"]
   s.license = "MIT"

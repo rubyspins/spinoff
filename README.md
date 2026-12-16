@@ -6,11 +6,11 @@
 
 [![CI](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml)
 
-A SQLite toolkit for Ruby with a [Sequel](https://sequel.jeremyevans.net)-style dataset API
+A database toolkit for Ruby with a [Sequel](https://sequel.jeremyevans.net)-style dataset API
 that [Spinel](https://github.com/matz/spinel), matz's ahead-of-time Ruby compiler, compiles
 to a native executable. The same code runs on CRuby and as one native binary. Spinoff is
 not a port of Sequel and shares no code with it.
-PostgreSQL support is optional: `require "spinoff/postgres"`.
+It uses SQLite by default; `require "spinoff/postgres"` adds PostgreSQL.
 
 - **Sequel's dataset shape in plain Ruby:** immutable, chainable `where`, `exclude`, `order`,
   joins, aggregates, upserts and transactions, with every value bound through `?`
