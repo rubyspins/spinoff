@@ -12,6 +12,15 @@
 | `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit("coalesce(\"category\", ?)", value)` |
 | `insert_conflict(target:, update:, update_where:)` | Same; `Spinoff.excluded(:col)` for `Sequel[:excluded][:col]`, and `update_where:` takes `Spinoff.lit` |
 | `returning` / `returning(:id, :name)` on `insert`, `update`, `delete` | Same; returns row Hashes (or streams rows and returns `nil` with a block). Requires SQLite 3.35+ or PostgreSQL |
+| `multi_insert(hashes)` / `import(cols, rows)` | Same; splits at the dialect bind limit inside one transaction, works with `insert_conflict` and `returning` |
+| `DB.after_commit` / `DB.after_rollback` | Same names; savepoint-aware (a rolled-back savepoint never runs `after_commit`) |
+| `paged_each(rows_per_fetch:)` | Same; keyset pagination over `ORDER BY` columns (no `OFFSET`), also on `ModelDataset` with `eager` |
+| `many_to_many` | Same (`join_table:`, `left_key:`, `right_key:`, `order:`), with single-query `eager` loading |
+| `union`, `exists`, `avg`, `last` | Same (`union(other, all: true)`, `where(ds.exists)`, `avg(:col)`, `last` / `last(n)`) |
+| `with`, `with_recursive`, `.over(...)` | Same (`with(:cte, ds)`, `with_recursive`, `Spinoff.function(:row_number).over(partition:, order:, frame:)`) |
+| `plugin :optimistic_locking` | `optimistic_locking` (default `:lock_version`) on `Spinoff::Model`; raises `Spinoff::StaleObject` |
+| `enum` / scopes | `enum :status, [:draft, :open]` or `{low: 0, high: 1}` (`where_enum`, `enum?`); use class methods for scopes |
+| Schema dump and `down` migrations | `Spinoff::Schema.dump(db)` / `dump_sql(db)`; optional `down:` proc on `Spinoff.migration` with `Migrator.run(target:)` |
 | `join(:users, id: :user_id)`, `left_join` | Same |
 | `max`, `min`, `sum`, `group`, `group_and_count`, `having { }` | Same, with `having("count(*) > ?", 1)` |
 | `Sequel.function(:min, :at)` in a select | `Spinoff.function(:min, :at)` |

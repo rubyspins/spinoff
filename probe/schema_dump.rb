@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+# Parity probe for schema dump (Schema.dump / Schema.dump_sql) and down migrations.
+require_relative "../lib/spinoff"
+
+path = ARGV.fetch(0, "build/schema_dump.db")
+copy_path = "#{path}.copy"
+File.delete(path) if File.exist?(path)
+File.delete(copy_path) if File.exist?(copy_path)
+
+DB = Spinoff.sqlite(path, foreign_keys: true)
+
+MIGS = [
+  Spinoff::Migration.new(1, down: ->(s) { s.drop_table(:authors) }) do |s|
+    s.create_table(:authors) do |t|
+      t.primary_key :id
+      t.string :name, null: false, default: "it's"
+      t.boolean :active, null: false, default: true
+      t.index :name, unique: true, name: "authors_unique_name"
+    end
+  end,
+  Spinoff::Migration.new(2, down: ->(s) { s.drop_table(:books) }) do |s|
+    s.create_table(:books) do |t|
+      t.primary_key :id
+      t.foreign_key :author_id, :authors, null: false, on_delete: :cascade
+      t.string :title, null: false
+      t.integer :pages, default: 0
+      t.index [:author_id, :title]
+    end
+  end,
+  Spinoff::Migration.new(3, down: ->(s) { s.drop_column(:books, :rating) }) do |s|
+    s.add_column(:books, :rating, :float, default: 4.5)
+  end
+].freeze
+
+def show(label, value) = puts("#{label}: #{value.inspect}")
+
+show "up", Spinoff::Migrator.run(DB, MIGS)
+
+sql = Spinoff::Schema.dump_sql(DB)
+ruby_dump = Spinoff::Schema.dump(DB)
+show "dump_sql_has_tables", [sql.include?("CREATE TABLE \"authors\""), sql.include?("CREATE TABLE \"books\""), !sql.include?("schema_info")]
+show "dump_ruby", ruby_dump
+
+fresh = Spinoff.sqlite(copy_path, foreign_keys: true)
+fresh.run(sql)
+show "roundtrip_equal", Spinoff::Schema.dump_sql(fresh) == sql
+fresh.close
+File.delete(copy_path) if File.exist?(copy_path)
+
+# Down migrations: 3 -> 1 -> 0 -> 3
+show "down_1", [Spinoff::Migrator.run(DB, MIGS, target: 1), DB.table_exists?(:books), DB.table_exists?(:authors)]
+show "down_0", [Spinoff::Migrator.run(DB, MIGS, target: 0), DB.table_exists?(:authors)]
+show "up_again", [Spinoff::Migrator.run(DB, MIGS), DB.table_exists?(:books)]
+
+# Irreversible migration refuses cleanly
+irrev = [Spinoff::Migration.new(1) { |s| s.create_table(:x) { |t| t.primary_key :id } }]
+begin
+  Spinoff::Migrator.run(DB, irrev, target: 0)
+rescue Spinoff::MigrationError => e
+  show "irrev_err", e.message.include?("database is at migration 3")
+end
+
+DB.close

@@ -43,6 +43,8 @@ block), and the listed passing probes do not reach them.
 | transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 32 |
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
+| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
+| schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
 | models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
 | date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
 
@@ -73,12 +75,12 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | API | Notes |
 |---|---|
 | `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:` and `synchronous:` |
-| `db.transaction(immediate: false, rollback: false)` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints |
-| `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join` | |
-| `all`, `each`, `first`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil |
-| `insert`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. After an upsert updates a row, that rowid can refer to an earlier insert; chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return the affected row Hashes directly (or stream them with a block, returning `nil`) |
+| `db.transaction(immediate: false, rollback: false)`, `db.after_commit`, `db.after_rollback` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints, and savepoint-aware commit/rollback hooks |
+| `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join`, `union`, `with`, `with_recursive` | |
+| `all`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET` |
+| `insert`, `multi_insert`, `import`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. `multi_insert`/`import` split at the dialect bind limit inside one transaction. Chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
-| `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `or`, `qualify`, `excluded` | |
+| `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
 
 ### Transactions: stable on all three runtimes
 
@@ -124,9 +126,10 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 
 - Files `db/migrations/NNN_name.rb` with `Spinoff.migration(N) do |schema| ... end`, and a
   literal `require_relative` index.
-- `Migrator.run(db, migrations, target: nil, backup: nil)` advances
-  `schema_info.version` only. Use `Migrator.current` to inspect it and
-  `Migrator.missing` to check the file index. Each migration commits independently.
+- `Migrator.run(db, migrations, target: nil, backup: nil)` advances `schema_info.version`
+  (or steps down when every reverted migration supplies `down:`). Use `Migrator.current` to
+  inspect it, `Migrator.missing` to check the file index, and `Schema.dump(db)` /
+  `Schema.dump_sql(db)` to dump the live schema. Each migration commits independently.
   See [the recovery drill](recovery.md) before restoring a pre-upgrade backup.
 - Each migration runs in an immediate transaction, so two migrators never apply one
   twice.
@@ -136,7 +139,9 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 ### Models (`spinoff/model`): stable on CRuby and native FFI only
 
 - `column` with the types `:integer`, `:string`, `:text`, `:boolean`, `:float`, `:date`,
-  `:datetime` and `:json`; `timestamps`; associations; `validate`; `errors`.
+  `:datetime` and `:json`; `timestamps`; `enum`; `optimistic_locking` (`Spinoff::StaleObject`);
+  associations (`many_to_one`, `one_to_many`, `one_to_one`, `many_to_many` with `eager`);
+  `ModelDataset` (`paged_each`, `avg`, `last`, `where_enum`); `validate`; `errors`.
 - `save` raises `ValidationFailed`. A database constraint error passes through unchanged,
   for example `UniqueConstraintViolation`.
 - Hooks: `before_validation`, `before_create`, `before_save`, `after_create`,

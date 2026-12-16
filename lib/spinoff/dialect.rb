@@ -13,6 +13,7 @@ module Spinoff
     def default_sql(value) = " DEFAULT (#{literal(value)})"
     def begin_sql(immediate, _isolation = nil) = immediate ? "BEGIN IMMEDIATE" : "BEGIN"
     def offset_without_limit_sql = " LIMIT -1"
+    def max_bind_variables = 999
 
     def check_commit!(_db) = nil
 
@@ -23,6 +24,69 @@ module Spinoff
     def table_columns(db, table)
       db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map do |row|
         { "name" => row["name"], "pk" => row["pk"] != 0, "notnull" => row["notnull"] != 0 }
+      end
+    end
+
+    def schema_dump_sql(db)
+      rows = db.fetch_all(
+        "SELECT sql FROM sqlite_master " \
+        "WHERE type IN ('table', 'index') AND sql IS NOT NULL " \
+        "AND name NOT LIKE 'sqlite_%' AND name != 'schema_info' " \
+        "ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name"
+      )
+      return "" if rows.empty?
+      "#{rows.map { |r| r["sql"] }.join(";\n")};\n"
+    end
+
+    def schema_tables(db)
+      tables = db.fetch_all(
+        "SELECT name, sql FROM sqlite_master " \
+        "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_info' " \
+        "ORDER BY name"
+      )
+      tables.map do |tbl|
+        tname = tbl["name"]
+        create_sql = tbl["sql"].to_s
+        cols = db.fetch_all("PRAGMA table_info(#{Spinoff.quote(tname)})").map do |c|
+          {
+            "name" => c["name"],
+            "type" => c["type"].to_s,
+            "notnull" => c["notnull"] != 0,
+            "default" => c["dflt_value"],
+            "pk" => c["pk"].to_i,
+            "autoinc" => c["pk"].to_i == 1 && create_sql.upcase.include?("AUTOINCREMENT")
+          }
+        end
+        fks = db.fetch_all("PRAGMA foreign_key_list(#{Spinoff.quote(tname)})").map do |fk|
+          {
+            "from" => fk["from"],
+            "table" => fk["table"],
+            "to" => fk["to"],
+            "on_delete" => fk["on_delete"]
+          }
+        end
+        indexes = []
+        uniques = []
+        db.fetch_all("PRAGMA index_list(#{Spinoff.quote(tname)})").each do |idx|
+          origin = idx["origin"].to_s
+          next if origin == "pk"
+          idx_cols = db.fetch_all("PRAGMA index_info(#{Spinoff.quote(idx["name"])})")
+                       .sort_by { |r| r["seqno"].to_i }
+                       .map { |r| r["name"] }
+          next if idx_cols.empty?
+          if origin == "u"
+            uniques << idx_cols
+          elsif origin == "c"
+            indexes << { "name" => idx["name"], "columns" => idx_cols, "unique" => idx["unique"].to_i != 0 }
+          end
+        end
+        {
+          "name" => tname,
+          "columns" => cols,
+          "foreign_keys" => fks,
+          "uniques" => uniques.sort,
+          "indexes" => indexes.sort_by { |i| i["name"] }
+        }
       end
     end
 
@@ -96,6 +160,36 @@ module Spinoff
                                 "the database is at migration #{Migrator.current(db)}, and its copy from before migrating is #{backup}"
         end
         version = migration.version if migration.version > version
+      end
+      version
+    ensure
+      db.run("PRAGMA foreign_keys = ON") if enforced
+    end
+
+    def migrate_down(db, steps, backup:)
+      Migrator.back_up(db, backup) if backup
+      Migrator.create_schema_info(db)
+      enforced = db.single_value("PRAGMA foreign_keys", []) == 1
+      db.run("PRAGMA foreign_keys = OFF") if enforced
+      version = Migrator.current(db)
+      steps.each do |step|
+        migration = step[0]
+        next_version = step[1]
+        begin
+          db.transaction(immediate: true) do
+            version = Migrator.current(db)
+            if version >= migration.version
+              migration.revert(Schema.new(db))
+              Migrator.check_references(db, migration) if enforced
+              db[:schema_info].update(version: next_version)
+              version = next_version
+            end
+          end
+        rescue StandardError => e
+          raise e unless backup
+          raise MigrationError, "migration #{migration.version} down failed: #{e.message} (#{e.class}); " \
+                                "the database is at migration #{Migrator.current(db)}, and its copy from before migrating is #{backup}"
+        end
       end
       version
     ensure
