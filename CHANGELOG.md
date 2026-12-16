@@ -15,6 +15,7 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 - Dataset additions: `Dataset#union(other, all: false)`, `Dataset#exists`, `Dataset#avg`, `Dataset#last(count = nil)`, `Dataset#with`, `Dataset#with_recursive`, and window functions via `Spinoff.over` / `Identifier#over` and `Identifier#as`.
 - Model additions (CRuby and native FFI): `many_to_many` with single-query `eager` loading, `optimistic_locking` (`lock_version` and `Spinoff::StaleObject`), Spinel-compilable `enum` declarations (`enum_values`, `enum_value`, `where_enum`, `enum?`), and `ModelDataset#avg`/`#last`/`#paged_each`.
 - Schema dump (`Spinoff::Schema.dump(db)` and `Spinoff::Schema.dump_sql(db)`) and optional reversible `down:` migrations (`Spinoff.migration(N, down: ->(s) { ... })` + `Migrator.run(..., target: lower)`).
+- Brand logo, icon, banner, and social card assets under `docs/assets/`, plus the Spinoff logo and banner in `README.md`.
 
 ## [0.8.5.pre3] - 2026-12-15
 
