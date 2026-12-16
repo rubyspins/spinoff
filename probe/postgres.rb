@@ -72,6 +72,17 @@ upsert = items.insert_conflict(target: [:name], update: { price: Spinoff.exclude
 show "upsert_win", [upsert.insert(name: "Pen", price: 500), items.where(name: "Pen").get(:price)]
 show "upsert_skip", [upsert.insert(name: "Ink", price: 1), items.where(name: "Ink").get(:price)]
 
+# Returning on insert, upsert, update and delete
+ret_ins = items.returning(:id, :name, :price).insert(name: "Nib", price: 90, active: true)
+show "ret_insert", [ret_ins.length, ret_ins[0]["name"], ret_ins[0]["price"]]
+show "ret_upsert", upsert.returning(:id, :price).insert(name: "Pen", price: 600)
+show "ret_upsert_skip", upsert.returning(:id).insert(name: "Ink", price: 1)
+show "ret_update", items.where(name: "Nib").returning(:name, :price).update(price: 95)
+ret_del_stream = []
+ret_del_val = items.where(name: "Nib").returning(:name).delete { |r| ret_del_stream << r }
+show "ret_delete_block", [ret_del_val, ret_del_stream]
+show "ret_empty_in", items.where(id: []).returning(:id).delete
+
 # Transactions and savepoints
 def tx_rows = READER[:probe_pg_tx].order(:n).select_map(:n)
 def tx_add(n) = DB[:probe_pg_tx].insert(n: n)

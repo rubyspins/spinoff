@@ -22,17 +22,28 @@ module Spinoff
   class MigrationError < StandardError
   end
 
-  # One numbered schema change. The block receives a Spinoff::Schema.
+  # One numbered schema change. The block (or up:) receives a Spinoff::Schema;
+  # an optional down: proc lets Migrator.run revert to an earlier target version.
   class Migration
     attr_reader :version
 
-    def initialize(version, &up)
+    def initialize(version, up: nil, down: nil, &block)
       @version = version
-      @up = up
+      @up = block || up
+      @down = down
+      raise ArgumentError, "migration #{version} needs an up block" if @up.nil?
     end
+
+    def reversible? = !@down.nil?
 
     def apply(schema)
       @up.call(schema)
+      nil
+    end
+
+    def revert(schema)
+      raise MigrationError, "migration #{@version} has no down step" if @down.nil?
+      @down.call(schema)
       nil
     end
   end
@@ -40,8 +51,8 @@ module Spinoff
   @migrations = []
 
   # Registers the migration a file holds. Its number is the file's, and the order they run in.
-  def self.migration(version, &up)
-    migration = Migration.new(version, &up)
+  def self.migration(version, up: nil, down: nil, &block)
+    migration = Migration.new(version, up: up, down: down, &block)
     @migrations << migration
     migration
   end
@@ -81,8 +92,9 @@ module Spinoff
     # at the same time waits and skips what the first committed (give both a busy_timeout
     # longer than the slowest migration). Returns the version the database is at afterwards.
     #
-    # Migrations only go up; the way back is a backup. With backup: a path that does not
-    # exist yet, and at least one migration pending, a consistent copy of the database is
+    # A target below the database's version runs the down: steps instead, newest first; when one
+    # is missing, nothing runs and the way back is a backup. With backup: a path that does not
+    # exist yet, and at least one migration to run, a consistent copy of the database is
     # written there first (VACUUM INTO); when a migration then fails, the MigrationError
     # names that copy, so the operator knows what to restore. Nothing pending, no copy.
     def self.run(db, migrations, target: nil, backup: nil)
@@ -94,8 +106,23 @@ module Spinoff
       if version > newest
         raise MigrationError, "database is at migration #{version}, this app has up to #{newest}"
       end
+      if target && target < 0
+        raise ArgumentError, "target must be non-negative: #{target}"
+      end
       if target && target < version
-        raise MigrationError, "database is at migration #{version}; migrating down to #{target} is not supported"
+        to_revert = ordered.select { |m| m.version <= version && m.version > target }.reverse
+        to_revert.each do |m|
+          unless m.reversible?
+            raise MigrationError, "database is at migration #{version}; migrating down to #{target} is not supported (migration #{m.version} has no down step)"
+          end
+        end
+        return version if to_revert.empty?
+        steps = to_revert.map do |m|
+          idx = ordered.index(m)
+          prev_version = idx > 0 ? ordered[idx - 1].version : 0
+          [m, prev_version]
+        end
+        return db.dialect.migrate_down(db, steps, backup: backup)
       end
       pending = ordered.select { |m| m.version > version && (target.nil? || m.version <= target) }
       return version if pending.empty?

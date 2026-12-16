@@ -148,6 +148,103 @@ class PostgresDatasetTest < Minitest::Test
     assert @items.any?
   end
 
+  def test_returning_on_insert_upsert_update_and_delete
+    inserted = @items.returning(:id, :name, :price).insert(name: "Nib", price: 75, active: true)
+    assert_equal 1, inserted.length
+    nib_id = inserted[0]["id"]
+    assert_equal({ "id" => nib_id, "name" => "Nib", "price" => 75 }, inserted[0])
+
+    # Returning on a PK-less table still returns the inserted row.
+    assert_equal [{ "k" => "ret", "v" => 42 }], @db[:pg_ds_pkless].returning.insert(k: "ret", v: 42)
+
+    # Upsert returning actual id on update and [] when skipped.
+    upsert = @items.insert_conflict(
+      target: [:name],
+      update: { price: Spinoff.excluded(:price) },
+      update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"pg_ds_items\".\"price\", ?)", 0)
+    )
+    assert_equal [{ "id" => @id1, "price" => 500 }], upsert.returning(:id, :price).insert(name: "Pen", price: 500)
+    assert_equal [], upsert.returning(:id, :price).insert(name: "Ink", price: 1)
+    assert_equal [], @items.insert_conflict.returning(:id).insert(name: "Pen", price: 1)
+
+    # Update and delete returning, including empty list and block streaming.
+    updated = @items.where(id: [@id1, nib_id]).returning(:id, :price).update(price: 88)
+    assert_equal [{ "id" => @id1, "price" => 88 }, { "id" => nib_id, "price" => 88 }],
+                 updated.sort_by { |r| r["id"] }
+    assert_equal [], @items.where(id: []).returning(:id).update(price: 1)
+
+    streamed = []
+    ret = @items.where(id: nib_id).returning(:id, :name).delete { |row| streamed << row }
+    assert_nil ret
+    assert_equal [{ "id" => nib_id, "name" => "Nib" }], streamed
+    assert_equal [], @items.where(id: []).returning(:id).delete
+  end
+
+  def test_multi_insert_hooks_paged_each_union_exists_avg_last_and_cte_over
+    ret = @items.returning(:name, :price).import([:name, :price, :active], [["Cap", 50, true], ["Lead", 200, true]], slice: 1)
+    assert_equal [{ "name" => "Cap", "price" => 50 }, { "name" => "Lead", "price" => 200 }], ret
+
+    # Savepoint-aware after_commit / after_rollback
+    log = []
+    @db.transaction do
+      @db.after_commit { log << :outer_commit }
+      begin
+        @db.transaction do
+          @db.after_commit { log << :sp_bad_commit }
+          @db.after_rollback { log << :sp_bad_rollback }
+          raise ArgumentError, "undo"
+        end
+      rescue ArgumentError
+        nil
+      end
+    end
+    assert_equal [:sp_bad_rollback, :outer_commit], log
+
+    # paged_each
+    seen = []
+    @items.order(:id).paged_each(rows_per_fetch: 2) { |r| seen << r["name"] }
+    assert_equal %w[Pen Pad Ink Cap Lead], seen
+
+    # avg, last, exists, union
+    assert_in_delta 167.5, @items.avg(:price), 1e-6
+    assert_equal "Lead", @items.order(:id).last["name"]
+    has_note = @db[:pg_ds_notes].where("\"pg_ds_notes\".\"item_id\" = \"pg_ds_items\".\"id\"")
+    assert_equal ["Pen"], @items.where(has_note.exists).select_map(:name)
+
+    u1 = @items.where(price: 50).select(:name)
+    u2 = @items.where(price: 300).select(:name)
+    assert_equal %w[Cap Ink], u1.union(u2).order(:name).select_map(:name)
+
+    # CTE & window function
+    hi = @items.where("price >= ?", 200).select(:name, :price)
+    assert_equal %w[Lead Ink], @db[:hi].with(:hi, hi).order(:price).select_map(:name)
+    rn = Spinoff.function(:row_number).over(partition: :active, order: [Spinoff.desc(:id)]).as(:rn)
+    win = @items.where(active: true).select(:name, rn).order(:rn).all
+    assert_equal [1, 2, 3, 4], win.map { |r| r["rn"] }
+  end
+
+  def test_schema_dump_orders_tables_and_keeps_special_indexes
+    @db.run("CREATE SCHEMA spinoff_dump_test; SET search_path TO spinoff_dump_test")
+    @db.run(<<~SQL)
+      CREATE TABLE posts (id bigint PRIMARY KEY);
+      CREATE TABLE likes (post_id bigint REFERENCES posts, who text, PRIMARY KEY (who, post_id));
+      CREATE TABLE comments (id bigint PRIMARY KEY, post_id bigint REFERENCES posts, at timestamp DEFAULT now(), body text);
+      CREATE UNIQUE INDEX live_body ON comments (body) WHERE post_id IS NOT NULL;
+      CREATE INDEX lower_body ON comments (lower(body));
+      CREATE INDEX plain_body ON comments (body);
+    SQL
+    sql = Spinoff::Schema.dump_sql(@db)
+    @db.run("DROP TABLE comments; DROP TABLE likes; DROP TABLE posts")
+    @db.run(sql)
+    assert_equal sql, Spinoff::Schema.dump_sql(@db)
+    assert_match(/UNIQUE INDEX live_body .* WHERE/, sql)
+    assert_includes sql, "lower(body)"
+    assert_includes sql, %(PRIMARY KEY ("who", "post_id"))
+    assert_includes sql, "DEFAULT now()"
+  ensure
+    @db.run("SET search_path TO DEFAULT; DROP SCHEMA IF EXISTS spinoff_dump_test CASCADE")
+  end
+
   def test_bound_values_quotes_nul_unicode_null_large_ints_timestamps_and_binary
     ts = Time.utc(2026, 12, 15, 10, 30, 45, 123_456)
     bytes = "\x00\x01\x7f\x80\xff\x00hello".b

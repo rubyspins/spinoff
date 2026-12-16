@@ -22,6 +22,7 @@ module Spinoff
     def name = "postgres"
     def error_class = PostgresError
     def offset_without_limit_sql = ""
+    def max_bind_variables = 65_535
 
     # Translates unquoted ? placeholders into $1, $2, ... while leaving single-quoted strings,
     # double-quoted identifiers, SQL comments and dollar-quoted strings untouched.
@@ -104,6 +105,7 @@ module Spinoff
       when Integer, Float then value.to_s
       when Time then "'#{Postgres.format_time(value)}'"
       when Blob then "'\\x#{value.bytes.unpack1("H*")}'::bytea"
+      when Literal then value.sql
       else "'#{value.to_s.gsub("'", "''")}'"
       end
     end
@@ -152,6 +154,103 @@ module Spinoff
         "ORDER BY a.attnum",
         [Spinoff.quote(table)]
       )
+    end
+
+    def schema_tables(db)
+      tables = db.fetch_all(
+        "SELECT table_name AS name FROM information_schema.tables " \
+        "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name != 'schema_info' " \
+        "ORDER BY table_name"
+      )
+      tables.map do |tbl|
+        tname = tbl["name"]
+        cols = db.fetch_all(
+          "SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, " \
+          "pg_get_expr(ad.adbin, ad.adrelid) AS dflt, a.attidentity AS identity, " \
+          "COALESCE(array_position(pk.indkey, a.attnum) + 1, 0) AS pk " \
+          "FROM pg_attribute a " \
+          "LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum " \
+          "LEFT JOIN pg_index pk ON pk.indrelid = a.attrelid AND pk.indisprimary " \
+          "WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped " \
+          "ORDER BY a.attnum",
+          [Spinoff.quote(tname)]
+        ).map do |c|
+          dflt = c["dflt"]
+          ident = c["identity"].to_s
+          autoinc = ident == "a" || ident == "d" || (dflt && dflt.include?("nextval("))
+          {
+            "name" => c["name"],
+            "type" => c["type"].to_s,
+            "notnull" => c["notnull"] == true,
+            "default" => autoinc ? nil : dflt,
+            "pk" => c["pk"].to_i,
+            "autoinc" => c["pk"].to_i == 1 && autoinc
+          }
+        end
+        fks = db.fetch_all(
+          "SELECT a.attname AS from_col, rt.relname AS ref_table, ra.attname AS to_col, c.confdeltype AS del " \
+          "FROM pg_constraint c " \
+          "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] " \
+          "JOIN pg_class rt ON rt.oid = c.confrelid " \
+          "JOIN pg_attribute ra ON ra.attrelid = c.confrelid AND ra.attnum = c.confkey[1] " \
+          "WHERE c.conrelid = to_regclass(?) AND c.contype = 'f' AND array_length(c.conkey, 1) = 1 " \
+          "ORDER BY c.conname",
+          [Spinoff.quote(tname)]
+        ).map do |fk|
+          del_action = case fk["del"]
+                       when "c" then "CASCADE"
+                       when "n" then "SET NULL"
+                       when "d" then "SET DEFAULT"
+                       when "r" then "RESTRICT"
+                       else "NO ACTION"
+                       end
+          { "from" => fk["from_col"], "table" => fk["ref_table"], "to" => fk["to_col"], "on_delete" => del_action }
+        end
+        indexes = db.fetch_all(
+          "SELECT ic.relname AS name, i.indisunique AS is_unique, " \
+          "CASE WHEN i.indpred IS NOT NULL OR i.indexprs IS NOT NULL OR am.amname <> 'btree' " \
+          "OR i.indnkeyatts <> i.indnatts OR EXISTS (SELECT 1 FROM unnest(i.indoption) AS o(flag) WHERE o.flag <> 0) " \
+          "THEN pg_get_indexdef(i.indexrelid) END AS def, " \
+          "array_to_string(ARRAY(SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) " \
+          "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum ORDER BY k.ord), ',') AS cols " \
+          "FROM pg_index i " \
+          "JOIN pg_class ic ON ic.oid = i.indexrelid " \
+          "JOIN pg_am am ON am.oid = ic.relam " \
+          "LEFT JOIN pg_constraint con ON con.conindid = i.indexrelid " \
+          "WHERE i.indrelid = to_regclass(?) AND NOT i.indisprimary AND con.oid IS NULL " \
+          "ORDER BY ic.relname",
+          [Spinoff.quote(tname)]
+        ).map do |idx|
+          { "name" => idx["name"], "columns" => idx["cols"].to_s.split(","), "unique" => idx["is_unique"] == true, "sql" => idx["def"] }
+        end
+        uniques = db.fetch_all(
+          "SELECT array_to_string(ARRAY(SELECT a.attname FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) " \
+          "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum ORDER BY k.ord), ',') AS cols " \
+          "FROM pg_constraint c " \
+          "WHERE c.conrelid = to_regclass(?) AND c.contype = 'u' " \
+          "ORDER BY c.conname",
+          [Spinoff.quote(tname)]
+        ).map { |u| u["cols"].to_s.split(",") }
+        {
+          "name" => tname,
+          "columns" => cols,
+          "foreign_keys" => fks,
+          "uniques" => uniques.sort,
+          "indexes" => indexes
+        }
+      end
+    end
+
+    def schema_dump_sql(db)
+      stmts = []
+      Schema.by_reference(schema_tables(db)).each do |tbl|
+        builder = TableBuilder.new(tbl["name"], self)
+        Schema.populate_builder(builder, tbl)
+        stmts << builder.create_sql
+        builder.indexes.each { |idx_sql| stmts << idx_sql }
+      end
+      return "" if stmts.empty?
+      "#{stmts.join(";\n")};\n"
     end
 
     def bind_value(st, index, value)
@@ -217,6 +316,38 @@ module Spinoff
             end
           end
           version = migration.version if migration.version > version
+        end
+        version
+      ensure
+        if locked && !db.connection.bad?
+          begin
+            db.single_value("SELECT pg_advisory_unlock(?)", [MIGRATION_LOCK_KEY])
+          rescue Error
+            nil
+          end
+        end
+      end
+    end
+
+    def migrate_down(db, steps, backup:)
+      check_backup!(backup)
+      locked = false
+      begin
+        db.single_value("SELECT pg_advisory_lock(?)", [MIGRATION_LOCK_KEY])
+        locked = true
+        Migrator.create_schema_info(db)
+        version = Migrator.current(db)
+        steps.each do |step|
+          migration = step[0]
+          next_version = step[1]
+          db.transaction do
+            version = Migrator.current(db)
+            if version >= migration.version
+              migration.revert(Schema.new(db))
+              db[:schema_info].update(version: next_version)
+              version = next_version
+            end
+          end
         end
         version
       ensure

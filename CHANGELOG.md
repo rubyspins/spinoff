@@ -8,6 +8,13 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `Dataset#returning(*columns)` on `insert`, `insert_conflict`, `update` and `delete` (SQLite 3.35+ and PostgreSQL), matching Sequel's behavior: `returning` appends `RETURNING *` and `returning(:id, ...)` appends quoted columns or identifiers (`Spinoff.as`, `Spinoff.qualify`, `Spinoff.function`), returning an Array of row Hashes (or streaming rows and returning `nil` when given a block). Solves reading the actual row id after an `insert_conflict(update:)` upsert on SQLite.
+- `Dataset#multi_insert(hashes, slice: nil)` and `Dataset#import(columns, values, slice: nil)`: multi-row inserts split automatically at the dialect bind limit inside one transaction, with `insert_conflict` and `returning` support.
+- Savepoint-aware `Database#after_commit` and `Database#after_rollback`: hooks registered inside a rolled-back savepoint never fire `after_commit`; hooks inside a released savepoint promote to the parent transaction.
+- Keyset pagination via `Dataset#paged_each(rows_per_fetch: 1000)` and `ModelDataset#paged_each` (with per-batch `eager` loading), paging by `ORDER BY` keys rather than `OFFSET`.
+- Dataset additions: `Dataset#union(other, all: false)`, `Dataset#exists`, `Dataset#avg`, `Dataset#last(count = nil)`, `Dataset#with`, `Dataset#with_recursive`, and window functions via `Spinoff.over` / `Identifier#over` and `Identifier#as`.
+- Model additions (CRuby and native FFI): `many_to_many` with single-query `eager` loading, `optimistic_locking` (`lock_version` and `Spinoff::StaleObject`), Spinel-compilable `enum` declarations (`enum_values`, `enum_value`, `where_enum`, `enum?`), and `ModelDataset#avg`/`#last`/`#paged_each`.
+- Schema dump (`Spinoff::Schema.dump(db)` and `Spinoff::Schema.dump_sql(db)`) and optional reversible `down:` migrations (`Spinoff.migration(N, down: ->(s) { ... })` + `Migrator.run(..., target: lower)`).
 - Brand logo, icon, banner, and social card assets under `docs/assets/`, plus the Spinoff logo and banner in `README.md`.
 
 ## [0.8.5.pre3] - 2026-12-15

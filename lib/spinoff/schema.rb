@@ -241,5 +241,190 @@ module Spinoff
       list = columns.is_a?(Array) ? columns : [columns]
       @db.run("DROP INDEX #{Spinoff.quote(name || "#{table}_#{list.map { |c| c.to_s }.join("_")}_index")}")
     end
+
+    # Executable SQL DDL for all user tables and indexes in this database: SQLite's own
+    # statements, or on PostgreSQL what the builder can express (see dump).
+    def dump_sql = Schema.dump_sql(@db)
+
+    # Readable Spinoff::Schema Ruby code recreating all user tables and indexes, as one migration
+    # numbered like the database's version. It leaves out what the builder cannot express: CHECK
+    # constraints, composite foreign keys, string lengths and defaults on foreign key columns.
+    def dump = Schema.dump(@db)
+
+    def self.dump_sql(db) = db.dialect.schema_dump_sql(db)
+
+    def self.dump(db)
+      tables = by_reference(db.dialect.schema_tables(db))
+      version = Migrator.current(db)
+      version = 1 if version < 1
+      lines = ["# frozen_string_literal: true", "", "Spinoff.migration(#{version}) do |schema|"]
+      tables.each_with_index do |tbl, idx|
+        lines << "" if idx > 0
+        lines << "  schema.create_table(:#{tbl["name"]}) do |t|"
+        format_table_body(tbl).each { |line| lines << "    #{line}" }
+        lines << "  end"
+        tbl["indexes"].each { |index| lines << "  schema.run(#{index["sql"].inspect})" if index["sql"] }
+      end
+      lines << "end"
+      "#{lines.join("\n")}\n"
+    end
+
+    # tables with each one after those it references, by name otherwise. PostgreSQL refuses a
+    # reference to a table that does not exist yet. Tables that refer to each other keep name order.
+    def self.by_reference(tables)
+      sorted = []
+      placed = {}
+      waiting = tables
+      until waiting.empty?
+        names = waiting.map { |tbl| tbl["name"] }
+        ready = waiting.find do |tbl|
+          tbl["foreign_keys"].none? { |fk| fk["table"] != tbl["name"] && names.include?(fk["table"]) }
+        end
+        ready ||= waiting.first
+        sorted << ready
+        placed[ready["name"]] = true
+        waiting = waiting.reject { |tbl| placed[tbl["name"]] }
+      end
+      sorted
+    end
+
+    def self.populate_builder(builder, tbl)
+      pks = tbl["columns"].select { |c| c["pk"] > 0 }.sort_by { |c| c["pk"] }
+      fk_by_col = {}
+      tbl["foreign_keys"].each { |fk| fk_by_col[fk["from"]] = fk }
+      tbl["columns"].each do |col|
+        cname = col["name"]
+        type = map_sql_type(col["type"])
+        default_val = parse_default(col["default"], type)
+        if pks.length == 1 && col["pk"] == 1 && col["autoinc"]
+          builder.primary_key(cname)
+        elsif fk_by_col[cname]
+          fk = fk_by_col[cname]
+          on_del = normalize_on_delete(fk["on_delete"])
+          key = fk["to"] && fk["to"] != "id" ? fk["to"] : nil
+          builder.foreign_key(cname, fk["table"], type: type, null: !col["notnull"],
+                              on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key: key)
+        else
+          builder.column(cname, type, null: !col["notnull"], default: default_val,
+                         primary_key: pks.length == 1 && col["pk"] == 1)
+        end
+      end
+      builder.primary_key(pks.map { |c| c["name"] }) if pks.length > 1
+      tbl["uniques"].each { |ucols| builder.unique(ucols) }
+      tbl["indexes"].each do |idx|
+        if idx["sql"]
+          builder.indexes << idx["sql"]
+        else
+          builder.index(idx["columns"], unique: idx["unique"], name: idx["name"])
+        end
+      end
+      builder
+    end
+
+    def self.format_table_body(tbl)
+      lines = []
+      pks = tbl["columns"].select { |c| c["pk"] > 0 }.sort_by { |c| c["pk"] }
+      fk_by_col = {}
+      tbl["foreign_keys"].each { |fk| fk_by_col[fk["from"]] = fk }
+      tbl["columns"].each do |col|
+        cname = col["name"]
+        type = map_sql_type(col["type"])
+        default_val = parse_default(col["default"], type)
+        if pks.length == 1 && col["pk"] == 1 && col["autoinc"]
+          lines << "t.primary_key :#{cname}"
+          next
+        end
+        opts = []
+        if fk_by_col[cname]
+          fk = fk_by_col[cname]
+          opts << "type: :#{type}" unless type == :integer
+          opts << "null: false" if col["notnull"]
+          on_del = normalize_on_delete(fk["on_delete"])
+          opts << "on_delete: :#{on_del}" if on_del
+          opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
+          opts << "key: :#{fk["to"]}" if fk["to"] && fk["to"] != "id"
+          suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
+          lines << "t.foreign_key :#{cname}, :#{fk["table"]}#{suffix}"
+        else
+          opts << "null: false" if col["notnull"]
+          if default_val.is_a?(Literal)
+            opts << "default: Spinoff.lit(#{default_val.sql.inspect})"
+          elsif !default_val.nil?
+            opts << "default: #{default_val.inspect}"
+          end
+          opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
+          suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
+          if type == :blob
+            lines << "t.column :#{cname}, :blob#{suffix}"
+          else
+            lines << "t.#{type} :#{cname}#{suffix}"
+          end
+        end
+      end
+      if pks.length > 1
+        lines << "t.primary_key [#{pks.map { |c| ":#{c["name"]}" }.join(", ")}]"
+      end
+      tbl["uniques"].each do |ucols|
+        arg = ucols.length == 1 ? ":#{ucols[0]}" : "[#{ucols.map { |c| ":#{c}" }.join(", ")}]"
+        lines << "t.unique #{arg}"
+      end
+      tbl["indexes"].each do |idx|
+        next if idx["sql"]
+        cols = idx["columns"]
+        arg = cols.length == 1 ? ":#{cols[0]}" : "[#{cols.map { |c| ":#{c}" }.join(", ")}]"
+        opts = []
+        opts << "unique: true" if idx["unique"]
+        default_name = "#{tbl["name"]}_#{cols.join("_")}_index"
+        opts << "name: #{idx["name"].inspect}" if idx["name"] != default_name
+        suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
+        lines << "t.index #{arg}#{suffix}"
+      end
+      lines
+    end
+
+    def self.map_sql_type(raw)
+      low = raw.to_s.downcase.strip
+      return :integer if low.start_with?("int", "bigint", "smallint", "tinyint", "mediumint")
+      return :string if low.start_with?("varchar", "character varying", "char")
+      return :text if low == "text"
+      return :float if low.start_with?("double", "real", "float", "numeric", "decimal")
+      return :boolean if low.start_with?("bool")
+      return :blob if low == "blob" || low == "bytea"
+      return :date if low == "date"
+      return :datetime if low.start_with?("timestamp", "datetime")
+      :text
+    end
+
+    def self.parse_default(raw, type)
+      return nil if raw.nil?
+      s = raw.to_s.strip
+      # Strip matching outer parentheses (SQLite writes DEFAULT (0) or DEFAULT ('it''s')).
+      while s.length >= 2 && s.start_with?("(") && s.end_with?(")")
+        s = s[1..-2].strip
+      end
+      # Strip PostgreSQL type cast suffix like 'abc'::character varying.
+      cast_idx = s.index("::")
+      s = s[0...cast_idx].strip if cast_idx && !s.start_with?("'")
+      if s.start_with?("'")
+        close_q = s.rindex("'")
+        if close_q && close_q > 0
+          return s[1...close_q].gsub("''", "'")
+        end
+      end
+      return nil if s.casecmp("NULL") == 0
+      if type == :boolean
+        return true if s == "1" || s.casecmp("TRUE") == 0
+        return false if s == "0" || s.casecmp("FALSE") == 0
+      end
+      return s.to_i if s.match?(/\A-?\d+\z/)
+      return s.to_f if s.match?(/\A-?\d+\.\d+\z/)
+      Spinoff.lit(raw.to_s.strip) # an expression, such as CURRENT_TIMESTAMP
+    end
+
+    def self.normalize_on_delete(action)
+      low = action.to_s.upcase.strip
+      return nil if low.empty? || low == "NO ACTION"
+      low.downcase.tr(" ", "_").to_sym
+    end
   end
 end

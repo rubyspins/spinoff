@@ -1,0 +1,133 @@
+# frozen_string_literal: true
+
+# Parity probe for Batch 1 query features: multi_insert/import, after_commit/after_rollback,
+# paged_each, union/exists/avg/last, with/with_recursive CTEs, and window functions (over).
+require_relative "../lib/spinoff"
+
+path = ARGV.fetch(0, "build/queries.db")
+File.delete(path) if File.exist?(path)
+DB = Spinoff.sqlite(path)
+DB.run(
+  "CREATE TABLE items (" \
+  "id INTEGER PRIMARY KEY AUTOINCREMENT, " \
+  "name TEXT NOT NULL UNIQUE, " \
+  "kind TEXT, " \
+  "price INTEGER)"
+)
+
+def show(label, value) = puts("#{label}: #{value.inspect}")
+
+items = DB[:items]
+
+# 1. multi_insert & import (empty, quotes, NULL, > bind limit, rollback on chunk error, conflict + returning)
+show "empty_multi", [items.multi_insert([]), items.import([:name, :price], []), items.returning(:id).multi_insert([])]
+show "multi_insert", items.multi_insert([
+  { name: "Pen", kind: "write", price: 100 },
+  { name: "O'Neil \"q\"", price: nil },
+  { name: "Ink", kind: "write", price: 300 }
+])
+show "import_ret", items.returning(:name, :price).import([:name, :kind, :price], [
+  ["Pad", "paper", 200],
+  ["Card", "paper", Spinoff.lit("? * 2", 25)]
+])
+show "upsert_import", items.insert_conflict(target: [:name], update: { price: Spinoff.excluded(:price) })
+                           .returning(:name, :price)
+                           .import([:name, :kind, :price], [["Pen", "write", 120], ["Nib", "write", 180]], slice: 1)
+
+# Split across SQLite bind limit (> 999 variables) inside one transaction
+DB.run("CREATE TABLE bulk (id INTEGER PRIMARY KEY, a TEXT, b INTEGER, c INTEGER)")
+bulk_rows = []
+i = 1
+while i <= 400
+  bulk_rows << ["row-#{i}", i, i * 2]
+  i += 1
+end
+show "bulk_import", [DB[:bulk].import([:a, :b, :c], bulk_rows), DB[:bulk].count, DB[:bulk].where(b: 400).get(:c)]
+
+begin
+  items.import([:name, :kind, :price], [["Tmp1", "x", 1], ["Tmp2", "x", 2], ["Pen", "dup", 3]], slice: 2)
+rescue Spinoff::UniqueConstraintViolation
+  show "import_atomic", items.where(name: "Tmp1").count
+end
+
+# 2. after_commit / after_rollback (savepoint-aware)
+hooks = []
+DB.after_commit { hooks << "outside_c" }
+DB.after_rollback { hooks << "outside_r" }
+DB.transaction do
+  DB.after_commit { hooks << "outer_c" }
+  DB.after_rollback { hooks << "outer_r" }
+  begin
+    DB.transaction do
+      DB.after_commit { hooks << "sp_bad_c" }
+      DB.after_rollback { hooks << "sp_bad_r" }
+      raise ArgumentError, "sp"
+    end
+  rescue ArgumentError
+    nil
+  end
+  DB.transaction do
+    DB.after_commit { hooks << "sp_ok_c" }
+    DB.after_rollback { hooks << "sp_ok_r" }
+  end
+end
+show "hooks_commit", hooks
+
+hooks2 = []
+DB.transaction(rollback: true) do
+  DB.after_commit { hooks2 << "outer_c" }
+  DB.after_rollback { hooks2 << "outer_r" }
+  DB.transaction do
+    DB.after_commit { hooks2 << "sp_c" }
+    DB.after_rollback { hooks2 << "sp_r" }
+  end
+end
+show "hooks_rollback", hooks2
+
+# 3. paged_each (single key and composite DESC/ASC)
+paged = []
+items.order(:id).paged_each(rows_per_fetch: 2) { |r| paged << r["name"] }
+begin
+  items.order(Spinoff.function(:lower, :name)).paged_each(rows_per_fetch: 2) { |r| paged << r["name"] }
+rescue ArgumentError => e
+  paged << e.message
+end
+show "paged_asc", paged
+
+paged_comp = []
+items.exclude(price: nil).order(Spinoff.desc(:price), :id).paged_each(rows_per_fetch: 2) do |r|
+  paged_comp << [r["price"], r["name"]]
+end
+show "paged_comp", paged_comp
+
+# 4. avg, last, exists, union
+show "avg", items.avg(:price)
+show "last", [items.order(:id).last["name"], items.order(:id).last(2).map { |r| r["name"] }]
+
+DB.run("CREATE TABLE tags (id INTEGER PRIMARY KEY, item_id INTEGER, label TEXT)")
+DB[:tags].import([:item_id, :label], [[1, "hot"], [4, "new"]])
+has_hot = DB[:tags].where("\"tags\".\"item_id\" = \"items\".\"id\"").where(label: "hot")
+show "exists", [items.where(has_hot.exists).select_map(:name), items.exclude(has_hot.exists).count]
+
+u1 = items.where(kind: "write").select(:name, :price)
+u2 = items.where(price: 120..200).select(:name, :price)
+show "union", u1.union(u2).order(:name).select_map(:name)
+show "union_all", u1.union(u2, all: true).order(:name).select_map(:name)
+
+# 5. with CTE, with_recursive, and window functions (over)
+hi = items.where("price >= ?", 150).select(:name, :kind, :price)
+show "cte", DB[:hi].with(:hi, hi).where(kind: "write").order(:price).select_map(:name)
+
+DB.run("CREATE TABLE nodes (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL)")
+DB[:nodes].import([:id, :parent_id, :name], [
+  [1, nil, "root"], [2, 1, "a"], [3, 1, "b"], [4, 2, "a1"], [5, nil, "other"]
+])
+base = DB[:nodes].where(id: 1).select(:id, :name)
+step = DB[:nodes].join(:tree, id: :parent_id).select(Spinoff.qualify(:nodes, :id), Spinoff.qualify(:nodes, :name))
+show "cte_recursive", DB[:tree].with_recursive(:tree, base, step, args: [:id, :name]).order(:id).select_map(:name)
+
+rn = Spinoff.function(:row_number).over(partition: :kind, order: [Spinoff.desc(:price), :id]).as(:rn)
+running = Spinoff.over(Spinoff.function(:sum, :price), partition: :kind, order: :id, frame: :rows).as(:running)
+show "window_over", items.exclude(kind: nil).select(:name, :kind, :price, rn, running).order(:kind, :rn).all
+
+DB.close

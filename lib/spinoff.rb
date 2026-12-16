@@ -255,6 +255,12 @@ module Spinoff
     def initialize(sql)
       @sql = sql
     end
+
+    def as(name) = Spinoff.as(self, name)
+
+    def over(partition: nil, order: nil, frame: nil)
+      Spinoff.over(self, partition: partition, order: order, frame: frame)
+    end
   end
 
   # "table"."column"
@@ -274,6 +280,109 @@ module Spinoff
   # column AS "name", for select.
   def self.as(column, name) = Identifier.new("#{quote(column)} AS #{quote(name)}")
 
+  # A window expression:
+  #   Spinoff.function(:row_number).over(partition: :kind, order: Spinoff.desc(:price))
+  #   Spinoff.over(Spinoff.function(:sum, :price), order: :id, frame: :rows)
+  def self.over(expression, partition: nil, order: nil, frame: nil)
+    parts = []
+    unless partition.nil?
+      cols = partition.is_a?(Array) ? partition : [partition]
+      parts << "PARTITION BY #{cols.map { |c| quote(c) }.join(", ")}" unless cols.empty?
+    end
+    unless order.nil?
+      cols = order.is_a?(Array) ? order : [order]
+      unless cols.empty?
+        items = cols.map { |c| c.is_a?(Order) ? c.to_sql : quote(c) }
+        parts << "ORDER BY #{items.join(", ")}"
+      end
+    end
+    unless frame.nil?
+      frame_sql =
+        case frame
+        when :all then "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"
+        when :rows then "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"
+        when String then frame
+        else raise ArgumentError, "unknown window frame: #{frame.inspect}"
+        end
+      parts << frame_sql
+    end
+    Identifier.new("#{quote(expression)} OVER (#{parts.join(" ")})")
+  end
+
+  # One ORDER BY term, keeping its base SQL, result-row key name (nil for literals), and direction.
+  class OrderSpec
+    attr_reader :sql, :key, :descending
+
+    def initialize(sql, key, descending)
+      @sql = sql
+      @key = key
+      @descending = descending
+    end
+
+    def to_sql = @descending ? "#{@sql} DESC" : @sql
+    def invert = OrderSpec.new(@sql, @key, !@descending)
+  end
+
+  # A Common Table Expression attached to a Dataset via with / with_recursive.
+  class CTE
+    attr_reader :name, :columns, :sql, :binds, :recursive
+
+    def initialize(name, columns, sql, binds, recursive)
+      @name = name
+      @columns = columns
+      @sql = sql
+      @binds = binds
+      @recursive = recursive
+    end
+
+    def to_sql
+      cols = @columns.empty? ? "" : " (#{@columns.join(", ")})"
+      "#{Spinoff.quote(@name)}#{cols} AS (#{@sql})"
+    end
+  end
+
+  # Optional rare dataset state (returning, compound FROM, CTEs) kept off hot datasets.
+  class DatasetExtra
+    attr_reader :returning, :from_sql, :from_binds, :ctes, :cte_binds
+
+    def initialize(returning: nil, from_sql: nil, from_binds: [], ctes: [], cte_binds: [])
+      @returning = returning
+      @from_sql = from_sql
+      @from_binds = from_binds
+      @ctes = ctes
+      @cte_binds = cte_binds
+    end
+
+    def with(returning: @returning, from_sql: @from_sql, from_binds: @from_binds, ctes: @ctes, cte_binds: @cte_binds)
+      DatasetExtra.new(returning: returning, from_sql: from_sql, from_binds: from_binds, ctes: ctes, cte_binds: cte_binds)
+    end
+  end
+
+  # The unquoted result column name for a column reference (Symbol, String or Identifier), or nil
+  # for an expression such as lower("name"), whose value is not in the row.
+  def self.column_key(column)
+    return column.to_s unless column.is_a?(Identifier)
+    raw = column.sql
+    return nil unless raw.end_with?("\"")
+    i = raw.length - 2
+    out = []
+    while i >= 0
+      ch = raw[i]
+      if ch == "\""
+        if i > 0 && raw[i - 1] == "\""
+          out << "\""
+          i -= 2
+        else
+          break
+        end
+      else
+        out << ch
+        i -= 1
+      end
+    end
+    out.reverse.join
+  end
+
   # A value as an SQL literal, for Dataset#sql and logs. Queries themselves bind values.
   def self.literal(value)
     case value
@@ -283,6 +392,7 @@ module Spinoff
     when Integer, Float then value.to_s
     when Time then "'#{timestamp(value)}'"
     when Blob then "X'#{value.bytes.unpack1("H*")}'"
+    when Literal then value.sql
     else "'#{value.to_s.gsub("'", "''")}'"
     end
   end
@@ -296,6 +406,8 @@ module Spinoff
       @connection = connection
       @dialect = dialect
       @depth = 0
+      @commit_hooks = []
+      @rollback_hooks = []
       @statements = {}
       @leased = {} # SQL text whose cached statement a running query is still stepping
       @observer = nil
@@ -307,6 +419,31 @@ module Spinoff
     end
 
     def in_transaction? = @depth > 0
+
+    # Runs block after the outermost transaction commits. Outside a transaction it runs
+    # immediately. Registered inside a savepoint, it is discarded if that savepoint rolls back
+    # and promoted to the parent transaction if the savepoint releases.
+    def after_commit(&block)
+      raise ArgumentError, "after_commit requires a block" if block.nil?
+      if @depth == 0
+        block.call
+        return nil
+      end
+      slot = @depth - 1
+      (@commit_hooks[slot] ||= []) << block
+      nil
+    end
+
+    # Runs block after the enclosing transaction or savepoint rolls back. Outside a transaction
+    # it does nothing. Registered inside a savepoint that releases, it is promoted to the parent
+    # transaction and runs only if that parent later rolls back.
+    def after_rollback(&block)
+      raise ArgumentError, "after_rollback requires a block" if block.nil?
+      return nil if @depth == 0
+      slot = @depth - 1
+      (@rollback_hooks[slot] ||= []) << block
+      nil
+    end
 
     def clear_statements!(close_handles: true)
       keys = @statements.keys
@@ -385,12 +522,16 @@ module Spinoff
         raise e
       end
       @depth = depth + 1
+      @commit_hooks << nil
+      @rollback_hooks << nil
       open = true
       committing = false
+      committed = false
       begin
         result = yield
         committing = true
         finish(depth, savepoint, rollback)
+        committed = !rollback
         open = false
         outcome = rollback ? "rollback" : "ok"
         result
@@ -404,12 +545,15 @@ module Spinoff
         if open # left by return, break or throw
           begin
             finish_after_jump(depth, savepoint, rollback)
+            committed = !rollback
             outcome = rollback ? "rollback" : "ok"
           ensure
             notify_transaction_finish(sink, outcome) unless sink.nil?
+            run_transaction_hooks(depth, committed)
           end
         else
           notify_transaction_finish(sink, outcome) unless sink.nil?
+          run_transaction_hooks(depth, committed)
         end
       end
     end
@@ -803,6 +947,23 @@ module Spinoff
       nil
     end
 
+    def run_transaction_hooks(depth, committed)
+      commits = @commit_hooks.pop
+      rollbacks = @rollback_hooks.pop
+      if committed
+        if depth > 0
+          parent = depth - 1
+          (@commit_hooks[parent] ||= []).concat(commits) if commits
+          (@rollback_hooks[parent] ||= []).concat(rollbacks) if rollbacks
+        elsif commits
+          commits.each { |hook| hook.call }
+        end
+      elsif rollbacks
+        rollbacks.each { |hook| hook.call }
+      end
+      nil
+    end
+
     # Callers snapshot SQL before acquiring. A callback may edit the original String
     # before ensure releases the lease, which must still use the original cache key.
     # The statement for sql, reset and leased to the caller until release. The cached one
@@ -890,10 +1051,12 @@ module Spinoff
 
     def initialize(db, table, columns = [], conditions = [], binds = [], orders = [], limit = nil, offset = nil,
                    conflict = nil, joins = [], last_table = nil, groups = [], having = [], having_binds = [],
-                   order_binds = [], distinct = false)
+                   order_binds = [], distinct = false, order_items = nil, extra = nil)
       @db = db
       @order_binds = order_binds
+      @order_items = order_items
       @distinct = distinct
+      @extra = extra
       @groups = groups
       @having = having
       @having_binds = having_binds
@@ -939,7 +1102,7 @@ module Spinoff
           c.is_a?(Order) ? c.to_sql : Spinoff.quote(c)
         end
       end
-      copy(orders: orders, order_binds: binds)
+      copy(orders: orders, order_binds: binds, order_items: columns)
     end
 
     # join(:users, id: :user_id) is INNER JOIN "users" ON ("users"."id" = "items"."user_id"):
@@ -950,7 +1113,45 @@ module Spinoff
     def left_join(table, conditions) = joined("LEFT JOIN", table, conditions)
 
     # reverse_order(:day, :id) is order(Spinoff.desc(:day), Spinoff.desc(:id)).
-    def reverse_order(*columns) = copy(orders: columns.map { |c| Spinoff.desc(c).to_sql }, order_binds: [])
+    def reverse_order(*columns)
+      items = columns.map { |c| Spinoff.desc(c) }
+      copy(orders: items.map { |c| c.to_sql }, order_binds: [], order_items: items)
+    end
+
+    # Combines this dataset with other using UNION (or UNION ALL with all: true).
+    # The result is a chainable Dataset that accepts where, order, limit, offset and count.
+    def union(other, all: false)
+      op = all ? "UNION ALL" : "UNION"
+      left_sql = compound_branch_sql
+      right_sql = other.compound_branch_sql
+      from_sql = "(#{left_sql} #{op} #{right_sql}) AS \"_spinoff_union\""
+      extra = DatasetExtra.new(from_sql: from_sql, from_binds: query_binds + other.query_binds)
+      Dataset.new(@db, @table, [], [], [], [], nil, nil, nil, [], "_spinoff_union", [], [], [], [], false, nil, extra)
+    end
+
+    # Attaches a Common Table Expression (WITH "name" AS (...)) to this dataset.
+    def with(name, dataset, args: nil, recursive: false)
+      cols = args ? args.map { |c| Spinoff.quote(c) } : []
+      cte = CTE.new(name.to_s, cols, dataset.select_sql, dataset.query_binds, recursive)
+      base = @extra || DatasetExtra.new
+      copy(extra: base.with(ctes: base.ctes + [cte], cte_binds: base.cte_binds + cte.binds))
+    end
+
+    # Attaches a recursive CTE (WITH RECURSIVE "name" AS (nonrecursive UNION [ALL] recursive)).
+    def with_recursive(name, nonrecursive, recursive, union_all: true, args: nil)
+      cols = args ? args.map { |c| Spinoff.quote(c) } : []
+      op = union_all ? "UNION ALL" : "UNION"
+      sql = "#{nonrecursive.select_sql} #{op} #{recursive.select_sql}"
+      binds = nonrecursive.query_binds + recursive.query_binds
+      cte = CTE.new(name.to_s, cols, sql, binds, true)
+      base = @extra || DatasetExtra.new
+      copy(extra: base.with(ctes: base.ctes + [cte], cte_binds: base.cte_binds + binds))
+    end
+
+    # An EXISTS (SELECT ...) Literal for use in where(...) or exclude(...).
+    def exists
+      Literal.new("EXISTS (#{select_sql})", query_binds.dup)
+    end
 
     def limit(count, offset = nil) = copy(limit: count, offset: offset || @offset)
     def offset(count) = copy(offset: count)
@@ -962,6 +1163,70 @@ module Spinoff
     def each(&block)
       @db.each_row(select_sql, query_binds, &block)
       self
+    end
+
+    # Iterates through rows in keyset batches (WHERE key > last_key LIMIT rows_per_fetch),
+    # never OFFSET. Requires an explicit column order (order(:id) or composite keys) with
+    # non-null order column values present in the selected rows. The order must be unique: end
+    # it with a key, as in order(:price, :id), or rows that tie across two batches are skipped.
+    def paged_each(rows_per_fetch: 1000)
+      paged_each_batch(rows_per_fetch: rows_per_fetch) do |batch|
+        batch.each { |row| yield row }
+      end
+      self
+    end
+
+    # Yields each keyset batch as an Array of row Hashes (used by paged_each and ModelDataset).
+    # tie_breakers are columns added to the end of the order unless it already has them.
+    def paged_each_batch(rows_per_fetch: 1000, tie_breakers: [])
+      raise ArgumentError, "rows_per_fetch must be positive" unless rows_per_fetch.is_a?(Integer) && rows_per_fetch > 0
+      specs = build_order_specs
+      raise ArgumentError, "paged_each requires an order" if specs.empty?
+      raise ArgumentError, "paged_each cannot be used with limit or offset" if @limit || @offset
+      specs.each do |spec|
+        raise ArgumentError, "paged_each requires column orders, not SQL expressions" if spec.key.nil?
+      end
+      tie_breakers.each do |name|
+        next if specs.any? { |spec| spec.key == name }
+        specs += [OrderSpec.new(Spinoff.qualify(@table, name).sql, name, false)]
+      end
+      pages = copy(orders: specs.map { |spec| spec.to_sql }, order_items: specs)
+      batch = pages.limit(rows_per_fetch).all
+      until batch.empty?
+        yield batch
+        break if batch.length < rows_per_fetch
+        batch = pages.keyset_after(batch.last, specs).limit(rows_per_fetch).all
+      end
+      self
+    end
+
+    # The rows that sort after last_row (used by paged_each_batch).
+    def keyset_after(last_row, specs)
+      disjuncts = []
+      binds = []
+      n = specs.length
+      j = 0
+      while j < n
+        spec = specs[j]
+        unless last_row.key?(spec.key)
+          raise ArgumentError, "paged_each order column #{spec.key.inspect} is missing from selected row"
+        end
+        val = last_row[spec.key]
+        raise ArgumentError, "paged_each order column #{spec.key.inspect} cannot be NULL" if val.nil?
+        parts = []
+        i = 0
+        while i < j
+          prev = specs[i]
+          parts << "#{prev.sql} = ?"
+          binds << last_row[prev.key]
+          i += 1
+        end
+        parts << "#{spec.sql} #{spec.descending ? "<" : ">"} ?"
+        binds << val
+        disjuncts << "(#{parts.join(" AND ")})"
+        j += 1
+      end
+      where(Literal.new(disjuncts.join(" OR "), binds))
     end
 
     # The block's value for each row, in order.
@@ -1020,6 +1285,21 @@ module Spinoff
       @db.fetch_all(limit(1).select_sql, query_binds).first
     end
 
+    # The last row (or last count rows, in reverse order), inverting the dataset's order.
+    # Requires an explicit order.
+    def last(count = nil)
+      inverted = invert_order
+      count.nil? ? inverted.first : inverted.limit(count).all
+    end
+
+    # Returns a copy with every ORDER BY direction flipped; raises ArgumentError when unordered.
+    def invert_order
+      specs = build_order_specs
+      raise ArgumentError, "last requires an order" if specs.empty?
+      flipped = specs.map { |s| s.invert }
+      copy(orders: flipped.map { |s| s.to_sql }, order_items: flipped)
+    end
+
     def count = @db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds)
 
     # The value of one column in the first row.
@@ -1029,6 +1309,7 @@ module Spinoff
     def max(column) = aggregate("max", column)
     def min(column) = aggregate("min", column)
     def sum(column) = aggregate("sum", column)
+    def avg(column) = aggregate("avg", column)
 
     # group(:day) is GROUP BY "day"; having("count(*) > ?", 1) filters the groups.
     def group(*columns) = copy(groups: columns.map { |c| Spinoff.quote(c) })
@@ -1056,37 +1337,171 @@ module Spinoff
       copy(conflict: Conflict.new(target, update, update_where))
     end
 
+    # Returns affected rows from insert, update or delete instead of a rowid or count:
+    #   items.returning.insert(name: "Pen")                    # RETURNING *
+    #   items.returning(:id, :name).insert(name: "Pen")        # RETURNING "id", "name"
+    #   items.where(status: "draft").returning(:id).delete     # [{"id" => 1}, ...]
+    # Pass a block to insert, update or delete to stream each row and return nil.
+    # Requires SQLite 3.35 or later (or PostgreSQL).
+    def returning(*columns)
+      clause =
+        if columns.empty?
+          "*"
+        else
+          columns.map do |c|
+            raise ArgumentError, "returning column cannot be nil" if c.nil?
+            Spinoff.quote(c)
+          end.join(", ")
+        end
+      base = @extra || DatasetExtra.new
+      copy(extra: base.with(returning: clause))
+    end
+
     # Inserts one row; returns its primary key / rowid, or nil when an insert_conflict skipped it.
-    # After an upsert that updated instead, SQLite leaves last_insert_rowid as it was: query the row.
-    def insert(values)
+    # After an upsert that updated instead, SQLite leaves last_insert_rowid as it was: use returning
+    # (or query by the conflict key) to identify the row. When returning is set, returns the
+    # matching rows as an Array of Hashes (or yields each row and returns nil when given a block).
+    def insert(values, &block)
+      refuse_compound("insert")
       columns = values.keys.map { |k| Spinoff.quote(k) }
       binds = []
       marks = values.values.map { |v| value_sql(v, binds) }
       sql = +"INSERT INTO #{Spinoff.quote(@table)} (#{columns.join(", ")}) VALUES (#{marks.join(", ")})"
       sql << conflict_sql(binds) if @conflict
+      ret = @extra&.returning
+      return returning_rows(sql, binds, ret, &block) if ret
       @db.dialect.insert(@db, @table, sql, binds)
     end
 
-    # Updates the rows this dataset selects; returns how many changed.
-    def update(values)
+    # Inserts many rows from an Array of Hashes in one transaction, automatically splitting
+    # batches at the dialect's bind limit (or slice:, whichever is smaller). Supports
+    # insert_conflict and returning. Returns the total rows inserted (or returned rows when
+    # returning is set, yielding each row and returning nil with a block).
+    def multi_insert(hashes, slice: nil, &block)
+      refuse_compound("multi_insert")
+      ret = @extra&.returning
+      if hashes.empty?
+        return nil if ret && !block.nil?
+        return [] if ret
+        return 0
+      end
+      columns = []
+      seen = {}
+      hashes.each do |hash|
+        hash.each_key do |k|
+          name = k.to_s
+          unless seen[name]
+            seen[name] = true
+            columns << name
+          end
+        end
+      end
+      rows = hashes.map do |hash|
+        columns.map do |col|
+          if hash.key?(col)
+            hash[col]
+          elsif hash.key?(col.to_sym)
+            hash[col.to_sym]
+          end
+        end
+      end
+      import(columns, rows, slice: slice, &block)
+    end
+
+    # Inserts many rows given column names and an Array of value Arrays in one transaction,
+    # splitting batches so each statement stays within the dialect's bind limit. Supports
+    # insert_conflict and returning.
+    def import(columns, values, slice: nil, &block)
+      refuse_compound("import")
+      raise ArgumentError, "import requires at least one column" if columns.empty?
+      unless slice.nil? || (slice.is_a?(Integer) && slice > 0)
+        raise ArgumentError, "slice must be a positive Integer"
+      end
+      ret = @extra&.returning
+      if values.empty?
+        return nil if ret && !block.nil?
+        return [] if ret
+        return 0
+      end
+      quoted_cols = columns.map { |c| Spinoff.quote(c) }.join(", ")
+      col_count = columns.length
+      conflict_binds = []
+      conflict_clause = @conflict ? conflict_sql(conflict_binds) : ""
+      max_binds = @db.dialect.max_bind_variables - conflict_binds.length
+      if max_binds < 1
+        raise ArgumentError, "too many conflict bind variables for dialect limit"
+      end
+      prefix = "INSERT INTO #{Spinoff.quote(@table)} (#{quoted_cols}) VALUES "
+      suffix = ret ? "#{conflict_clause} RETURNING #{ret}" : conflict_clause
+      total = 0
+      returned = ret && block.nil? ? [] : nil
+      @db.transaction do
+        batch_tuples = []
+        batch_binds = []
+        values.each do |row|
+          unless row.length == col_count
+            raise ArgumentError, "expected #{col_count} values, got #{row.length}"
+          end
+          row_binds = []
+          marks = row.map { |v| value_sql(v, row_binds) }
+          if row_binds.length > max_binds
+            raise ArgumentError, "row requires #{row_binds.length} binds, exceeding dialect limit #{max_binds}"
+          end
+          if !batch_tuples.empty? &&
+             (batch_binds.length + row_binds.length > max_binds || (slice && batch_tuples.length >= slice))
+            total += flush_import_batch(prefix, suffix, batch_tuples, batch_binds, conflict_binds, ret, returned, &block)
+            batch_tuples = []
+            batch_binds = []
+          end
+          batch_tuples << "(#{marks.join(", ")})"
+          batch_binds.concat(row_binds)
+        end
+        unless batch_tuples.empty?
+          total += flush_import_batch(prefix, suffix, batch_tuples, batch_binds, conflict_binds, ret, returned, &block)
+        end
+      end
+      return nil if ret && !block.nil?
+      ret ? returned : total
+    end
+
+    # Updates the rows this dataset selects; returns how many changed, or the returned rows when
+    # returning is set (yielding each row and returning nil when given a block).
+    def update(values, &block)
+      refuse_compound("update")
       refuse_joined("update")
       binds = []
       sets = values.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(v, binds)}" }
-      @db.write("UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}", binds + @binds)
+      sql = "UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}"
+      ret = @extra&.returning
+      return returning_rows(sql, binds + @binds, ret, &block) if ret
+      @db.write(sql, binds + @binds)
     end
 
-    # Deletes the rows this dataset selects; returns how many.
-    def delete
+    # Deletes the rows this dataset selects; returns how many, or the returned rows when
+    # returning is set (yielding each row and returning nil when given a block).
+    def delete(&block)
+      refuse_compound("delete")
       refuse_joined("delete")
-      @db.write("DELETE FROM #{Spinoff.quote(@table)}#{where_clause}", @binds)
+      sql = "DELETE FROM #{Spinoff.quote(@table)}#{where_clause}"
+      ret = @extra&.returning
+      return returning_rows(sql, @binds, ret, &block) if ret
+      @db.write(sql, @binds)
     end
 
-    # The binds of the SELECT: WHERE's, then HAVING's, then ORDER BY's.
-    def query_binds = @having_binds.empty? && @order_binds.empty? ? @binds : @binds + @having_binds + @order_binds
+    # The binds of the SELECT: CTE's, FROM's, WHERE's, HAVING's, then ORDER BY's.
+    def query_binds
+      if @extra.nil?
+        @having_binds.empty? && @order_binds.empty? ? @binds : @binds + @having_binds + @order_binds
+      else
+        @extra.cte_binds + @extra.from_binds + @binds + @having_binds + @order_binds
+      end
+    end
 
     # The SELECT with ? placeholders, as it is prepared.
     def select_sql
-      sql = +"SELECT #{"DISTINCT " if @distinct}#{@columns.empty? ? "*" : @columns.join(", ")} FROM #{Spinoff.quote(@table)}"
+      from = (@extra && @extra.from_sql) || Spinoff.quote(@table)
+      sql = +"SELECT #{"DISTINCT " if @distinct}#{@columns.empty? ? "*" : @columns.join(", ")} FROM #{from}"
+      sql = +"#{cte_sql} #{sql}" if @extra && !@extra.ctes.empty?
       @joins.each { |join| sql << join }
       sql << where_clause
       sql << " GROUP BY #{@groups.join(", ")}" unless @groups.empty?
@@ -1096,6 +1511,16 @@ module Spinoff
       sql << @db.dialect.offset_without_limit_sql if @offset && !@limit
       sql << " OFFSET #{@offset}" if @offset
       sql
+    end
+
+    # SQL suitable as a branch of UNION / UNION ALL (wrapped when it carries ORDER BY, LIMIT or OFFSET).
+    def compound_branch_sql
+      has_ctes = !@extra.nil? && !@extra.ctes.empty?
+      if @orders.empty? && @limit.nil? && @offset.nil? && !has_ctes
+        select_sql
+      else
+        "SELECT * FROM (#{select_sql}) AS \"_spinoff_branch\""
+      end
     end
 
     # The SELECT with its values written in as literals, for reading and logs.
@@ -1144,6 +1569,48 @@ module Spinoff
       raise ArgumentError, "#{action} on a joined dataset is not supported by SQLite" unless @joins.empty?
     end
 
+    def refuse_compound(action)
+      raise ArgumentError, "#{action} on a compound dataset is not supported" if @extra && !@extra.from_sql.nil?
+    end
+
+    def cte_sql
+      ctes = @extra.ctes
+      recursive = ctes.any? { |c| c.recursive }
+      "WITH #{recursive ? "RECURSIVE " : ""}#{ctes.map { |c| c.to_sql }.join(", ")}"
+    end
+
+    def build_order_specs
+      return [] if @order_items.nil?
+      @order_items.map do |c|
+        if c.is_a?(OrderSpec)
+          c
+        elsif c.is_a?(Literal)
+          OrderSpec.new(c.sql, nil, false)
+        elsif c.is_a?(Order)
+          OrderSpec.new(Spinoff.quote(c.column), Spinoff.column_key(c.column), c.descending)
+        else
+          OrderSpec.new(Spinoff.quote(c), Spinoff.column_key(c), false)
+        end
+      end
+    end
+
+    def flush_import_batch(prefix, suffix, tuples, batch_binds, conflict_binds, ret, returned, &block)
+      sql = "#{prefix}#{tuples.join(", ")}#{suffix}"
+      binds = conflict_binds.empty? ? batch_binds : batch_binds + conflict_binds
+      if ret
+        if block.nil?
+          rows = @db.fetch_all(sql, binds)
+          returned.concat(rows)
+          rows.length
+        else
+          @db.each_row(sql, binds, &block)
+          0
+        end
+      else
+        @db.write(sql, binds)
+      end
+    end
+
     # "?" with value added to binds, or a Literal's SQL with its binds.
     def value_sql(value, binds)
       unless value.is_a?(Literal)
@@ -1167,11 +1634,19 @@ module Spinoff
       copy(conditions: @conditions + [negate ? "NOT #{clause}" : clause], binds: @binds + binds)
     end
 
+    def returning_rows(sql, binds, ret, &block)
+      full_sql = "#{sql} RETURNING #{ret}"
+      return @db.fetch_all(full_sql, binds) if block.nil?
+      @db.each_row(full_sql, binds, &block)
+      nil
+    end
+
     def copy(columns: @columns, conditions: @conditions, binds: @binds, orders: @orders, limit: @limit, offset: @offset,
              conflict: @conflict, joins: @joins, last_table: @last_table, groups: @groups, having: @having,
-             having_binds: @having_binds, order_binds: @order_binds, distinct: @distinct)
+             having_binds: @having_binds, order_binds: @order_binds, distinct: @distinct,
+             order_items: @order_items, extra: @extra)
       Dataset.new(@db, @table, columns, conditions, binds, orders, limit, offset, conflict, joins, last_table,
-                  groups, having, having_binds, order_binds, distinct)
+                  groups, having, having_binds, order_binds, distinct, order_items, extra)
     end
   end
 end
