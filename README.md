@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/spinoff-logo.png" alt="Spinoff" width="160">
+</p>
+
 # Spinoff
 
 [![CI](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml)
@@ -61,6 +65,8 @@ items.insert(name: "Pen", price: 120)
 items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 # [{"id" => 1, "name" => "Pen", "price" => 120}]
 ```
+
+![Spinoff](docs/assets/spinoff-banner.png)
 
 ## Documentation
 
