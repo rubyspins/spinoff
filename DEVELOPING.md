@@ -45,3 +45,5 @@ commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a t
 Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish the GitHub
 release with the version's changelog notes and the gem attached
 (`gh release create vX.Y.Z --verify-tag --notes-file NOTES pkg/spin-off-X.Y.Z.gem`).
+
+`rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-off/.
