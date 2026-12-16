@@ -26,8 +26,7 @@ bundle add spin-off
 ```
 
 A bare `gem "spin-off"` is enough for `Bundler.require`: the gem's `lib/spin-off.rb` loads
-`spinoff`. Packages built before 0.8.4 have no such file, so with one of those write
-`gem "spin-off", require: "spinoff"`, which keeps working afterwards too.
+`spinoff`.
 
 On CRuby, Spinoff uses the sqlite3 gem. The default Spinel build calls libsqlite3 through FFI.
 For datasets and migrations, `spinel -D SPINOFF_BUNDLED_SQLITE app.rb` selects Spinel's bundled
@@ -73,8 +72,7 @@ items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
 - [Changelog](CHANGELOG.md)
 
-Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), whose
-`docs/sequel-on-spinel.md` records why porting Sequel itself is not practical.
+Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), a web framework that uses it.
 
 ## License
 

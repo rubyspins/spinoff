@@ -29,9 +29,6 @@ with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the defaul
 for native models. docs/contract.md lists the exact bundled subset. The two modes write to
 build/ffi and build/bundled, so both sets of outputs survive a run of the other.
 
-Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), whose
-`docs/sequel-on-spinel.md` records why porting Sequel itself is not practical.
-
 CI runs the tests and the CRuby side of the probe on Ruby 3.3, 3.4 and 4.0, and both
 native modes on macOS arm64 and Linux amd64 (`.github/workflows/ci.yml`). CI checks the compiler revision and
 archives each driver’s text output and compiler logs separately. Run both modes locally

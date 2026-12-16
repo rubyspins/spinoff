@@ -17,7 +17,6 @@ class JoinTest < Minitest::Test
     @tracks = @db[:tracks]
   end
 
-  # ballet's Music.public_tracks, written with Spinoff.
   def test_inner_join_with_qualified_select_where_and_order
     rows = @tracks.join(:users, id: :user_id)
                   .where(Spinoff.qualify(:tracks, :visibility) => "public")

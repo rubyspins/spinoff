@@ -44,4 +44,4 @@
 | `DateTime :at` columns, read as `Time` | `t.datetime :at`; a `Time` is written in UTC, and `Spinoff.time(row["at"])` reads it |
 | `TrueClass` columns, read as `true`/`false` | `t.boolean`; rows hold `1` or `0` |
 | `Sequel.connect(url, readonly: true)` | `Spinoff.sqlite(path, readonly: true)` |
-| Many adapters | SQLite |
+| Many adapters | SQLite, and experimental PostgreSQL |

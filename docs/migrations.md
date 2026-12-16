@@ -37,8 +37,19 @@ Have a test catch a file the index forgot: `assert_empty Spinoff::Migrator.missi
 Any list of `Spinoff::Migration.new(1) { |schema| ... }` works in place of `Spinoff.migrations`, for
 a process that holds several databases.
 
-Migrations only go up. The way back is a backup: give `run` a path and, when at least one
-migration is pending, it first writes a consistent copy of the database there (`VACUUM INTO`;
+A migration can carry a `down:` step; `run` with a lower `target:` runs those steps, newest first,
+and changes nothing when one is missing:
+
+```ruby
+Spinoff.migration(2, down: ->(schema) { schema.drop_column(:users, :avatar) }) do |schema|
+  schema.add_column(:users, :avatar, :string)
+end
+
+Spinoff::Migrator.run(DB, Spinoff.migrations, target: 1)
+```
+
+A `down:` step cannot bring back deleted data. For that, take a backup: give `run` a path and, when at
+least one migration is pending, it first writes a consistent copy of the database there (`VACUUM INTO`;
 the path must not exist yet). If a migration fails, the `MigrationError` names that copy:
 
 ```ruby
@@ -58,8 +69,7 @@ skips what the first committed; give both a busy_timeout longer than the slowest
 
 The version is Sequel's `schema_info.version`, and `create_table` writes the SQL Sequel
 writes for SQLite. A database Sequel migrated therefore carries on: give each Spinoff
-migration its Sequel file's number, and only the newer ones run. Checked against ballet's
-nine Sequel migrations: same columns, indexes and foreign keys. Migrations only go up.
+migration its Sequel file's number, and only the newer ones run.
 
 ## Changing a table
 

@@ -132,7 +132,7 @@ First package for RubyGems, as an experimental prerelease. The code is 0.8.4's.
 
 ## [0.5.0] - 2026-12-11
 
-What the dictionary app (jibiki) needed to move off Sequel.
+What a dictionary app needed to move off Sequel.
 
 ### Added
 
