@@ -6,7 +6,7 @@ SQL generator, query DSL, adapters and models with metaprogramming (string
 by design. Spinoff keeps the shape of Sequel's dataset API and writes it in plain Ruby,
 so the same code runs on CRuby and as a native binary.
 
-Add the gem (`gem "spin-off"`; `Bundler.require` then loads it, from 0.8.4) and
+Add the gem (`gem "spin-off"`; `Bundler.require` then loads it) and
 `require "spinoff"`. A Spinel build finds it through
 `spinel -I <the gem's lib>` (Spin Road's `road-build` adds that for you), or with
 `require_relative` to a checkout.

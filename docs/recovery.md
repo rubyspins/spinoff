@@ -1,6 +1,6 @@
 # Upgrading and restoring a database
 
-Migrations only go up. The way back from a failed or regretted upgrade is the copy that
+The safe way back from a failed or regretted upgrade is the copy that
 `Migrator.run(..., backup:)` writes before it changes anything. This runbook is
 rehearsed by `test/recovery_test.rb` on CRuby, with Sequel as the old app, and by
 `probe/recovery.rb` on CRuby, native FFI and bundled SQLite. Both use the database in
@@ -19,9 +19,7 @@ after the upgrade go to the upgraded database and are lost when you restore. So:
    serves. Two processes running the same migrations at once are safe: each migration
    runs in an immediate transaction that reads the version again, so the second process
    waits, then skips what the first committed. Give both a `busy_timeout` longer than the
-   slowest migration, or the second gets `Spinoff::DatabaseBusy`. In 0.8.3 and earlier two
-   runners could apply a migration twice, fail on the duplicate or leave the wrong
-   version.
+   slowest migration, or the second gets `Spinoff::DatabaseBusy`.
 3. **Back up to a new path:**
 
    ```ruby
