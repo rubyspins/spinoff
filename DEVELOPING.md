@@ -44,3 +44,7 @@ current version and [CHANGELOG.md](CHANGELOG.md) records each release. To releas
 the Unreleased entries under a new dated `## [X.Y.Z] - YYYY-MM-DD` heading, set
 `Spinoff::VERSION` to match (`rake test` fails when they disagree), and tag the merged
 commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.
+
+Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish the GitHub
+release with the version's changelog notes and the gem attached
+(`gh release create vX.Y.Z --verify-tag --notes-file NOTES pkg/spin-off-X.Y.Z.gem`).
