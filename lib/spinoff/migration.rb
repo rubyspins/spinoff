@@ -17,7 +17,7 @@
 #
 # The version lives where Sequel's IntegerMigrator keeps it, schema_info.version, so a
 # database first migrated by Sequel carries on: give each Sequel migration file's number
-# to the matching Spinoff migration and only the newer ones run. Migrations only go up.
+# to the matching Spinoff migration and only the newer ones run.
 module Spinoff
   class MigrationError < StandardError
   end

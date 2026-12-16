@@ -86,10 +86,9 @@ text (the same dataset, or a lookup repeated for every row). The cached statemen
 that text stays with the outer loop until the loop returns, breaks or raises. The inner
 query gets a temporary statement, which is finalized as soon as it finishes. Rows are
 still read one at a time; nothing is loaded into memory first. Each statement is reset
-when its query exits, so nesting leaves no snapshot open. Before 0.8.4 the inner query
-reset the outer one's cursor: the outer loop started again from its first row.
+when its query exits, so nesting leaves no snapshot open.
 
 ## Not covered here
 
 Connection pools, throughput tuning, and choosing busy timeouts under load. Connection
-settings on every connection are a separate topic (Ruby Spins task 08).
+settings are in [connections.md](connections.md).

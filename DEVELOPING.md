@@ -29,9 +29,6 @@ with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the defaul
 for native models. docs/contract.md lists the exact bundled subset. The two modes write to
 build/ffi and build/bundled, so both sets of outputs survive a run of the other.
 
-Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), whose
-`docs/sequel-on-spinel.md` records why porting Sequel itself is not practical.
-
 CI runs the tests and the CRuby side of the probe on Ruby 3.3, 3.4 and 4.0, and both
 native modes on macOS arm64 and Linux amd64 (`.github/workflows/ci.yml`). CI checks the compiler revision and
 archives each driver’s text output and compiler logs separately. Run both modes locally
@@ -44,3 +41,7 @@ current version and [CHANGELOG.md](CHANGELOG.md) records each release. To releas
 the Unreleased entries under a new dated `## [X.Y.Z] - YYYY-MM-DD` heading, set
 `Spinoff::VERSION` to match (`rake test` fails when they disagree), and tag the merged
 commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.
+
+Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish the GitHub
+release with the version's changelog notes and the gem attached
+(`gh release create vX.Y.Z --verify-tag --notes-file NOTES pkg/spin-off-X.Y.Z.gem`).

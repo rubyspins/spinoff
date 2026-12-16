@@ -100,9 +100,7 @@ drivers; [test/transaction_exits_test.rb](../test/transaction_exits_test.rb) has
   not run, nothing is open afterwards, and the error is raised.
 - **Failed COMMIT** (`DatabaseBusy` when a reader holds the rollback journal, a full disk):
   the transaction is rolled back, so none of the block's writes persist, and the COMMIT's
-  error is raised. This holds after `break` and `return` too (from 0.8.4; before,
-  such a COMMIT failure left the transaction open and every later `transaction` failed
-  with "cannot start a transaction within a transaction"). If SQLite already rolled back,
+  error is raised. This holds after `break` and `return` too. If SQLite already rolled back,
   the first error is the one raised.
 - **Depth**: after any exit, the next `transaction` on the same `Database` starts a fresh
   outer transaction (or a savepoint one level up, inside an open one).

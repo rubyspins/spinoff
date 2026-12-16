@@ -6,10 +6,11 @@
 
 [![CI](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rubyspins/spinoff/actions/workflows/ci.yml)
 
-A SQLite toolkit for Ruby with a [Sequel](https://sequel.jeremyevans.net)-style dataset API
+A database toolkit for Ruby with a [Sequel](https://sequel.jeremyevans.net)-style dataset API
 that [Spinel](https://github.com/matz/spinel), matz's ahead-of-time Ruby compiler, compiles
 to a native executable. The same code runs on CRuby and as one native binary. Spinoff is
 not a port of Sequel and shares no code with it.
+It uses SQLite by default; `require "spinoff/postgres"` adds PostgreSQL.
 
 - **Sequel's dataset shape in plain Ruby:** immutable, chainable `where`, `exclude`, `order`,
   joins, aggregates, upserts and transactions, with every value bound through `?`
@@ -23,15 +24,14 @@ not a port of Sequel and shares no code with it.
 
 The gem is `spin-off` (the name `spinoff` on rubygems.org is an unrelated gem); the library
 is `require "spinoff"`. Spinoff is experimental: before 1.0 a minor release may change the
-API, and RubyGems has only prereleases so far. Ruby 3.3+:
+API. Ruby 3.3+:
 
 ```sh
 bundle add spin-off
 ```
 
 A bare `gem "spin-off"` is enough for `Bundler.require`: the gem's `lib/spin-off.rb` loads
-`spinoff`. Packages built before 0.8.4 have no such file, so with one of those write
-`gem "spin-off", require: "spinoff"`, which keeps working afterwards too.
+`spinoff`.
 
 On CRuby, Spinoff uses the sqlite3 gem. The default Spinel build calls libsqlite3 through FFI.
 For datasets and migrations, `spinel -D SPINOFF_BUNDLED_SQLITE app.rb` selects Spinel's bundled
@@ -79,8 +79,7 @@ items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
 - [Changelog](CHANGELOG.md)
 
-Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), whose
-`docs/sequel-on-spinel.md` records why porting Sequel itself is not practical.
+Spinoff grew out of [Spin Road](https://github.com/rubyspins/spin-road), a web framework that uses it.
 
 ## License
 
