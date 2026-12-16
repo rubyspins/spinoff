@@ -77,7 +77,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:` and `synchronous:` |
 | `db.transaction(immediate: false, rollback: false)`, `db.after_commit`, `db.after_rollback` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints, and savepoint-aware commit/rollback hooks |
 | `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join`, `union`, `with`, `with_recursive` | |
-| `all`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET` |
+| `all`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET`, and needs an order that ends in a unique column |
 | `insert`, `multi_insert`, `import`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. `multi_insert`/`import` split at the dialect bind limit inside one transaction. Chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
@@ -129,7 +129,8 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - `Migrator.run(db, migrations, target: nil, backup: nil)` advances `schema_info.version`
   (or steps down when every reverted migration supplies `down:`). Use `Migrator.current` to
   inspect it, `Migrator.missing` to check the file index, and `Schema.dump(db)` /
-  `Schema.dump_sql(db)` to dump the live schema. Each migration commits independently.
+  `Schema.dump_sql(db)` to dump the live schema. `dump`, and `dump_sql` on PostgreSQL, leave
+  out CHECKs, composite foreign keys, string lengths and defaults on foreign key columns. Each migration commits independently.
   See [the recovery drill](recovery.md) before restoring a pre-upgrade backup.
 - Each migration runs in an immediate transaction, so two migrators never apply one
   twice.

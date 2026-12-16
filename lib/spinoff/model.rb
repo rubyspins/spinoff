@@ -237,9 +237,10 @@ module Spinoff
       self
     end
 
-    # Iterates through records in keyset batches, running eager loads once per batch.
+    # Iterates through records in keyset batches, running eager loads once per batch. The primary
+    # key is added to the order, so records that tie are never skipped.
     def paged_each(rows_per_fetch: 1000)
-      @rows.paged_each_batch(rows_per_fetch: rows_per_fetch) do |batch|
+      @rows.paged_each_batch(rows_per_fetch: rows_per_fetch, tie_breakers: @model.key_columns) do |batch|
         records = batch.map { |row| @model.load(row) }
         @eager.each { |name| @model.load_association(records, name) }
         records.each { |record| yield record }

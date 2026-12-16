@@ -14,7 +14,7 @@
 | `returning` / `returning(:id, :name)` on `insert`, `update`, `delete` | Same; returns row Hashes (or streams rows and returns `nil` with a block). Requires SQLite 3.35+ or PostgreSQL |
 | `multi_insert(hashes)` / `import(cols, rows)` | Same; splits at the dialect bind limit inside one transaction, works with `insert_conflict` and `returning` |
 | `DB.after_commit` / `DB.after_rollback` | Same names; savepoint-aware (a rolled-back savepoint never runs `after_commit`) |
-| `paged_each(rows_per_fetch:)` | Same; keyset pagination over `ORDER BY` columns (no `OFFSET`), also on `ModelDataset` with `eager` |
+| `paged_each(rows_per_fetch:)` | Same; pages by the `ORDER BY` columns, never `OFFSET`. End the order with a unique key (`order(:price, :id)`) or ties are skipped; a `ModelDataset` adds its primary key itself |
 | `many_to_many` | Same (`join_table:`, `left_key:`, `right_key:`, `order:`), with single-query `eager` loading |
 | `union`, `exists`, `avg`, `last` | Same (`union(other, all: true)`, `where(ds.exists)`, `avg(:col)`, `last` / `last(n)`) |
 | `with`, `with_recursive`, `.over(...)` | Same (`with(:cte, ds)`, `with_recursive`, `Spinoff.function(:row_number).over(partition:, order:, frame:)`) |

@@ -92,8 +92,9 @@ module Spinoff
     # at the same time waits and skips what the first committed (give both a busy_timeout
     # longer than the slowest migration). Returns the version the database is at afterwards.
     #
-    # Migrations only go up; the way back is a backup. With backup: a path that does not
-    # exist yet, and at least one migration pending, a consistent copy of the database is
+    # A target below the database's version runs the down: steps instead, newest first; when one
+    # is missing, nothing runs and the way back is a backup. With backup: a path that does not
+    # exist yet, and at least one migration to run, a consistent copy of the database is
     # written there first (VACUUM INTO); when a migration then fails, the MigrationError
     # names that copy, so the operator knows what to restore. Nothing pending, no copy.
     def self.run(db, migrations, target: nil, backup: nil)

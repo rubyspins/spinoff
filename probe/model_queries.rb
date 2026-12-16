@@ -112,6 +112,7 @@ show "enum_invalid", [bad.valid?, bad.errors.on(:status), bad.errors.on(:priorit
 show "model_avg_last", [MqArticle.dataset.avg(:score), MqArticle.order(:id).last.title, MqArticle.order(:id).last(2).map { |a| a.title }]
 paged = []
 MqArticle.order(:id).eager(:tags).paged_each(rows_per_fetch: 2) { |a| paged << [a.title, a.tags.map { |t| t.name }] }
+MqArticle.order(:status).paged_each(rows_per_fetch: 1) { |a| paged << [a.title, []] }
 show "model_paged", paged
 
 # optimistic_locking

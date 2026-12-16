@@ -57,7 +57,9 @@ module Spinoff
             "autoinc" => c["pk"].to_i == 1 && create_sql.upcase.include?("AUTOINCREMENT")
           }
         end
-        fks = db.fetch_all("PRAGMA foreign_key_list(#{Spinoff.quote(tname)})").map do |fk|
+        fk_rows = db.fetch_all("PRAGMA foreign_key_list(#{Spinoff.quote(tname)})")
+        composite = fk_rows.select { |fk| fk["seq"].to_i > 0 }.map { |fk| fk["id"] }
+        fks = fk_rows.reject { |fk| composite.include?(fk["id"]) }.map do |fk|
           {
             "from" => fk["from"],
             "table" => fk["table"],
@@ -70,14 +72,19 @@ module Spinoff
         db.fetch_all("PRAGMA index_list(#{Spinoff.quote(tname)})").each do |idx|
           origin = idx["origin"].to_s
           next if origin == "pk"
-          idx_cols = db.fetch_all("PRAGMA index_info(#{Spinoff.quote(idx["name"])})")
-                       .sort_by { |r| r["seqno"].to_i }
-                       .map { |r| r["name"] }
+          parts = db.fetch_all("PRAGMA index_xinfo(#{Spinoff.quote(idx["name"])})")
+                    .select { |r| r["key"].to_i == 1 }
+                    .sort_by { |r| r["seqno"].to_i }
+          idx_cols = parts.map { |r| r["name"].to_s }
+          # A partial, expression, descending or collated index is kept as its own SQL.
+          special = idx["partial"].to_i == 1 ||
+                    parts.any? { |r| r["name"].nil? || r["desc"].to_i == 1 || r["coll"].to_s != "BINARY" }
           next if idx_cols.empty?
           if origin == "u"
             uniques << idx_cols
           elsif origin == "c"
-            indexes << { "name" => idx["name"], "columns" => idx_cols, "unique" => idx["unique"].to_i != 0 }
+            index_sql = special ? db.single_value("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", [idx["name"]]) : nil
+            indexes << { "name" => idx["name"], "columns" => idx_cols, "unique" => idx["unique"].to_i != 0, "sql" => index_sql }
           end
         end
         {

@@ -189,5 +189,11 @@ class ModelQueriesTest < Minitest::Test
       seen << [a.title, a.tags.map { |t| t.name }]
     end
     assert_equal [["A", []], ["B", ["t1"]], ["C", []]], seen
+
+    # Rows that tie on the order are not skipped: the primary key breaks the tie.
+    4.times { |i| ModelQueriesFixtures::Article.create(title: "D#{i}", score: 10) }
+    tied = []
+    ModelQueriesFixtures::Article.order(:score).paged_each(rows_per_fetch: 2) { |a| tied << a.title }
+    assert_equal %w[A D0 D1 D2 D3 B C], tied
   end
 end

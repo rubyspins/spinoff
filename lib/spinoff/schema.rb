@@ -242,25 +242,50 @@ module Spinoff
       @db.run("DROP INDEX #{Spinoff.quote(name || "#{table}_#{list.map { |c| c.to_s }.join("_")}_index")}")
     end
 
-    # Executable SQL DDL for all user tables and indexes in this database.
+    # Executable SQL DDL for all user tables and indexes in this database: SQLite's own
+    # statements, or on PostgreSQL what the builder can express (see dump).
     def dump_sql = Schema.dump_sql(@db)
 
-    # Readable Spinoff::Schema Ruby code recreating all user tables and indexes.
+    # Readable Spinoff::Schema Ruby code recreating all user tables and indexes, as one migration
+    # numbered like the database's version. It leaves out what the builder cannot express: CHECK
+    # constraints, composite foreign keys, string lengths and defaults on foreign key columns.
     def dump = Schema.dump(@db)
 
     def self.dump_sql(db) = db.dialect.schema_dump_sql(db)
 
     def self.dump(db)
-      tables = db.dialect.schema_tables(db)
-      lines = ["# frozen_string_literal: true", "", "Spinoff.migration(0) do |schema|"]
+      tables = by_reference(db.dialect.schema_tables(db))
+      version = Migrator.current(db)
+      version = 1 if version < 1
+      lines = ["# frozen_string_literal: true", "", "Spinoff.migration(#{version}) do |schema|"]
       tables.each_with_index do |tbl, idx|
         lines << "" if idx > 0
         lines << "  schema.create_table(:#{tbl["name"]}) do |t|"
         format_table_body(tbl).each { |line| lines << "    #{line}" }
         lines << "  end"
+        tbl["indexes"].each { |index| lines << "  schema.run(#{index["sql"].inspect})" if index["sql"] }
       end
       lines << "end"
       "#{lines.join("\n")}\n"
+    end
+
+    # tables with each one after those it references, by name otherwise. PostgreSQL refuses a
+    # reference to a table that does not exist yet. Tables that refer to each other keep name order.
+    def self.by_reference(tables)
+      sorted = []
+      placed = {}
+      waiting = tables
+      until waiting.empty?
+        names = waiting.map { |tbl| tbl["name"] }
+        ready = waiting.find do |tbl|
+          tbl["foreign_keys"].none? { |fk| fk["table"] != tbl["name"] && names.include?(fk["table"]) }
+        end
+        ready ||= waiting.first
+        sorted << ready
+        placed[ready["name"]] = true
+        waiting = waiting.reject { |tbl| placed[tbl["name"]] }
+      end
+      sorted
     end
 
     def self.populate_builder(builder, tbl)
@@ -286,7 +311,13 @@ module Spinoff
       end
       builder.primary_key(pks.map { |c| c["name"] }) if pks.length > 1
       tbl["uniques"].each { |ucols| builder.unique(ucols) }
-      tbl["indexes"].each { |idx| builder.index(idx["columns"], unique: idx["unique"], name: idx["name"]) }
+      tbl["indexes"].each do |idx|
+        if idx["sql"]
+          builder.indexes << idx["sql"]
+        else
+          builder.index(idx["columns"], unique: idx["unique"], name: idx["name"])
+        end
+      end
       builder
     end
 
@@ -316,7 +347,11 @@ module Spinoff
           lines << "t.foreign_key :#{cname}, :#{fk["table"]}#{suffix}"
         else
           opts << "null: false" if col["notnull"]
-          opts << "default: #{default_val.inspect}" unless default_val.nil?
+          if default_val.is_a?(Literal)
+            opts << "default: Spinoff.lit(#{default_val.sql.inspect})"
+          elsif !default_val.nil?
+            opts << "default: #{default_val.inspect}"
+          end
           opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
           if type == :blob
@@ -334,6 +369,7 @@ module Spinoff
         lines << "t.unique #{arg}"
       end
       tbl["indexes"].each do |idx|
+        next if idx["sql"]
         cols = idx["columns"]
         arg = cols.length == 1 ? ":#{cols[0]}" : "[#{cols.map { |c| ":#{c}" }.join(", ")}]"
         opts = []
@@ -382,7 +418,7 @@ module Spinoff
       end
       return s.to_i if s.match?(/\A-?\d+\z/)
       return s.to_f if s.match?(/\A-?\d+\.\d+\z/)
-      nil
+      Spinoff.lit(raw.to_s.strip) # an expression, such as CURRENT_TIMESTAMP
     end
 
     def self.normalize_on_delete(action)

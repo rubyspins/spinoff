@@ -208,6 +208,13 @@ class QueriesTest < Minitest::Test
     assert_raises(ArgumentError) { @items.order(:id).paged_each(rows_per_fetch: 0) { |_r| } }
     assert_raises(ArgumentError) { @items.order(Spinoff.lit("length(\"name\")")).paged_each { |_r| } }
     assert_raises(ArgumentError) { @items.select(:name).order(:id).paged_each(rows_per_fetch: 2) { |_r| } }
+    # An expression's value is not in the row, so it cannot be the next page's key.
+    assert_raises(ArgumentError) { @items.order(Spinoff.function(:lower, :name)).paged_each(rows_per_fetch: 1) { |_r| } }
+  end
+
+  def test_join_on_a_union
+    all = @items.union(@items)
+    assert_equal all.count, all.join(:items, id: :id).count
   end
 
   # --- #6: union, exists, avg, last ---

@@ -19,7 +19,7 @@ MIGS = [
       t.index :name, unique: true, name: "authors_unique_name"
     end
   end,
-  Spinoff::Migration.new(2, down: ->(s) { s.drop_table(:books) }) do |s|
+  Spinoff::Migration.new(2, down: ->(s) { s.drop_table(:awards); s.drop_table(:books) }) do |s|
     s.create_table(:books) do |t|
       t.primary_key :id
       t.foreign_key :author_id, :authors, null: false, on_delete: :cascade
@@ -27,6 +27,12 @@ MIGS = [
       t.integer :pages, default: 0
       t.index [:author_id, :title]
     end
+    s.create_table(:awards) do |t|
+      t.primary_key :id
+      t.foreign_key :book_id, :books
+      t.datetime :at, default: Spinoff.lit("CURRENT_TIMESTAMP")
+    end
+    s.run(%(CREATE UNIQUE INDEX "awards_once" ON "awards" ("book_id") WHERE "at" IS NOT NULL))
   end,
   Spinoff::Migration.new(3, down: ->(s) { s.drop_column(:books, :rating) }) do |s|
     s.add_column(:books, :rating, :float, default: 4.5)

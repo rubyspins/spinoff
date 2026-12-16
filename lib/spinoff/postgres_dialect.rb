@@ -105,6 +105,7 @@ module Spinoff
       when Integer, Float then value.to_s
       when Time then "'#{Postgres.format_time(value)}'"
       when Blob then "'\\x#{value.bytes.unpack1("H*")}'::bytea"
+      when Literal then value.sql
       else "'#{value.to_s.gsub("'", "''")}'"
       end
     end
@@ -166,7 +167,7 @@ module Spinoff
         cols = db.fetch_all(
           "SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, " \
           "pg_get_expr(ad.adbin, ad.adrelid) AS dflt, a.attidentity AS identity, " \
-          "COALESCE(array_position(pk.indkey, a.attnum), 0) AS pk " \
+          "COALESCE(array_position(pk.indkey, a.attnum) + 1, 0) AS pk " \
           "FROM pg_attribute a " \
           "LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum " \
           "LEFT JOIN pg_index pk ON pk.indrelid = a.attrelid AND pk.indisprimary " \
@@ -207,16 +208,20 @@ module Spinoff
         end
         indexes = db.fetch_all(
           "SELECT ic.relname AS name, i.indisunique AS is_unique, " \
+          "CASE WHEN i.indpred IS NOT NULL OR i.indexprs IS NOT NULL OR am.amname <> 'btree' " \
+          "OR i.indnkeyatts <> i.indnatts OR EXISTS (SELECT 1 FROM unnest(i.indoption) AS o(flag) WHERE o.flag <> 0) " \
+          "THEN pg_get_indexdef(i.indexrelid) END AS def, " \
           "array_to_string(ARRAY(SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) " \
           "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum ORDER BY k.ord), ',') AS cols " \
           "FROM pg_index i " \
           "JOIN pg_class ic ON ic.oid = i.indexrelid " \
+          "JOIN pg_am am ON am.oid = ic.relam " \
           "LEFT JOIN pg_constraint con ON con.conindid = i.indexrelid " \
           "WHERE i.indrelid = to_regclass(?) AND NOT i.indisprimary AND con.oid IS NULL " \
           "ORDER BY ic.relname",
           [Spinoff.quote(tname)]
         ).map do |idx|
-          { "name" => idx["name"], "columns" => idx["cols"].to_s.split(","), "unique" => idx["is_unique"] == true }
+          { "name" => idx["name"], "columns" => idx["cols"].to_s.split(","), "unique" => idx["is_unique"] == true, "sql" => idx["def"] }
         end
         uniques = db.fetch_all(
           "SELECT array_to_string(ARRAY(SELECT a.attname FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) " \
@@ -238,7 +243,7 @@ module Spinoff
 
     def schema_dump_sql(db)
       stmts = []
-      schema_tables(db).each do |tbl|
+      Schema.by_reference(schema_tables(db)).each do |tbl|
         builder = TableBuilder.new(tbl["name"], self)
         Schema.populate_builder(builder, tbl)
         stmts << builder.create_sql

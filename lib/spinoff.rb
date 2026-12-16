@@ -358,13 +358,13 @@ module Spinoff
     end
   end
 
-  # Extracts the unquoted result column name for a column reference (Symbol, String, or Identifier).
+  # The unquoted result column name for a column reference (Symbol, String or Identifier), or nil
+  # for an expression such as lower("name"), whose value is not in the row.
   def self.column_key(column)
     return column.to_s unless column.is_a?(Identifier)
     raw = column.sql
-    end_q = raw.rindex("\"")
-    return raw if end_q.nil?
-    i = end_q - 1
+    return nil unless raw.end_with?("\"")
+    i = raw.length - 2
     out = []
     while i >= 0
       ch = raw[i]
@@ -392,6 +392,7 @@ module Spinoff
     when Integer, Float then value.to_s
     when Time then "'#{timestamp(value)}'"
     when Blob then "X'#{value.bytes.unpack1("H*")}'"
+    when Literal then value.sql
     else "'#{value.to_s.gsub("'", "''")}'"
     end
   end
@@ -1125,7 +1126,7 @@ module Spinoff
       right_sql = other.compound_branch_sql
       from_sql = "(#{left_sql} #{op} #{right_sql}) AS \"_spinoff_union\""
       extra = DatasetExtra.new(from_sql: from_sql, from_binds: query_binds + other.query_binds)
-      Dataset.new(@db, @table, [], [], [], [], nil, nil, nil, [], @table, [], [], [], [], false, nil, extra)
+      Dataset.new(@db, @table, [], [], [], [], nil, nil, nil, [], "_spinoff_union", [], [], [], [], false, nil, extra)
     end
 
     # Attaches a Common Table Expression (WITH "name" AS (...)) to this dataset.
@@ -1166,7 +1167,8 @@ module Spinoff
 
     # Iterates through rows in keyset batches (WHERE key > last_key LIMIT rows_per_fetch),
     # never OFFSET. Requires an explicit column order (order(:id) or composite keys) with
-    # non-null order column values present in the selected rows.
+    # non-null order column values present in the selected rows. The order must be unique: end
+    # it with a key, as in order(:price, :id), or rows that tie across two batches are skipped.
     def paged_each(rows_per_fetch: 1000)
       paged_each_batch(rows_per_fetch: rows_per_fetch) do |batch|
         batch.each { |row| yield row }
@@ -1175,21 +1177,56 @@ module Spinoff
     end
 
     # Yields each keyset batch as an Array of row Hashes (used by paged_each and ModelDataset).
-    def paged_each_batch(rows_per_fetch: 1000)
+    # tie_breakers are columns added to the end of the order unless it already has them.
+    def paged_each_batch(rows_per_fetch: 1000, tie_breakers: [])
       raise ArgumentError, "rows_per_fetch must be positive" unless rows_per_fetch.is_a?(Integer) && rows_per_fetch > 0
       specs = build_order_specs
       raise ArgumentError, "paged_each requires an order" if specs.empty?
       raise ArgumentError, "paged_each cannot be used with limit or offset" if @limit || @offset
       specs.each do |spec|
-        raise ArgumentError, "paged_each requires column orders, not SQL literals" if spec.key.nil?
+        raise ArgumentError, "paged_each requires column orders, not SQL expressions" if spec.key.nil?
       end
-      batch = limit(rows_per_fetch).all
+      tie_breakers.each do |name|
+        next if specs.any? { |spec| spec.key == name }
+        specs += [OrderSpec.new(Spinoff.qualify(@table, name).sql, name, false)]
+      end
+      pages = copy(orders: specs.map { |spec| spec.to_sql }, order_items: specs)
+      batch = pages.limit(rows_per_fetch).all
       until batch.empty?
         yield batch
         break if batch.length < rows_per_fetch
-        batch = keyset_after(batch.last, specs).limit(rows_per_fetch).all
+        batch = pages.keyset_after(batch.last, specs).limit(rows_per_fetch).all
       end
       self
+    end
+
+    # The rows that sort after last_row (used by paged_each_batch).
+    def keyset_after(last_row, specs)
+      disjuncts = []
+      binds = []
+      n = specs.length
+      j = 0
+      while j < n
+        spec = specs[j]
+        unless last_row.key?(spec.key)
+          raise ArgumentError, "paged_each order column #{spec.key.inspect} is missing from selected row"
+        end
+        val = last_row[spec.key]
+        raise ArgumentError, "paged_each order column #{spec.key.inspect} cannot be NULL" if val.nil?
+        parts = []
+        i = 0
+        while i < j
+          prev = specs[i]
+          parts << "#{prev.sql} = ?"
+          binds << last_row[prev.key]
+          i += 1
+        end
+        parts << "#{spec.sql} #{spec.descending ? "<" : ">"} ?"
+        binds << val
+        disjuncts << "(#{parts.join(" AND ")})"
+        j += 1
+      end
+      where(Literal.new(disjuncts.join(" OR "), binds))
     end
 
     # The block's value for each row, in order.
@@ -1555,34 +1592,6 @@ module Spinoff
           OrderSpec.new(Spinoff.quote(c), Spinoff.column_key(c), false)
         end
       end
-    end
-
-    def keyset_after(last_row, specs)
-      disjuncts = []
-      binds = []
-      n = specs.length
-      j = 0
-      while j < n
-        spec = specs[j]
-        unless last_row.key?(spec.key)
-          raise ArgumentError, "paged_each order column #{spec.key.inspect} is missing from selected row"
-        end
-        val = last_row[spec.key]
-        raise ArgumentError, "paged_each order column #{spec.key.inspect} cannot be NULL" if val.nil?
-        parts = []
-        i = 0
-        while i < j
-          prev = specs[i]
-          parts << "#{prev.sql} = ?"
-          binds << last_row[prev.key]
-          i += 1
-        end
-        parts << "#{spec.sql} #{spec.descending ? "<" : ">"} ?"
-        binds << val
-        disjuncts << "(#{parts.join(" AND ")})"
-        j += 1
-      end
-      where(Literal.new(disjuncts.join(" OR "), binds))
     end
 
     def flush_import_batch(prefix, suffix, tuples, batch_binds, conflict_binds, ret, returned, &block)

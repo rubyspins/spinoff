@@ -87,6 +87,11 @@ show "hooks_rollback", hooks2
 # 3. paged_each (single key and composite DESC/ASC)
 paged = []
 items.order(:id).paged_each(rows_per_fetch: 2) { |r| paged << r["name"] }
+begin
+  items.order(Spinoff.function(:lower, :name)).paged_each(rows_per_fetch: 2) { |r| paged << r["name"] }
+rescue ArgumentError => e
+  paged << e.message
+end
 show "paged_asc", paged
 
 paged_comp = []

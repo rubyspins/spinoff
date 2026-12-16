@@ -78,8 +78,36 @@ class SchemaDumpAndDownTest < Minitest::Test
     # Empty database dumps cleanly.
     empty_db = Spinoff.sqlite(":memory:")
     assert_equal "", Spinoff::Schema.dump_sql(empty_db)
-    assert_includes Spinoff::Schema.dump(empty_db), "Spinoff.migration(0) do |schema|"
+    assert_includes Spinoff::Schema.dump(empty_db), "Spinoff.migration(1) do |schema|"
     empty_db.close
+  end
+
+  def test_schema_dump_rebuilds_special_indexes_defaults_and_reference_order
+    @db.run(<<~SQL)
+      CREATE TABLE "comments" ("id" integer PRIMARY KEY, "post_id" integer REFERENCES "posts",
+        "at" timestamp DEFAULT CURRENT_TIMESTAMP, "n" integer DEFAULT ((1) + (2)), "body" text, "gone" integer);
+      CREATE TABLE "posts" ("id" integer PRIMARY KEY, "parent_id" integer REFERENCES "posts");
+      CREATE UNIQUE INDEX "live_body" ON "comments" ("body") WHERE "gone" IS NULL;
+      CREATE INDEX "lower_body" ON "comments" (lower("body"));
+      CREATE INDEX "body_desc" ON "comments" ("body" DESC);
+    SQL
+    dump = Spinoff::Schema.dump(@db)
+    assert_operator dump.index("create_table(:posts)"), :<, dump.index("create_table(:comments)")
+
+    before = Spinoff.migrations.length
+    eval(dump) # rubocop:disable Security/Eval
+    migration = Spinoff.migrations.pop
+    assert_equal before, Spinoff.migrations.length
+    fresh = Spinoff.sqlite(":memory:", foreign_keys: true)
+    assert_equal 1, Spinoff::Migrator.run(fresh, [migration])
+    2.times { fresh[:comments].insert(body: "same", gone: 1) }
+    fresh[:comments].insert(body: "same")
+    assert_raises(Spinoff::UniqueConstraintViolation) { fresh[:comments].insert(body: "same") }
+    assert_equal 3, fresh[:comments].first["n"]
+    assert_match(/\A\d{4}-/, fresh[:comments].first["at"])
+    indexes = "SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name"
+    assert_equal @db.fetch_all(indexes), fresh.fetch_all(indexes)
+    fresh.close
   end
 
   def test_down_migrations_step_back_and_refuse_irreversible

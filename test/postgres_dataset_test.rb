@@ -223,6 +223,28 @@ class PostgresDatasetTest < Minitest::Test
     assert_equal [1, 2, 3, 4], win.map { |r| r["rn"] }
   end
 
+  def test_schema_dump_orders_tables_and_keeps_special_indexes
+    @db.run("CREATE SCHEMA spinoff_dump_test; SET search_path TO spinoff_dump_test")
+    @db.run(<<~SQL)
+      CREATE TABLE posts (id bigint PRIMARY KEY);
+      CREATE TABLE likes (post_id bigint REFERENCES posts, who text, PRIMARY KEY (who, post_id));
+      CREATE TABLE comments (id bigint PRIMARY KEY, post_id bigint REFERENCES posts, at timestamp DEFAULT now(), body text);
+      CREATE UNIQUE INDEX live_body ON comments (body) WHERE post_id IS NOT NULL;
+      CREATE INDEX lower_body ON comments (lower(body));
+      CREATE INDEX plain_body ON comments (body);
+    SQL
+    sql = Spinoff::Schema.dump_sql(@db)
+    @db.run("DROP TABLE comments; DROP TABLE likes; DROP TABLE posts")
+    @db.run(sql)
+    assert_equal sql, Spinoff::Schema.dump_sql(@db)
+    assert_match(/UNIQUE INDEX live_body .* WHERE/, sql)
+    assert_includes sql, "lower(body)"
+    assert_includes sql, %(PRIMARY KEY ("who", "post_id"))
+    assert_includes sql, "DEFAULT now()"
+  ensure
+    @db.run("SET search_path TO DEFAULT; DROP SCHEMA IF EXISTS spinoff_dump_test CASCADE")
+  end
+
   def test_bound_values_quotes_nul_unicode_null_large_ints_timestamps_and_binary
     ts = Time.utc(2026, 12, 15, 10, 30, 45, 123_456)
     bytes = "\x00\x01\x7f\x80\xff\x00hello".b
