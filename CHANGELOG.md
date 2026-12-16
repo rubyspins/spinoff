@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- Brand logo, icon, banner, and social card assets under `docs/assets/`, plus the Spinoff logo and banner in `README.md`.
+
 ## [0.8.5.pre3] - 2026-12-15
 
 ### Added
