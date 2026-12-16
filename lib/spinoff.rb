@@ -890,10 +890,11 @@ module Spinoff
 
     def initialize(db, table, columns = [], conditions = [], binds = [], orders = [], limit = nil, offset = nil,
                    conflict = nil, joins = [], last_table = nil, groups = [], having = [], having_binds = [],
-                   order_binds = [], distinct = false)
+                   order_binds = [], distinct = false, returning = nil)
       @db = db
       @order_binds = order_binds
       @distinct = distinct
+      @returning = returning
       @groups = groups
       @having = having
       @having_binds = having_binds
@@ -1056,29 +1057,56 @@ module Spinoff
       copy(conflict: Conflict.new(target, update, update_where))
     end
 
+    # Returns affected rows from insert, update or delete instead of a rowid or count:
+    #   items.returning.insert(name: "Pen")                    # RETURNING *
+    #   items.returning(:id, :name).insert(name: "Pen")        # RETURNING "id", "name"
+    #   items.where(status: "draft").returning(:id).delete     # [{"id" => 1}, ...]
+    # Pass a block to insert, update or delete to stream each row and return nil.
+    # Requires SQLite 3.35 or later (or PostgreSQL).
+    def returning(*columns)
+      if columns.empty?
+        copy(returning: "*")
+      else
+        quoted = columns.map do |c|
+          raise ArgumentError, "returning column cannot be nil" if c.nil?
+          Spinoff.quote(c)
+        end
+        copy(returning: quoted.join(", "))
+      end
+    end
+
     # Inserts one row; returns its primary key / rowid, or nil when an insert_conflict skipped it.
-    # After an upsert that updated instead, SQLite leaves last_insert_rowid as it was: query the row.
-    def insert(values)
+    # After an upsert that updated instead, SQLite leaves last_insert_rowid as it was: use returning
+    # (or query by the conflict key) to identify the row. When returning is set, returns the
+    # matching rows as an Array of Hashes (or yields each row and returns nil when given a block).
+    def insert(values, &block)
       columns = values.keys.map { |k| Spinoff.quote(k) }
       binds = []
       marks = values.values.map { |v| value_sql(v, binds) }
       sql = +"INSERT INTO #{Spinoff.quote(@table)} (#{columns.join(", ")}) VALUES (#{marks.join(", ")})"
       sql << conflict_sql(binds) if @conflict
+      return returning_rows(sql, binds, &block) if @returning
       @db.dialect.insert(@db, @table, sql, binds)
     end
 
-    # Updates the rows this dataset selects; returns how many changed.
-    def update(values)
+    # Updates the rows this dataset selects; returns how many changed, or the returned rows when
+    # returning is set (yielding each row and returning nil when given a block).
+    def update(values, &block)
       refuse_joined("update")
       binds = []
       sets = values.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(v, binds)}" }
-      @db.write("UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}", binds + @binds)
+      sql = "UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}"
+      return returning_rows(sql, binds + @binds, &block) if @returning
+      @db.write(sql, binds + @binds)
     end
 
-    # Deletes the rows this dataset selects; returns how many.
-    def delete
+    # Deletes the rows this dataset selects; returns how many, or the returned rows when
+    # returning is set (yielding each row and returning nil when given a block).
+    def delete(&block)
       refuse_joined("delete")
-      @db.write("DELETE FROM #{Spinoff.quote(@table)}#{where_clause}", @binds)
+      sql = "DELETE FROM #{Spinoff.quote(@table)}#{where_clause}"
+      return returning_rows(sql, @binds, &block) if @returning
+      @db.write(sql, @binds)
     end
 
     # The binds of the SELECT: WHERE's, then HAVING's, then ORDER BY's.
@@ -1167,11 +1195,18 @@ module Spinoff
       copy(conditions: @conditions + [negate ? "NOT #{clause}" : clause], binds: @binds + binds)
     end
 
+    def returning_rows(sql, binds, &block)
+      full_sql = "#{sql} RETURNING #{@returning}"
+      return @db.fetch_all(full_sql, binds) if block.nil?
+      @db.each_row(full_sql, binds, &block)
+      nil
+    end
+
     def copy(columns: @columns, conditions: @conditions, binds: @binds, orders: @orders, limit: @limit, offset: @offset,
              conflict: @conflict, joins: @joins, last_table: @last_table, groups: @groups, having: @having,
-             having_binds: @having_binds, order_binds: @order_binds, distinct: @distinct)
+             having_binds: @having_binds, order_binds: @order_binds, distinct: @distinct, returning: @returning)
       Dataset.new(@db, @table, columns, conditions, binds, orders, limit, offset, conflict, joins, last_table,
-                  groups, having, having_binds, order_binds, distinct)
+                  groups, having, having_binds, order_binds, distinct, returning)
     end
   end
 end

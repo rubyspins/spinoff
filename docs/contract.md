@@ -42,6 +42,7 @@ block), and the listed passing probes do not reach them.
 | nested_reads | a query run from another one's row callback, bind and close errors | ✓ 13 |
 | transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 32 |
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
+| returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
 | date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
 
@@ -75,7 +76,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `db.transaction(immediate: false, rollback: false)` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints |
 | `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join` | |
 | `all`, `each`, `first`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil |
-| `insert`, `insert_conflict`, `update`, `delete` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. After an upsert updates a row, that rowid can refer to an earlier insert. Query by the conflict key to identify the row |
+| `insert`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. After an upsert updates a row, that rowid can refer to an earlier insert; chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return the affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `or`, `qualify`, `excluded` | |
 

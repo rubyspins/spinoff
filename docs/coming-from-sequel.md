@@ -11,6 +11,7 @@
 | `DB.fetch("SELECT … ?", x).all`, `DB.fetch(…).each` (raw SQL) | `DB.fetch_all("SELECT … ?", [x])` returns the rows (an Array, not a dataset: nothing chains); `DB.each_row(sql, [x]) { \|row\| }` streams them |
 | `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit("coalesce(\"category\", ?)", value)` |
 | `insert_conflict(target:, update:, update_where:)` | Same; `Spinoff.excluded(:col)` for `Sequel[:excluded][:col]`, and `update_where:` takes `Spinoff.lit` |
+| `returning` / `returning(:id, :name)` on `insert`, `update`, `delete` | Same; returns row Hashes (or streams rows and returns `nil` with a block). Requires SQLite 3.35+ or PostgreSQL |
 | `join(:users, id: :user_id)`, `left_join` | Same |
 | `max`, `min`, `sum`, `group`, `group_and_count`, `having { }` | Same, with `having("count(*) > ?", 1)` |
 | `Sequel.function(:min, :at)` in a select | `Spinoff.function(:min, :at)` |

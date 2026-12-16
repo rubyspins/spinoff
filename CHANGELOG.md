@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `Dataset#returning(*columns)` on `insert`, `insert_conflict`, `update` and `delete` (SQLite 3.35+ and PostgreSQL), matching Sequel's behavior: `returning` appends `RETURNING *` and `returning(:id, ...)` appends quoted columns or identifiers (`Spinoff.as`, `Spinoff.qualify`, `Spinoff.function`), returning an Array of row Hashes (or streaming rows and returning `nil` when given a block). Solves reading the actual row id after an `insert_conflict(update:)` upsert on SQLite. Checked by `test/returning_test.rb`, `probe/returning.rb` (CRuby, native FFI and bundled SQLite), and PostgreSQL tests/probe.
+
 ## [0.8.5.pre3] - 2026-12-15
 
 ### Added

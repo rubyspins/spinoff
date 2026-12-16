@@ -148,6 +148,38 @@ class PostgresDatasetTest < Minitest::Test
     assert @items.any?
   end
 
+  def test_returning_on_insert_upsert_update_and_delete
+    inserted = @items.returning(:id, :name, :price).insert(name: "Nib", price: 75, active: true)
+    assert_equal 1, inserted.length
+    nib_id = inserted[0]["id"]
+    assert_equal({ "id" => nib_id, "name" => "Nib", "price" => 75 }, inserted[0])
+
+    # Returning on a PK-less table still returns the inserted row.
+    assert_equal [{ "k" => "ret", "v" => 42 }], @db[:pg_ds_pkless].returning.insert(k: "ret", v: 42)
+
+    # Upsert returning actual id on update and [] when skipped.
+    upsert = @items.insert_conflict(
+      target: [:name],
+      update: { price: Spinoff.excluded(:price) },
+      update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"pg_ds_items\".\"price\", ?)", 0)
+    )
+    assert_equal [{ "id" => @id1, "price" => 500 }], upsert.returning(:id, :price).insert(name: "Pen", price: 500)
+    assert_equal [], upsert.returning(:id, :price).insert(name: "Ink", price: 1)
+    assert_equal [], @items.insert_conflict.returning(:id).insert(name: "Pen", price: 1)
+
+    # Update and delete returning, including empty list and block streaming.
+    updated = @items.where(id: [@id1, nib_id]).returning(:id, :price).update(price: 88)
+    assert_equal [{ "id" => @id1, "price" => 88 }, { "id" => nib_id, "price" => 88 }],
+                 updated.sort_by { |r| r["id"] }
+    assert_equal [], @items.where(id: []).returning(:id).update(price: 1)
+
+    streamed = []
+    ret = @items.where(id: nib_id).returning(:id, :name).delete { |row| streamed << row }
+    assert_nil ret
+    assert_equal [{ "id" => nib_id, "name" => "Nib" }], streamed
+    assert_equal [], @items.where(id: []).returning(:id).delete
+  end
+
   def test_bound_values_quotes_nul_unicode_null_large_ints_timestamps_and_binary
     ts = Time.utc(2026, 12, 15, 10, 30, 45, 123_456)
     bytes = "\x00\x01\x7f\x80\xff\x00hello".b
