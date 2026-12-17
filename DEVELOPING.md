@@ -23,7 +23,7 @@ SPINEL_ROOT=/path/to/spinel SPINOFF_PG_URL=postgres://... bin/probe --postgres
 
 The probes compare native output with CRuby. The default probe covers datasets, migrations,
 models and typed date columns. The bundled adapter probe covers datasets and migrations and
-requires the compiler's sqlite3 C extension. On [Road's Spinel pin](https://github.com/rubyspins/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
+requires the compiler's sqlite3 C extension. On [Spinoff’s CI revision](https://github.com/rubyspins/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
 the bundled package refuses models and date columns: Spinel's date package, which it loads
 with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the default adapter
 for native models. docs/contract.md lists the exact bundled subset. The two modes write to
@@ -39,7 +39,7 @@ before a release.
 Spinoff follows [Semantic Versioning](https://semver.org). `Spinoff::VERSION` is the
 current version and [CHANGELOG.md](CHANGELOG.md) records each release. To release, move
 the Unreleased entries under a new dated `## [X.Y.Z] - YYYY-MM-DD` heading, set
-`Spinoff::VERSION` to match (`rake test` fails when they disagree), and tag the merged
+`Spinoff::VERSION` to match. For a numeric release, update `spin.toml` too. Tag the merged
 commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.
 
 Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish the GitHub
@@ -47,3 +47,22 @@ release with the version's changelog notes and the gem attached
 (`gh release create vX.Y.Z --verify-tag --notes-file NOTES pkg/spin-off-X.Y.Z.gem`).
 
 `rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-off/.
+
+## Spin index preparation
+
+The default native SQLite driver links the system SQLite library. To test the
+bundled driver, pass `-D SPINOFF_BUNDLED_SQLITE` after `--` in the build command.
+Use `spinoff` or `spin-off` to load the library. The compiled subpaths include
+`spinoff/sqlite`, `spinoff/migration` and the optional `spinoff/postgres`
+(requires libpq on native builds and the `pg` gem on CRuby). The model emitter
+runs on the host.
+
+Test the optional `spinoff/model` import separately with the pinned compiler.
+The upstream compiler at `04418afb1d` rejected dynamically named
+`define_method` calls when the consumer required `spinoff` and then
+`spinoff/model`.
+
+For a local index check, add `probe/index_consumer.rb` as the test or executable
+of a fresh app and add `spin-off` from a disposable index. Compare its output
+against `probe/index_consumer.expected` in both SQLite build modes. Use a
+manifest with the chosen numeric release version at the commit being indexed.
