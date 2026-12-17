@@ -81,6 +81,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `insert`, `multi_insert`, `import`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. `multi_insert`/`import` split at the dialect bind limit inside one transaction. Chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
+| `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
 
 ### Transactions: stable on all three runtimes
 
