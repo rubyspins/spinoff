@@ -74,8 +74,6 @@ jobs:
         run: bundle exec bin/probe
       - name: Check bundled SQLite parity
         if: ${{ !cancelled() && steps.ffi.outcome != 'skipped' }}
-        env: # GCC needs up to 14 minutes a probe here, Clang two. The FFI step keeps GCC.
-          SPINOFF_CC: clang
         run: bundle exec bin/probe --bundled-sqlite
       - run: git diff --check
       - if: always()

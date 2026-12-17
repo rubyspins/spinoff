@@ -2,8 +2,7 @@
 # Runs probe/probe.rb on CRuby, compiles it with Spinel, and requires the native output
 # to equal the CRuby output byte for byte. Needs SPINEL_ROOT (a built Spinel checkout).
 # Each driver writes to its own directory, build/ffi or build/bundled, so running one mode
-# never overwrites the other's outputs and binaries. SPINOFF_CC picks the C compiler
-# (default: cc).
+# never overwrites the other's outputs and binaries.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -11,7 +10,6 @@ spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"
 "$spinel" --version
 mode=ffi
 flags=(--strict-require)
-[[ -z ${SPINOFF_CC:-} ]] || flags+=("--cc=$SPINOFF_CC")
 out=build/ffi
 probes=(probe models date_columns contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries model_queries schema_dump)
 if [[ ${1:-} == --bundled-sqlite ]]; then
