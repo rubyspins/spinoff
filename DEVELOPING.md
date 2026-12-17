@@ -40,11 +40,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). `Spinoff::VERSION` is
 current version and [CHANGELOG.md](CHANGELOG.md) records each release. To release, move
 the Unreleased entries under a new dated `## [X.Y.Z] - YYYY-MM-DD` heading, set
 `Spinoff::VERSION` to match. For a numeric release, update `spin.toml` too. Tag the merged
-commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.
+commit `vX.Y.Z` and push the tag. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.
 
-Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish the GitHub
-release with the version's changelog notes and the gem attached
-(`gh release create vX.Y.Z --verify-tag --notes-file NOTES pkg/spin-off-X.Y.Z.gem`).
+The Release workflow (`.github/workflows/release.yml`) then builds the gem with `bin/package`,
+pushes it to RubyGems and publishes the GitHub release with the version's changelog notes,
+so the two always match. Never `gem push` by hand.
 
 `rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-off/.
 
