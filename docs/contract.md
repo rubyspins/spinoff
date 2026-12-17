@@ -26,20 +26,20 @@ Spinoff CI uses Spinel `2cee0d0120` for these checks.
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-14. Every bundled build
+Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-17. Every bundled build
 reports two refusals deferred to run time. Both are in Spinel's own
 `packages/sqlite3/sqlite3/database.rb:477,481` (`define_method` with a non-literal
 block), and the listed passing probes do not reach them.
 
 | Probe | What it uses | Bundled |
 |---|---|---|
-| probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 87 lines match |
+| probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 89 lines match |
 | contention | `DatabaseBusy`, busy timeout, retry, cursors | ✓ 55 |
 | connections | connection settings, per-process connections | ✓ 23 |
 | with_uri | `file:` URIs | ✓ 3 |
 | busy_reset | a connection that can write again after `database is locked` | ✓ 6 |
 | recovery | migrations (add_column, run, set_column_not_null, create_table), restore drill, two migrators racing | ✓ 31 |
-| nested_reads | a query run from another one's row callback, bind and close errors | ✓ 13 |
+| nested_reads | a query run from another one's row callback, bind and close errors | ✓ 14 |
 | transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 32 |
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
@@ -243,6 +243,8 @@ The gates fail if tests or compilation fail, a probe exits unsuccessfully, the C
 reference is empty or the native output differs. Deferred compiler refusals appear
 in the logs. Passing parity covers only the paths each probe exercises.
 
+CI divides each SQLite mode across six runners. Set `SPINOFF_SHARD=1/6` to run the
+first group locally. Without it, `bin/probe` runs every probe for the selected mode.
 Each mode writes to its own directory, build/ffi or build/bundled, so a CI run can keep
 both sets of outputs and compiler logs as artifacts.
 

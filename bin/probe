@@ -28,8 +28,17 @@ if [[ $# -ne 0 ]]; then
   echo "Usage: bin/probe [--bundled-sqlite | --postgres]" >&2
   exit 2
 fi
+# Distribute each driver independently, keeping the local default exhaustive.
+shard=${SPINOFF_SHARD:-1/1}
+if [[ ! $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] ||
+   (( BASH_REMATCH[1] > BASH_REMATCH[2] || BASH_REMATCH[2] > ${#probes[@]} )); then
+  echo "Invalid SPINOFF_SHARD=$shard (expected index/count)" >&2
+  exit 2
+fi
 mkdir -p "$out"
-for probe in "${probes[@]}"; do
+for ((i=${shard%/*}-1; i<${#probes[@]}; i+=${shard#*/})); do
+  probe=${probes[i]}
+  echo "$mode: building $probe ($shard)"
   if [[ "$mode" == postgres ]]; then
     arg="${SPINOFF_PG_URL:?set SPINOFF_PG_URL to a PostgreSQL 16+ connection URI}"
     ruby_arg="$arg"
