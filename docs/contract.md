@@ -45,8 +45,8 @@ block), and the listed passing probes do not reach them.
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
-| models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
-| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
+| models | `Spinoff::Model` | ✗ refused, 7 refusals, nothing written |
+| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 4 refusals, nothing written |
 
 The refusals in models and date_columns come from Spinel's date package
 (`packages/date/date/time.rb:8,16,25`, conditional defs), which the bundled sqlite3
