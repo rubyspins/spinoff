@@ -3,7 +3,7 @@
 # test:   rake test and the CRuby side of the probe on every supported CRuby.
 # native: bin/probe (FFI to the system libsqlite3) and bin/probe --bundled-sqlite, each
 #         CRuby output against its native output byte for byte. The compiler is the
-#         Spinel revision set in SPINEL_REV, built once per runner image and cached.
+#         Spinel revision set in SPINEL_REV, cached per runner image.
 #         Each mode keeps its own artifact directory (build/ffi, build/bundled).
 name: CI
 on:
@@ -25,7 +25,7 @@ jobs:
       matrix:
         ruby: ["3.3", "3.4", "4.0"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
@@ -34,16 +34,20 @@ jobs:
       - run: mkdir -p build && bundle exec ruby probe/probe.rb build/ruby.db
 
   native:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04] # arm64 and amd64, as in Road
+        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     runs-on: ${{ matrix.os }}
     env:
+      SPINOFF_SHARD: ${{ matrix.shard }}
+      SP_TIMING: "1"
       LANG: en_US.UTF-8
-      SPINEL_ROOT: ${{ github.workspace }}/../spinel
+      SPINEL_ROOT: ${{ github.workspace }}/build/spinel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev
       - uses: ruby/setup-ruby@v1
@@ -51,7 +55,7 @@ jobs:
           ruby-version: "4.0"
           bundler-cache: true
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.SPINEL_ROOT }}
           key: spinel-${{ matrix.os }}-${{ env.SPINEL_REV }}
@@ -73,15 +77,16 @@ jobs:
         run: bundle exec bin/probe --bundled-sqlite
       - run: git diff --check
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: probe-${{ matrix.os }}
+          name: probe-${{ matrix.os }}-${{ strategy.job-index }}
           path: |
             build/*/*.txt
             build/*/*.log
           retention-days: 90
 
   postgres:
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -99,10 +104,10 @@ jobs:
           --health-retries 5
     env:
       LANG: en_US.UTF-8
-      SPINEL_ROOT: ${{ github.workspace }}/../spinel
+      SPINEL_ROOT: ${{ github.workspace }}/build/spinel
       SPINOFF_PG_URL: postgres://spinoff:spinoff@127.0.0.1:5432/spinoff_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev libpq-dev
       - uses: ruby/setup-ruby@v1
         with:
@@ -110,7 +115,7 @@ jobs:
           bundler-cache: true
       - run: bundle exec rake test
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.SPINEL_ROOT }}
           key: spinel-ubuntu-24.04-${{ env.SPINEL_REV }}
@@ -127,7 +132,7 @@ jobs:
       - name: Check PostgreSQL FFI parity
         run: bundle exec bin/probe --postgres
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: probe-postgres-ubuntu-24.04
           path: |
