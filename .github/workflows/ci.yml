@@ -16,7 +16,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  SPINEL_REV: 2cee0d0120746651d799d2841bee69864037b041
+  SPINEL_REV: 4179478788f298873e8206d07c503f664bd90723
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -74,6 +74,8 @@ jobs:
         run: bundle exec bin/probe
       - name: Check bundled SQLite parity
         if: ${{ !cancelled() && steps.ffi.outcome != 'skipped' }}
+        env: # GCC needs up to 14 minutes a probe here, Clang two. The FFI step keeps GCC.
+          SPINOFF_CC: clang
         run: bundle exec bin/probe --bundled-sqlite
       - run: git diff --check
       - if: always()

@@ -22,11 +22,11 @@ CHANGELOG names every break.
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
-Spinoff CI uses Spinel `2cee0d0120` for these checks.
+Spinoff CI uses Spinel `4179478788` for these checks.
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-17. Every bundled build
+Checked on macOS arm64 against Spinel 4179478788 on 2026-12-17. Every bundled build
 reports two refusals deferred to run time. Both are in Spinel's own
 `packages/sqlite3/sqlite3/database.rb:477,481` (`define_method` with a non-literal
 block), and the listed passing probes do not reach them.
@@ -45,8 +45,8 @@ block), and the listed passing probes do not reach them.
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
-| models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
-| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
+| models | `Spinoff::Model` | ✗ refused, 7 refusals, nothing written |
+| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 4 refusals, nothing written |
 
 The refusals in models and date_columns come from Spinel's date package
 (`packages/date/date/time.rb:8,16,25`, conditional defs), which the bundled sqlite3
@@ -81,6 +81,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `insert`, `multi_insert`, `import`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. `multi_insert`/`import` split at the dialect bind limit inside one transaction. Chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
+| `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
 
 ### Transactions: stable on all three runtimes
 
@@ -200,6 +201,8 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
 - **Exceptions vs SQLite**:
   - **Placeholders**: `?` placeholders are translated to `$1, $2, ...` outside quotes and comments.
     For the `?` operators of `jsonb`, call the functions: `jsonb_exists(data, ?)`.
+  - **`Spinoff.case`**: PostgreSQL reads a `CASE` whose branches are all bound values as text. Give one
+    branch a type: `Spinoff.lit("?::integer", 1)`.
   - **Integers**: `integer` columns and primary keys in migrations are `bigint`, 64-bit as in SQLite.
   - **`numeric`**: a whole number that fits 64 bits reads as Integer, any other as Float, which can
     lose digits. Keep money in integer cents, or select `price::text`.
@@ -246,7 +249,8 @@ in the logs. Passing parity covers only the paths each probe exercises.
 CI divides each SQLite mode across six runners. Set `SPINOFF_SHARD=1/6` to run the
 first group locally. Without it, `bin/probe` runs every probe for the selected mode.
 Each mode writes to its own directory, build/ffi or build/bundled, so a CI run can keep
-both sets of outputs and compiler logs as artifacts.
+both sets of outputs and compiler logs as artifacts. On Linux it compiles
+the FFI probes with GCC and the bundled ones with Clang (`SPINOFF_CC=clang`), which is faster.
 
 ## Reporting
 

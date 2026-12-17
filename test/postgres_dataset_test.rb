@@ -148,6 +148,18 @@ class PostgresDatasetTest < Minitest::Test
     assert @items.any?
   end
 
+  def test_expressions
+    row = @items.where(id: @id1)
+    row.update(price: 10)
+    price = Spinoff[:price]
+    row.update(price: Spinoff.case({(price >= 5) & {name: "Pen"} => Spinoff.function(:greatest, price - 4, 1)}, 0))
+    assert_equal 6, row.get(:price)
+    row.update(price: Spinoff.case({(price > 100) | {name: nil} => Spinoff.lit("?::integer", 1)}, nil))
+    assert_nil row.get(:price)
+    row.update(price: Spinoff.function(:coalesce, :price, 7) * 2)
+    assert_equal [@id1], @items.where(price > 13).where(id: @id1).select_map(:id)
+  end
+
   def test_returning_on_insert_upsert_update_and_delete
     inserted = @items.returning(:id, :name, :price).insert(name: "Nib", price: 75, active: true)
     assert_equal 1, inserted.length

@@ -40,7 +40,7 @@ module Spinoff
   end
 
   # An SQL expression used as a value in insert and update, with its own ? binds:
-  #   update(category: Spinoff.lit("coalesce(\"category\", ?)", "barre"))
+  #   update(category: Spinoff.lit("trim(\"category\") || ?", "!"))
   # The SQL text is written in as is, so build it only from code, never from input.
   class Literal
     attr_reader :sql, :binds
@@ -52,6 +52,65 @@ module Spinoff
   end
 
   def self.lit(sql, *binds) = Literal.new(sql, binds)
+
+  # A value or condition built from columns, for where, update, insert and order:
+  #   items.where(id: 1).update(stock: Spinoff[:stock] - 1)
+  #   items.where((Spinoff[:price] > 100) & {kind: "pen"})
+  # In an operation a Symbol is a column, a Hash a condition as where takes it, and anything
+  # else a bound value. Ruby binds & and | tighter than >, so put comparisons in brackets.
+  class Expression < Literal
+    def +(other) = operation("+", other)
+    def -(other) = operation("-", other)
+    def *(other) = operation("*", other)
+    def /(other) = operation("/", other)
+    def >(other) = operation(">", other)
+    def >=(other) = operation(">=", other)
+    def <(other) = operation("<", other)
+    def <=(other) = operation("<=", other)
+    def &(other) = operation("AND", other)
+    def |(other) = operation("OR", other)
+
+    private
+
+    def operation(operator, other)
+      values = binds.dup
+      right = Spinoff.term_sql(other, values)
+      Expression.new("(#{sql} #{operator} #{right})", values)
+    end
+  end
+
+  # The column as an Expression. Takes what select does: Spinoff[Spinoff.qualify(:items, :price)].
+  def self.[](column) = Expression.new(quote(column), [])
+
+  # CASE: the value of the first condition that holds, else default.
+  #   Spinoff.case({{status: "sold"} => 0, (Spinoff[:price] > 100) => :price}, nil)
+  def self.case(branches, default)
+    raise ArgumentError, "Spinoff.case needs a condition" if branches.empty?
+    binds = []
+    sql = +"CASE"
+    branches.each do |condition, value|
+      test = term_sql(condition, binds)
+      sql << " WHEN #{test} THEN #{term_sql(value, binds)}"
+    end
+    sql << " ELSE #{term_sql(default, binds)} END"
+    Expression.new(sql, binds)
+  end
+
+  # One operand of an Expression, its values added to binds.
+  def self.term_sql(value, binds)
+    case value
+    when nil then "NULL"
+    when Symbol, Identifier then quote(value)
+    when Hash then condition_sql(value, binds)
+    when Expression
+      binds.concat(value.binds)
+      value.sql
+    when Literal then condition_sql(value, binds)
+    else
+      binds << value
+      "?"
+    end
+  end
 
   # column LIKE pattern as a condition, with \\ escaping: where(Spinoff.like(:name, "pen%")).
   # column may be an SQL expression: Spinoff.like(Spinoff.lit("replace(\"reading\", '.', '')"), "ta%").
@@ -272,9 +331,17 @@ module Spinoff
   # An SQL function over columns, for select, order and having:
   #   Spinoff.function(:count, :video_id), Spinoff.function(:min, :reviewed_at)
   #   Spinoff.function(:count) is count(*).
-  def self.function(name, *columns)
-    args = columns.empty? ? "*" : columns.map { |c| quote(c) }.join(", ")
-    Identifier.new("#{name}(#{args})")
+  # With an argument that isn't a column it is an Expression, a value for where and update:
+  #   Spinoff.function(:max, Spinoff[:stock] - 1, 0)
+  # A String argument names a column; a text value is Spinoff.lit("?", text).
+  def self.function(name, *args)
+    return Identifier.new("#{name}(*)") if args.empty?
+    if args.all? { |arg| arg.is_a?(Symbol) || arg.is_a?(String) || arg.is_a?(Identifier) }
+      return Identifier.new("#{name}(#{args.map { |arg| quote(arg) }.join(", ")})")
+    end
+    binds = []
+    list = args.map { |arg| arg.is_a?(String) ? quote(arg) : term_sql(arg, binds) }
+    Expression.new("#{name}(#{list.join(", ")})", binds)
   end
 
   # column AS "name", for select.

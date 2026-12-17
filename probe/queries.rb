@@ -130,4 +130,14 @@ rn = Spinoff.function(:row_number).over(partition: :kind, order: [Spinoff.desc(:
 running = Spinoff.over(Spinoff.function(:sum, :price), partition: :kind, order: :id, frame: :rows).as(:running)
 show "window_over", items.exclude(kind: nil).select(:name, :kind, :price, rn, running).order(:kind, :rn).all
 
+stock = Spinoff[:price]
+pen = items.where(name: "Pen")
+pen.update(price: Spinoff.case({(stock >= 100) & {kind: "write"} => Spinoff.function(:max, stock - 500, 0)}, 1))
+show "expression_case", pen.get(:price)
+pen.update(price: Spinoff.case({(stock > 0) | {kind: nil} => "text"}, nil), kind: Spinoff.function(:coalesce, :price, 7))
+show "expression_null", pen.select_rows(:price, :kind)
+show "expression_where", items.where(((stock + :id) * 2 > 300) | Spinoff.like(:name, "Pe%")).order(:id).select_map(:name)
+show "expression_upsert", items.insert_conflict(target: [:name], update: {price: Spinoff[Spinoff.qualify(:items, :id)] + Spinoff.excluded(:price)})
+                               .returning(:price).insert(name: "Pen", price: 5)
+
 DB.close

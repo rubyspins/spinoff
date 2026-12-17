@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- Add expressions, shaped like Sequel's: `Spinoff[:column]` with `+ - * /`, `> >= < <=`, `&` and `|`,
+  and `Spinoff.case(conditions, default)`. `Spinoff.function` also takes values and expressions.
+  Use them in `where`, `update`, `insert` and `order`: `update(stock: Spinoff[:stock] - 1)`.
+
 ## [0.9.1] - 2026-12-17
 
 - Add a Spin package manifest and root loaders for `spinoff`, `spin-off`, SQLite,
