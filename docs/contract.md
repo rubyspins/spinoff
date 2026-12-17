@@ -201,6 +201,8 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
 - **Exceptions vs SQLite**:
   - **Placeholders**: `?` placeholders are translated to `$1, $2, ...` outside quotes and comments.
     For the `?` operators of `jsonb`, call the functions: `jsonb_exists(data, ?)`.
+  - **`Spinoff.case`**: PostgreSQL reads a `CASE` whose branches are all bound values as text. Give one
+    branch a type: `Spinoff.lit("?::integer", 1)`.
   - **Integers**: `integer` columns and primary keys in migrations are `bigint`, 64-bit as in SQLite.
   - **`numeric`**: a whole number that fits 64 bits reads as Integer, any other as Float, which can
     lose digits. Keep money in integer cents, or select `price::text`.
