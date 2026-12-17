@@ -22,11 +22,11 @@ CHANGELOG names every break.
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
-Spinoff CI uses Spinel `2cee0d0120` for these checks.
+Spinoff CI uses Spinel `4179478788` for these checks.
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-17. Every bundled build
+Checked on macOS arm64 against Spinel 4179478788 on 2026-12-17. Every bundled build
 reports two refusals deferred to run time. Both are in Spinel's own
 `packages/sqlite3/sqlite3/database.rb:477,481` (`define_method` with a non-literal
 block), and the listed passing probes do not reach them.
@@ -45,8 +45,8 @@ block), and the listed passing probes do not reach them.
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
-| models | `Spinoff::Model` | ✗ refused, 10 refusals, nothing written |
-| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 7 refusals, nothing written |
+| models | `Spinoff::Model` | ✗ refused, 7 refusals, nothing written |
+| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 4 refusals, nothing written |
 
 The refusals in models and date_columns come from Spinel's date package
 (`packages/date/date/time.rb:8,16,25`, conditional defs), which the bundled sqlite3

@@ -23,7 +23,7 @@ SPINEL_ROOT=/path/to/spinel SPINOFF_PG_URL=postgres://... bin/probe --postgres
 
 The probes compare native output with CRuby. The default probe covers datasets, migrations,
 models and typed date columns. The bundled adapter probe covers datasets and migrations and
-requires the compiler's sqlite3 C extension. On [Spinoff’s CI revision](https://github.com/rubyspins/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
+requires the compiler's sqlite3 C extension. On [Spinoff’s CI revision](https://github.com/rubyspins/spinel/commit/4179478788f298873e8206d07c503f664bd90723),
 the bundled package refuses models and date columns: Spinel's date package, which it loads
 with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the default adapter
 for native models. docs/contract.md lists the exact bundled subset. The two modes write to
