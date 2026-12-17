@@ -22,11 +22,11 @@ CHANGELOG names every break.
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
-Spinoff CI uses Spinel `2cee0d0120` for these checks.
+Spinoff CI uses Spinel `4179478788` for these checks.
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against Spinel 2cee0d0120 on 2026-12-17. Every bundled build
+Checked on macOS arm64 against Spinel 4179478788 on 2026-12-17. Every bundled build
 reports two refusals deferred to run time. Both are in Spinel's own
 `packages/sqlite3/sqlite3/database.rb:477,481` (`define_method` with a non-literal
 block), and the listed passing probes do not reach them.
