@@ -112,7 +112,7 @@ if RUBY_ENGINE == "spinel"
         int spinoff_st_finalize(long st) { return sqlite3_finalize((sqlite3_stmt *)(intptr_t)st); }
       C
       ffi_func :spinoff_db_open, [:str, :int], :long
-      ffi_func :spinoff_db_exec, [:long, :str], :int
+      ffi_func :spinoff_db_exec, [:long, :str], :int, blocking: true
       ffi_func :spinoff_db_errmsg, [:long], :str
       ffi_func :spinoff_db_last_id, [:long], :long
       ffi_func :spinoff_db_changes, [:long], :int
@@ -123,7 +123,7 @@ if RUBY_ENGINE == "spinel"
       ffi_func :spinoff_st_bind_text, [:long, :int, :binstr, :long], :int
       ffi_func :spinoff_st_bind_blob, [:long, :int, :binstr, :long], :int
       ffi_func :spinoff_st_blob, [:long, :int], :binstr
-      ffi_func :spinoff_st_step, [:long], :int
+      ffi_func :spinoff_st_step, [:long], :int, blocking: true
       ffi_func :spinoff_st_int, [:long, :int], :long
       ffi_func :spinoff_st_text, [:long, :int], :binstr
       ffi_func :spinoff_st_float, [:long, :int], :double

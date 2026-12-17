@@ -13,7 +13,7 @@ mode=ffi
 flags=(--strict-require)
 [[ -z ${SPINOFF_CC:-} ]] || flags+=("--cc=$SPINOFF_CC")
 out=build/ffi
-probes=(probe models date_columns contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries model_queries schema_dump)
+probes=(probe models date_columns contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries model_queries schema_dump threads)
 if [[ ${1:-} == --bundled-sqlite ]]; then
   mode=bundled
   flags+=(-D SPINOFF_BUNDLED_SQLITE)
@@ -50,7 +50,12 @@ for ((i=${shard%/*}-1; i<${#probes[@]}; i+=${shard#*/})); do
     ruby_arg="$out/ruby.db"
     native_arg="$out/native.db"
   fi
-  bundle exec ruby "probe/$probe.rb" "$ruby_arg" > "$out/$probe.ruby.txt"
+  if [[ -f "probe/$probe.expected" ]]; then
+    # CRuby's sqlite3 gem holds the GVL in its busy wait, so this one compares with a file.
+    cp "probe/$probe.expected" "$out/$probe.ruby.txt"
+  else
+    bundle exec ruby "probe/$probe.rb" "$ruby_arg" > "$out/$probe.ruby.txt"
+  fi
   if [[ ! -s "$out/$probe.ruby.txt" ]]; then
     echo "$probe: empty CRuby reference output" >&2
     exit 1
