@@ -46,6 +46,8 @@ Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish
 release with the version's changelog notes and the gem attached
 (`gh release create vX.Y.Z --verify-tag --notes-file NOTES pkg/spin-off-X.Y.Z.gem`).
 
+`rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-off/.
+
 ## Spin index preparation
 
 The default native SQLite driver links the system SQLite library. To test the
