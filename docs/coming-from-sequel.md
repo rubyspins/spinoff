@@ -7,9 +7,10 @@
 | `Sequel.desc(:price)` | `Spinoff.desc(:price)` |
 | `first`, `all`, `each`, `count`, `get`, `empty?`, `insert`, `update`, `delete`, `sql` | Same |
 | `where(day: from..to)`, `reverse_order`, `select_map`, `map` | Same |
-| `where { price > 100 }` (virtual rows) | `where("price > ?", 100)` |
+| `where { price > 100 }` (virtual rows) | `where(Spinoff[:price] > 100)` |
+| `Sequel[:stock] - 1`, `(a > 1) & (b < 2)`, `Sequel.case({cond => value}, default)` | `Spinoff[:stock] - 1`, the same `&` and `\|`, `Spinoff.case({cond => value}, default)`; `{a: 1}` instead of `Sequel[:a] =~ 1` |
 | `DB.fetch("SELECT … ?", x).all`, `DB.fetch(…).each` (raw SQL) | `DB.fetch_all("SELECT … ?", [x])` returns the rows (an Array, not a dataset: nothing chains); `DB.each_row(sql, [x]) { \|row\| }` streams them |
-| `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit("coalesce(\"category\", ?)", value)` |
+| `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit`, `Spinoff.function(:coalesce, :stock, 0)`. A String argument names a column: pass text as `Spinoff.lit("?", text)` |
 | `insert_conflict(target:, update:, update_where:)` | Same; `Spinoff.excluded(:col)` for `Sequel[:excluded][:col]`, and `update_where:` takes `Spinoff.lit` |
 | `returning` / `returning(:id, :name)` on `insert`, `update`, `delete` | Same; returns row Hashes (or streams rows and returns `nil` with a block). Requires SQLite 3.35+ or PostgreSQL |
 | `multi_insert(hashes)` / `import(cols, rows)` | Same; splits at the dialect bind limit inside one transaction, works with `insert_conflict` and `returning` |

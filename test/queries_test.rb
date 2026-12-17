@@ -306,4 +306,61 @@ class QueriesTest < Minitest::Test
       { "name" => "Pen", "kind" => "write", "price" => 100, "rn" => 3, "running" => 100 }
     ], win
   end
+
+  # --- Expressions ---
+
+  def expression_items
+    @items.import([:name, :kind, :price], [["Pen", "write", 100], ["Pad", "paper", 200], ["Nib", nil, nil]])
+  end
+
+  def test_expressions_update_a_column_from_itself
+    expression_items
+    assert_equal 1, @items.where(name: "Pen").update(price: (Spinoff[:price] + 10) * 2 - 20)
+    assert_equal 1, @items.where(name: "Pad").update(price: Spinoff[:price] / 3 + :id)
+    assert_equal [200, 68, nil], @items.order(:id).select_map(:price)
+  end
+
+  def test_expressions_as_conditions
+    expression_items
+    price = Spinoff[:price]
+    names = ->(condition) { @items.where(condition).order(:id).select_map(:name) }
+    assert_equal %w[Pad], names.(price > 100)
+    assert_equal %w[Pen Pad], names.(price >= 100)
+    assert_equal %w[Pen], names.(price < 200)
+    assert_equal %w[Pen Pad], names.(price <= 200)
+    assert_equal %w[Pad], names.((price >= 100) & {kind: "paper"})
+    assert_equal %w[Pen Nib], names.((price < 200) | {kind: nil})
+    assert_equal %w[Pad], names.((price > 0) & Spinoff.lit("name = ? OR name = ?", "Pad", "Ink"))
+    assert_equal %w[Nib], names.((price > 0) & {kind: "none"} | Spinoff.like(:name, "Ni%"))
+    assert_equal %w[Pen], @items.exclude(price > 100).select_map(:name)
+    assert_equal %w[Pen Pad], @items.where(price > :id).order(Spinoff[:price] * -1).select_map(:name).reverse
+  end
+
+  def test_case_takes_the_first_condition_that_holds
+    expression_items
+    @items.update(price: Spinoff.case({{kind: nil} => 1, (Spinoff[:price] > 150) => :id, {name: "Pad"} => 9}, 0))
+    assert_equal [0, 2, 1], @items.order(:id).select_map(:price)
+    @items.update(kind: Spinoff.case({(Spinoff[:price] > 0) => "some"}, nil))
+    assert_equal [nil, "some", "some"], @items.order(:id).select_map(:kind)
+    assert_raises(ArgumentError) { Spinoff.case({}, 1) }
+  end
+
+  def test_functions_of_values
+    expression_items
+    @items.where(name: "Pen").update(price: Spinoff.function(:max, Spinoff[:price] - 500, 0))
+    @items.where(name: "Nib").update(price: Spinoff.function(:coalesce, :price, 7), kind: Spinoff.function(:coalesce, "kind", Spinoff.lit("?", "x")))
+    assert_equal [[0, "write"], [200, "paper"], [7, "x"]], @items.order(:id).select_rows(:price, :kind)
+    assert_equal %w[Nib Pad Pen], @items.order(Spinoff.function(:lower, :name)).select_map(:name)
+    assert_equal 3, @items.get(Spinoff.function(:count))
+  end
+
+  def test_expressions_in_upserts_and_unchanged_operands
+    expression_items
+    price = Spinoff[Spinoff.qualify(:items, :price)]
+    refute_same price, price + 1
+    upsert = @items.insert_conflict(target: [:name], update: {price: price + Spinoff.excluded(:price)})
+    assert_equal [{"price" => 105}], upsert.returning(:price).insert(name: "Pen", price: 5)
+    assert_empty price.binds
+    assert_equal "\"items\".\"price\"", price.sql
+  end
 end
