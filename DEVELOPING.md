@@ -23,7 +23,7 @@ SPINEL_ROOT=/path/to/spinel SPINOFF_PG_URL=postgres://... bin/probe --postgres
 
 The probes compare native output with CRuby. The default probe covers datasets, migrations,
 models and typed date columns. The bundled adapter probe covers datasets and migrations and
-requires the compiler's sqlite3 C extension. On [Road's Spinel pin](https://github.com/rubyspins/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
+requires the compiler's sqlite3 C extension. On [Spinoff’s CI revision](https://github.com/rubyspins/spinel/commit/2cee0d0120746651d799d2841bee69864037b041),
 the bundled package refuses models and date columns: Spinel's date package, which it loads
 with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the default adapter
 for native models. docs/contract.md lists the exact bundled subset. The two modes write to
@@ -39,7 +39,7 @@ before a release.
 Spinoff follows [Semantic Versioning](https://semver.org). `Spinoff::VERSION` is the
 current version and [CHANGELOG.md](CHANGELOG.md) records each release. To release, move
 the Unreleased entries under a new dated `## [X.Y.Z] - YYYY-MM-DD` heading, set
-`Spinoff::VERSION` to match (`rake test` fails when they disagree), and tag the merged
+`Spinoff::VERSION` to match. For a numeric release, update `spin.toml` too. Tag the merged
 commit `vX.Y.Z`. A prerelease is `X.Y.Z.preN`, with the same steps. Apps pin a tag, never a branch.
 
 Then, on the tag, `bin/package` builds the gem. Push it to RubyGems, and publish the GitHub

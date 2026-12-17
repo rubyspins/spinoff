@@ -22,7 +22,7 @@ CHANGELOG names every break.
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
-The Spinel revision is the one Road pins: `Road::SPINEL`, 2cee0d0120 for this proposal.
+Spinoff CI uses Spinel `2cee0d0120` for these checks.
 
 ### The bundled subset (exact)
 

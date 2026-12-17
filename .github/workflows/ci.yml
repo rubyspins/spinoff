@@ -3,7 +3,7 @@
 # test:   rake test and the CRuby side of the probe on every supported CRuby.
 # native: bin/probe (FFI to the system libsqlite3) and bin/probe --bundled-sqlite, each
 #         CRuby output against its native output byte for byte. The compiler is the
-#         Spinel revision Road pins (Road::SPINEL), built once per runner image and cached.
+#         Spinel revision set in SPINEL_REV, built once per runner image and cached.
 #         Each mode keeps its own artifact directory (build/ffi, build/bundled).
 name: CI
 on:

@@ -6,6 +6,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-17
+
+- Add a Spin package manifest and root loaders for `spinoff`, `spin-off`, SQLite,
+  migrations, models and PostgreSQL. RubyGems users keep the same require paths.
+
 ## [0.9.0] - 2026-12-16
 
 The first stable release on RubyGems. It includes everything from the 0.8.5 prereleases.
