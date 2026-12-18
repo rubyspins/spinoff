@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
 - Natively, other threads keep running while SQLite waits for a lock: `sqlite3_step` and
   `sqlite3_exec` leave Spinel's world, as the PostgreSQL calls do. Before, a thread in a
   busy wait held up the garbage collector, and the thread holding the lock with it, until
