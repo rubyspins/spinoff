@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- Natively, other threads keep running while SQLite waits for a lock: `sqlite3_step` and
+  `sqlite3_exec` leave Spinel's world, as the PostgreSQL calls do. Before, a thread in a
+  busy wait held up the garbage collector, and the thread holding the lock with it, until
+  the wait ran out with "database is locked".
 - Add expressions, shaped like Sequel's: `Spinoff[:column]` with `+ - * /`, `> >= < <=`, `&` and `|`,
   and `Spinoff.case(conditions, default)`. `Spinoff.function` also takes values and expressions.
   Use them in `where`, `update`, `insert` and `order`: `update(stock: Spinoff[:stock] - 1)`.
