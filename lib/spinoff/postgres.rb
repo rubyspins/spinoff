@@ -27,7 +27,9 @@ require_relative "postgres_dialect"
 module Spinoff
   # A Spinoff::Database on a new Spinoff::Postgres connection. Requires `require "spinoff"`
   # as well as `require "spinoff/postgres"` so SQLite-only apps never link libpq.
-  def self.postgres(conninfo, readonly: false)
+  # statement_cache_size (default 256) caps the prepared statements the connection keeps.
+  def self.postgres(conninfo, readonly: false, statement_cache_size: Database::STATEMENT_CACHE_SIZE)
+    Database.check_statement_cache_size(statement_cache_size)
     conn = Postgres.new(conninfo)
     if readonly
       begin
@@ -37,7 +39,7 @@ module Spinoff
         raise e
       end
     end
-    Database.new(conn, PostgresDialect.new(readonly: readonly))
+    Database.new(conn, PostgresDialect.new(readonly: readonly), statement_cache_size: statement_cache_size)
   end
 
   class Postgres
