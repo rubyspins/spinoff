@@ -14,7 +14,7 @@ It uses SQLite by default; `require "spinoff/postgres"` adds PostgreSQL.
 
 - **Sequel's dataset shape in plain Ruby:** immutable, chainable `where`, `exclude`, `order`,
   joins, aggregates, upserts and transactions, with every value bound through `?`
-  placeholders.
+  placeholders. Each connection keeps up to 256 prepared statements (`statement_cache_size:`).
 - **Migrations compiled into the binary:** a literal list that continues Sequel's
   `schema_info`, so a database Sequel migrated carries on where it stopped.
 - **One source, two runtimes:** the test suite runs on CRuby. `bin/probe` compares CRuby

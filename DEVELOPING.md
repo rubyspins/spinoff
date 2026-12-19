@@ -5,7 +5,7 @@
 - No `method_missing`, string `eval`, `define_method`, runtime `extend` or computed
   `send`; requires are literal.
 - Values are always bound through `?` placeholders. `sql` writes them in only for reading.
-- Statements are prepared once per SQL text and reused.
+- Statements are prepared once per SQL text and reused, up to 256 per connection.
 - Rows are Hashes of Integer, Float, String or nil.
 - `Spinoff::SQLite` defaults to the FFI adapter on Spinel. It avoids retaining Ruby C API
   handles per row. With `-D SPINOFF_BUNDLED_SQLITE`, it uses the compiler's bundled sqlite3

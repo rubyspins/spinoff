@@ -207,3 +207,10 @@ rescue Spinoff::PostgresError => e
   show "closed", e.message
 end
 READER.close
+
+# The statement cache stays at its cap, and evicted statements are deallocated on the server.
+small = Spinoff.postgres(url, statement_cache_size: 2)
+5.times { |n| small.single_value("SELECT #{n}", []) }
+show "cache", [small.statement_cache_size, small.cached_statement_count,
+               small.single_value("SELECT count(*) FROM pg_prepared_statements", [])]
+small.close

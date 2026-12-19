@@ -6,6 +6,13 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- Each connection keeps at most 256 prepared statements, least recently used first, and
+  finalizes the oldest past that. Before, it kept one per distinct SQL text until it closed,
+  so an app that wrote values into its SQL grew without limit. Change the cap with
+  `statement_cache_size:` on `Spinoff.sqlite` and `Spinoff.postgres`, or
+  `Database#statement_cache_size=`. A statement a running query is still stepping is never
+  finalized. `Database#cached_statement_count` reports the current size.
+
 ## [0.10.0] - 2026-12-18
 
 - Natively, other threads keep running while SQLite waits for a lock: `sqlite3_step` and
