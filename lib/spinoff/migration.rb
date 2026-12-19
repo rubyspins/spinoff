@@ -73,7 +73,7 @@ module Spinoff
     # The database's schema_info version; 0 when it has none yet.
     def self.current(db)
       return 0 unless db.table_exists?("schema_info")
-      db[:schema_info].get(:version) || 0
+      (db[:schema_info].get(:version) || 0).to_i
     end
 
     def self.latest(migrations)

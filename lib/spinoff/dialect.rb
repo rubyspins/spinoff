@@ -102,7 +102,7 @@ module Spinoff
       when nil then st.bind_null(index)
       when true then st.bind_int(index, 1)
       when false then st.bind_int(index, 0)
-      when Integer then st.bind_int(index, value)
+      when Integer then st.bind_int(index, value.to_i)
       when Float then st.bind_float(index, value)
       when Time then st.bind_text(index, Spinoff.timestamp(value))
       when Blob then st.bind_blob(index, value.bytes)

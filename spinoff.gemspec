@@ -13,8 +13,10 @@ Gem::Specification.new do |s|
   s.metadata = {"changelog_uri" => "https://github.com/rubyspins/spinoff/blob/main/CHANGELOG.md",
                 "source_code_uri" => "https://github.com/rubyspins/spinoff",
                 "rubygems_mfa_required" => "true"}
-  s.files = Dir["lib/**/*.rb", "spinoff/*.rb"] + ["spin.toml", "spinoff.rb", "spin-off.rb"] +
+  s.files = Dir["lib/**/*.rb", "spinoff/*.rb", "sig/**/*.rbs"] + ["spin.toml", "spinoff.rb", "spin-off.rb"] +
             ["README.md", "LICENSE", "CHANGELOG.md"]
   s.required_ruby_version = ">= 3.3"
   s.add_dependency "sqlite3", ">= 2.0" # Spinel bundles sqlite3 for builds that select it
+  # rbs -I sig validate checks the signatures in sig/ (CI runs it).
+  s.add_development_dependency "rbs", ">= 3.4", "< 5"
 end

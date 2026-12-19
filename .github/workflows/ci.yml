@@ -1,10 +1,12 @@
 # Spinoff's gates (docs/contract.md).
 #
-# test:   rake test and the CRuby side of the probe on every supported CRuby.
-# native: bin/probe (FFI to the system libsqlite3) and bin/probe --bundled-sqlite, each
-#         CRuby output against its native output byte for byte. The compiler is the
+# test:   rbs -I sig validate, rake test and the CRuby side of the probe on every
+#         supported CRuby.
+# native: bin/probe (FFI to the system libsqlite3), bin/probe --rbs (the FFI probes built
+#         with sig/ under --strict-rbs and SP_RBS_CHECK) and bin/probe --bundled-sqlite,
+#         each CRuby output against its native output byte for byte. The compiler is the
 #         Spinel revision set in SPINEL_REV, cached per runner image.
-#         Each mode keeps its own artifact directory (build/ffi, build/bundled).
+#         Each mode keeps its own artifact directory (build/ffi, build/rbs, build/bundled).
 name: CI
 on:
   pull_request:
@@ -30,6 +32,7 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - run: bundle exec rbs -I sig validate
       - run: bundle exec rake test
       - run: mkdir -p build && bundle exec ruby probe/probe.rb build/ruby.db
 
@@ -72,6 +75,9 @@ jobs:
       - name: Check FFI parity
         id: ffi
         run: bundle exec bin/probe
+      - name: Check FFI parity with signatures
+        if: ${{ !cancelled() && steps.ffi.outcome != 'skipped' }}
+        run: bundle exec bin/probe --rbs
       - name: Check bundled SQLite parity
         if: ${{ !cancelled() && steps.ffi.outcome != 'skipped' }}
         env: # GCC needs up to 14 minutes a probe here, Clang two. The FFI step keeps GCC.
