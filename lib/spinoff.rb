@@ -1414,7 +1414,7 @@ module Spinoff
       copy(orders: flipped.map { |s| s.to_sql }, order_items: flipped)
     end
 
-    def count = @db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds)
+    def count = @db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds).to_i
 
     # The value of one column in the first row.
     def get(column) = @db.single_value(select(column).limit(1).select_sql, query_binds)

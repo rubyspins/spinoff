@@ -16,12 +16,18 @@
 ```bash
 bundle exec rake test                               # CRuby (SQLite)
 SPINOFF_PG_URL=postgres://... bundle exec rake test # CRuby (SQLite + PostgreSQL)
+bundle exec rbs -I sig validate                     # the RBS signatures in sig/
 SPINEL_ROOT=/path/to/spinel bin/probe
+SPINEL_ROOT=/path/to/spinel bin/probe --rbs         # the FFI probes built with sig/
 SPINEL_ROOT=/path/to/spinel bin/probe --bundled-sqlite
 SPINEL_ROOT=/path/to/spinel SPINOFF_PG_URL=postgres://... bin/probe --postgres
 ```
 
-The probes compare native output with CRuby. The default probe covers datasets, migrations,
+The probes compare native output with CRuby. `--rbs` builds the FFI probes with the
+signatures in `sig/` (`--no-inline-rbs --rbs sig --strict-rbs`, and the C compiled with
+`-DSP_RBS_CHECK`), so a signature the code contradicts or drops fails the build, and a
+value that reaches a signed slot with another type aborts the run; its outputs go to
+build/rbs. The default probe covers datasets, migrations,
 models and typed date columns. The bundled adapter probe covers datasets and migrations and
 requires the compiler's sqlite3 C extension. On [Spinoff’s CI revision](https://github.com/rubyspins/spinel/commit/4179478788f298873e8206d07c503f664bd90723),
 the bundled package refuses models and date columns: Spinel's date package, which it loads

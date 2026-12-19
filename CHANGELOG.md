@@ -12,6 +12,15 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   `statement_cache_size:` on `Spinoff.sqlite` and `Spinoff.postgres`, or
   `Database#statement_cache_size=`. A statement a running query is still stepping is never
   finalized. `Database#cached_statement_count` reports the current size.
+- RBS signatures in `sig/spinoff.rbs` for the stable API (the SQLite connection and its
+  statements, `Database`, `Dataset`, expressions, errors, migrations and the schema
+  builder), shipped in the gem. CI validates them with `rbs`, and `bin/probe --rbs` builds
+  the FFI probes with them under Spinel's `--strict-rbs` and `-DSP_RBS_CHECK`, compared
+  with CRuby byte for byte. `Spinoff::Model` and the PostgreSQL driver have no
+  signatures yet.
+- `Dataset#count` and `Migrator.current` return `.to_i` of what they read, and the SQLite
+  dialect binds an Integer with `.to_i`, so native code keeps them typed. Their values are
+  unchanged.
 
 ## [0.10.0] - 2026-12-18
 

@@ -45,6 +45,30 @@ libpq), `require "spinoff/postgres"` after `spinoff`, then connect with
 `Spinoff.postgres("postgres://localhost/app")` ([docs/contract.md](docs/contract.md) lists
 the differences from SQLite).
 
+## Type signatures
+
+The gem ships RBS signatures in `sig/spinoff.rbs` for the stable surface of
+[docs/contract.md](docs/contract.md): the SQLite connection and its statements, `Database`,
+`Dataset`, the expression helpers, the errors, migrations and the schema builder.
+`Spinoff::Model` and the PostgreSQL driver have none yet. Editors and type checkers that
+read RBS pick them up from the installed gem, and `rbs -I sig validate` checks them.
+
+Spinel can take them too. It trusts a signature and emits native code from it, so pass
+`--strict-rbs` with it, which refuses a build where the code contradicts or silently
+drops a signature, and `--no-inline-rbs`, which keeps the annotations inside Spinel's own
+date package out of a model build:
+
+```sh
+lib() { ruby -e "print Gem::Specification.find_by_name('$1').full_gem_path"; }
+spinel --strict-require --no-inline-rbs --rbs "$(lib spin-off)/sig" --strict-rbs \
+  -I "$(lib spin-off)/lib" app.rb -o app
+```
+
+Values Spinoff takes in several shapes, such as a column (Symbol, String or Identifier), a
+condition or a bound value, are `untyped`, and so are rows' values and what
+`single_value`, `first` and the aggregates return. Keep `sig/` in step with the code: a
+wrong signature is a wrong native program.
+
 ## Quick start
 
 ```ruby

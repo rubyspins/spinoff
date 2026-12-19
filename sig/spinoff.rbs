@@ -1,0 +1,463 @@
+# Public signatures of Spinoff, written by hand. They describe what the code does, not
+# what we would like it to do: a Spinel build with `--rbs sig` trusts them and emits native
+# code from them, so a wrong signature here is a wrong program there. Change them with the
+# code, and run `rbs -I sig validate`, `rake test` and `bin/probe --rbs` (which builds the
+# probes with them under --strict-rbs and -DSP_RBS_CHECK).
+#
+# They cover the stable surface of docs/contract.md: the connection and its statements,
+# datasets, transactions, migrations and the schema builder. Spinoff::Model and the
+# optional PostgreSQL driver have none yet.
+#
+# Values that Spinoff takes in several shapes (a column as a Symbol, a String or an
+# Identifier; a where condition as a Hash or a Literal; a bound value) are `untyped`:
+# Spinel leaves those slots to its own inference, as it does without signatures. Rows are
+# Hashes keyed by column name whose values are Integer, Float, String or nil.
+module Spinoff
+  VERSION: String
+
+  # A column name: a Symbol, a String, or an Identifier written as SQL.
+  type column = untyped
+
+  # A row as datasets and Database#fetch_all return it.
+  type row = Hash[String, untyped]
+
+  # A column in ORDER BY, ascending or descending.
+  class Order
+    attr_reader column: column
+    attr_reader descending: bool
+
+    def initialize: (column column, bool descending) -> void
+    def to_sql: () -> String
+  end
+
+  # An SQL expression with its own ? binds, written in as is.
+  class Literal
+    attr_reader sql: String
+    attr_reader binds: Array[untyped]
+
+    def initialize: (String sql, Array[untyped] binds) -> void
+  end
+
+  # A value or condition built from columns, for where, update, insert and order.
+  class Expression < Literal
+    def +: (untyped other) -> Expression
+    def -: (untyped other) -> Expression
+    def *: (untyped other) -> Expression
+    def /: (untyped other) -> Expression
+    def >: (untyped other) -> Expression
+    def >=: (untyped other) -> Expression
+    def <: (untyped other) -> Expression
+    def <=: (untyped other) -> Expression
+    def &: (untyped other) -> Expression
+    def |: (untyped other) -> Expression
+  end
+
+  # A column name already written as SQL: a qualified column, an alias or table.*.
+  class Identifier
+    attr_reader sql: String
+
+    def initialize: (String sql) -> void
+    def as: (column name) -> Identifier
+    def over: (?partition: untyped, ?order: untyped, ?frame: untyped) -> Identifier
+  end
+
+  # A value that binds as a BLOB. A plain String binds as TEXT.
+  class Blob
+    attr_reader bytes: String
+
+    def initialize: (String bytes) -> void
+  end
+
+  def self.lit: (String sql, *untyped binds) -> Literal
+  def self.[]: (column column) -> Expression
+
+  # CASE: the value of the first condition that holds, else default. Raises ArgumentError
+  # without a condition.
+  def self.case: (Hash[untyped, untyped] branches, untyped default) -> Expression
+
+  # column LIKE pattern, with \ escaping. column may be a Literal.
+  def self.like: (untyped column, String pattern) -> Literal
+  def self.escape_like: (String text) -> String
+
+  # A condition that holds when any of these (Hashes or Literals) does. Raises ArgumentError
+  # without one.
+  def self.or: (*untyped conditions) -> Literal
+
+  # The value an upsert tried to insert into column, for insert_conflict(update:).
+  def self.excluded: (column column) -> Literal
+
+  # A Database on a new SQLite connection. Invalid options raise ArgumentError before the
+  # file is opened; a setting SQLite does not apply raises SQLiteError.
+  def self.sqlite: (String path, ?readonly: bool, ?foreign_keys: bool?, ?busy_timeout: Integer?,
+                    ?journal_mode: untyped, ?synchronous: untyped,
+                    ?statement_cache_size: Integer) -> Database
+
+  # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000".
+  def self.timestamp: (Time time) -> String
+
+  # The Time of a stored timestamp, in UTC, or nil for nil. Raises ArgumentError for text
+  # that is not a timestamp.
+  def self.time: (String? text) -> Time?
+
+  def self.asc: (column column) -> Order
+  def self.desc: (column column) -> Order
+
+  # "name" with embedded double quotes doubled. Raises ArgumentError for a Literal.
+  def self.quote: (column name) -> String
+
+  def self.qualify: (column table, column column) -> Identifier
+  def self.all_columns: (column table) -> Identifier
+
+  # An SQL function: an Identifier over columns, an Expression over values.
+  def self.function: (untyped name, *untyped args) -> (Identifier | Expression)
+
+  def self.as: (column column, column name) -> Identifier
+  def self.over: (column expression, ?partition: untyped, ?order: untyped, ?frame: untyped) -> Identifier
+
+  # A value as an SQL literal, for Dataset#sql and logs.
+  def self.literal: (untyped value) -> String
+
+  def self.blob: (String bytes) -> Blob
+
+  # The SQL type for a column type name (:integer, :string, :text, :float, :boolean, :blob,
+  # :date, :datetime). Raises ArgumentError for another.
+  def self.column_type: (Symbol type) -> String
+
+  # Registers a migration and returns it.
+  def self.migration: (Integer version, ?up: untyped, ?down: untyped) ?{ (Schema schema) -> untyped } -> Migration
+  def self.migrations: () -> Array[Migration]
+
+  # Errors
+
+  class Error < StandardError
+  end
+
+  class SQLiteError < Error
+    # The error for SQLite's message, an SQLiteError: a constraint failure or a busy
+    # database has a class of its own. Declared Error, as PostgresError.for is, since Spinel
+    # applies a return type to a class method only when every definition in the family
+    # declares the same one.
+    def self.for: (String message) -> Error
+  end
+
+  class DatabaseBusy < SQLiteError
+  end
+
+  class ConstraintViolation < SQLiteError
+  end
+
+  class UniqueConstraintViolation < ConstraintViolation
+  end
+
+  class ForeignKeyConstraintViolation < ConstraintViolation
+  end
+
+  class NotNullConstraintViolation < ConstraintViolation
+  end
+
+  class CheckConstraintViolation < ConstraintViolation
+  end
+
+  class PostgresError < Error
+    # The error for a PostgreSQL SQLSTATE and message (a constraint failure, a serialization
+    # failure, a lost connection), or a PostgresError.
+    def self.for: (String? sqlstate, untyped message, ?bad_connection: bool) -> Error
+  end
+
+  class SerializationFailure < PostgresError
+  end
+
+  class FeatureNotSupported < PostgresError
+  end
+
+  class ConnectionLost < PostgresError
+  end
+
+  class MigrationError < StandardError
+  end
+
+  # The SQLite connection: the sqlite3 gem on CRuby, libsqlite3 through FFI in a native
+  # build (or Spinel's bundled sqlite3 package with -D SPINOFF_BUNDLED_SQLITE). Failing
+  # calls raise SQLiteError.
+  class SQLite
+    INTEGER: Integer
+    FLOAT: Integer
+    TEXT: Integer
+    BLOB: Integer
+    NULL: Integer
+
+    # i is a column or bind index, an Integer. The column readers take it untyped: other
+    # classes have methods of the same names (a dialect's column_type, a table builder's
+    # float and text, a model's columns), and Spinel widens a parameter that a dynamic
+    # call of that name can reach.
+    class Statement
+      def reset: () -> self
+      def bind_int: (Integer i, Integer value) -> self
+      def bind_text: (Integer i, String value) -> self
+      def bind_float: (Integer i, Float value) -> self
+      def bind_null: (Integer i) -> self
+      def bind_blob: (Integer i, String value) -> self
+
+      # true while a row is ready.
+      def step: () -> bool
+
+      def column_count: () -> Integer
+      def column_name: (untyped i) -> String
+
+      # SQLite::INTEGER, FLOAT, TEXT, BLOB or NULL.
+      def column_type: (untyped i) -> Integer
+
+      def int: (untyped i) -> Integer
+      def float: (untyped i) -> Float
+      def text: (untyped i) -> String
+      def blob: (untyped i) -> String
+      def close: () -> void
+    end
+
+    def initialize: (String path, ?readonly: bool) -> void
+    def exec: (String sql) -> self
+    def prepare: (String sql) -> Statement
+    def last_insert_id: () -> Integer
+
+    # The rows the last statement changed.
+    def changes: () -> Integer
+
+    def close: () -> void
+  end
+
+  # A connection with a statement cache and transactions. The connection and dialect are
+  # duck-typed (SQLite, or the PostgreSQL driver), so they are untyped here.
+  class Database
+    MAX_STATEMENT_IDS: Integer
+    # Prepared statements kept per connection by default.
+    STATEMENT_CACHE_SIZE: Integer
+
+    attr_reader observer: untyped
+    attr_reader observer_errors: Integer
+    attr_reader dialect: untyped
+    attr_reader connection: untyped
+    attr_reader statement_cache_size: Integer
+
+    def initialize: (untyped connection, ?untyped dialect, ?statement_cache_size: Integer) -> void
+
+    # Changes the cap on cached statements, finalizing the least recently used ones over
+    # it. Raises ArgumentError unless size is a positive Integer.
+    def statement_cache_size=: (Integer size) -> Integer
+    # How many prepared statements the connection holds in its cache now.
+    def cached_statement_count: () -> Integer
+
+    def in_transaction?: () -> bool
+
+    # Runs the block after the outermost transaction commits, at once outside one. Raises
+    # ArgumentError without a block.
+    def after_commit: () { () -> untyped } -> nil
+
+    # Runs the block after the enclosing transaction or savepoint rolls back. Raises
+    # ArgumentError without a block.
+    def after_rollback: () { () -> untyped } -> nil
+
+    def clear_statements!: (?close_handles: bool) -> nil
+
+    # Attaches an instrumentation observer, or detaches it with nil.
+    def observer=: (untyped sink) -> untyped
+
+    def []: (untyped table) -> Dataset
+
+    # Runs SQL without rows (DDL, PRAGMA, several statements).
+    def run: (String sql) -> nil
+
+    def table_exists?: (untyped name) -> bool
+
+    # Runs the block in a transaction (a savepoint inside another) and returns its value.
+    def transaction: [T] (?immediate: bool, ?rollback: bool, ?isolation: untyped) { () -> T } -> T
+
+    # Raises the dialect's error from inside a query's row callback.
+    def close: () -> nil
+
+    # Each row's values in SELECT order.
+    def each_values: (String sql, Array[untyped] binds) { (Array[untyped] values) -> void } -> nil
+
+    # Each row as a Hash keyed by column name.
+    def each_row: (String sql, Array[untyped] binds) { (row row) -> void } -> nil
+
+    def fetch_all: (String sql, ?Array[untyped] binds) -> Array[row]
+    def fetch_values: (String sql, ?Array[untyped] binds) -> Array[Array[untyped]]
+
+    # The first column of the first row, or nil.
+    def single_value: (String sql, Array[untyped] binds) -> untyped
+
+    # Runs a statement without rows; returns the rows changed.
+    def write: (String sql, Array[untyped] binds) -> Integer
+
+    def last_insert_id: () -> Integer
+  end
+
+  # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
+  # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
+  class Dataset
+    attr_reader table: String
+
+    def where: (?untyped conditions, *untyped args) -> Dataset
+    def exclude: (untyped conditions) -> Dataset
+    def select: (*column columns) -> Dataset
+    def distinct: () -> Dataset
+    def order: (*untyped columns) -> Dataset
+    def join: (column table, Hash[untyped, untyped] conditions) -> Dataset
+    def left_join: (column table, Hash[untyped, untyped] conditions) -> Dataset
+    def reverse_order: (*column columns) -> Dataset
+    def union: (Dataset other, ?all: bool) -> Dataset
+    def with: (column name, Dataset dataset, ?args: Array[column]?, ?recursive: bool) -> Dataset
+    def with_recursive: (column name, Dataset nonrecursive, Dataset recursive, ?union_all: bool, ?args: Array[column]?) -> Dataset
+
+    # An EXISTS (SELECT ...) Literal for where or exclude.
+    def exists: () -> Literal
+
+    # count and offset are Integers or nil; untyped because ModelDataset#limit, which
+    # Spinel cannot tell apart in a dynamic call, takes them as they come.
+    def limit: (untyped count, ?untyped offset) -> Dataset
+    def offset: (Integer? count) -> Dataset
+
+    def all: () -> Array[row]
+    def each: () { (row row) -> void } -> self
+
+    # Pages by key, never OFFSET. Raises ArgumentError without a column order, with limit
+    # or offset, or for a rows_per_fetch that is not a positive Integer.
+    def paged_each: (?rows_per_fetch: Integer) { (row row) -> void } -> self
+
+    def map: [T] () { (row row) -> T } -> Array[T]
+    def as_hash: (column column) -> Hash[untyped, row]
+    def to_hash_groups: (column column) -> Hash[untyped, Array[row]]
+    def select_map: (column column) -> Array[untyped]
+    def select_rows: (*column columns) -> Array[Array[untyped]]
+    def select_hash: (column key, column value) -> Hash[untyped, untyped]
+    def select_hash_groups: (column key, column value) -> Hash[untyped, Array[untyped]]
+
+    # The first row (a row Hash), or nil. Untyped because the row comes out of a
+    # dynamically typed result.
+    def first: (?untyped conditions) -> untyped
+
+    # The last row, or the last count rows. Raises ArgumentError without an order.
+    def last: (?Integer? count) -> untyped
+
+    def count: () -> Integer
+
+    # The value of one column in the first row.
+    def get: (column column) -> untyped
+
+    # nil when no rows are selected.
+    def max: (column column) -> untyped
+    def min: (column column) -> untyped
+    def sum: (column column) -> untyped
+    def avg: (column column) -> untyped
+
+    def group: (*column columns) -> Dataset
+    def having: (String fragment, *untyped args) -> Dataset
+    def group_and_count: (*column columns) -> Dataset
+
+    def empty?: () -> bool
+    def any?: () -> bool
+    def none?: () -> bool
+
+    # Raises ArgumentError for update: without a target.
+    def insert_conflict: (?target: Array[column], ?update: Hash[untyped, untyped], ?update_where: Literal?) -> Dataset
+    def returning: (*column columns) -> Dataset
+
+    # The new row's id, nil when insert_conflict skipped it, or with returning the rows
+    # (nil with a block).
+    def insert: (Hash[untyped, untyped] values) ?{ (row row) -> void } -> untyped
+
+    # The rows inserted, or with returning the rows (nil with a block). Raises ArgumentError
+    # for a slice that is not a positive Integer.
+    def multi_insert: (Array[Hash[untyped, untyped]] hashes, ?slice: Integer?) ?{ (row row) -> void } -> untyped
+    def import: (Array[column] columns, Array[Array[untyped]] values, ?slice: Integer?) ?{ (row row) -> void } -> untyped
+
+    # The rows changed, or with returning the rows (nil with a block).
+    def update: (Hash[untyped, untyped] values) ?{ (row row) -> void } -> untyped
+    def delete: () ?{ (row row) -> void } -> untyped
+
+    def query_binds: () -> Array[untyped]
+
+    # The SELECT with ? placeholders, as it is prepared.
+    def select_sql: () -> String
+
+    # The SELECT with its values written in as literals, for reading and logs.
+    def sql: () -> String
+  end
+
+  # One numbered schema change.
+  class Migration
+    attr_reader version: Integer
+
+    # Raises ArgumentError without an up block.
+    def initialize: (Integer version, ?up: untyped, ?down: untyped) ?{ (Schema schema) -> untyped } -> void
+    def reversible?: () -> bool
+    def apply: (Schema schema) -> nil
+
+    # Raises MigrationError without a down step.
+    def revert: (Schema schema) -> nil
+  end
+
+  module Migrator
+    # Migration files in directory whose number is not among migrations.
+    def self.missing: (String directory, ?Array[Migration] migrations) -> Array[String]
+
+    # The database's schema_info version; 0 when it has none yet.
+    def self.current: (Database db) -> Integer
+
+    def self.latest: (Array[Migration] migrations) -> Integer
+    def self.ahead?: (Database db, Array[Migration] migrations) -> bool
+
+    # The version the database is at afterwards, an Integer. Raises MigrationError for a
+    # database ahead of migrations, duplicate versions or a missing down step, and
+    # ArgumentError for a negative target. The return is untyped because the dialect, which
+    # runs the migrations, is duck-typed.
+    def self.run: (Database db, Array[Migration] migrations, ?target: Integer?, ?backup: String?) -> untyped
+  end
+
+  # The columns, constraints and indexes of one CREATE TABLE.
+  class TableBuilder
+    attr_reader name: untyped
+    attr_reader indexes: Array[String]
+
+    def primary_key: (untyped columns) -> void
+    def integer: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
+    def string: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
+    def text: (column name, ?null: bool, ?default: untyped, ?unique: bool) -> void
+    def float: (column name, ?null: bool, ?default: untyped) -> void
+    def boolean: (column name, ?null: bool, ?default: untyped) -> void
+    def date: (column name, ?null: bool, ?default: untyped) -> void
+    def datetime: (column name, ?null: bool, ?default: untyped) -> void
+    def column: (column name, Symbol type, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
+    def foreign_key: (column name, column table, ?type: Symbol, ?null: bool, ?on_delete: untyped, ?unique: bool,
+                      ?primary_key: bool, ?key: untyped) -> void
+    def unique: (untyped columns) -> void
+    def check: (column name, untyped condition) -> void
+    def index: (untyped columns, ?unique: bool, ?name: untyped) -> void
+    def create_sql: () -> String
+  end
+
+  # What a migration's block receives.
+  class Schema
+    def initialize: (Database db) -> void
+    def []: (untyped table) -> Dataset
+    def run: (String sql) -> nil
+    def create_table: (column name) { (TableBuilder table) -> void } -> nil
+    def drop_table: (column name) -> nil
+    def rename_table: (column from, column to) -> nil
+    def add_column: (column table, column name, Symbol type, ?null: bool, ?default: untyped) -> nil
+    def add_foreign_key: (column table, column name, column other, ?type: Symbol, ?on_delete: untyped, ?key: untyped) -> nil
+    def set_column_allow_null: (column table, column name) -> void
+    def set_column_not_null: (column table, column name) -> void
+    def drop_column: (column table, column name) -> nil
+    def rename_column: (column table, column from, column to) -> nil
+    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped) -> nil
+    def drop_index: (column table, untyped columns, ?name: untyped) -> nil
+    def dump_sql: () -> String
+    def dump: () -> String
+
+    def self.dump_sql: (Database db) -> String
+
+    # Ruby code recreating the user tables and indexes as one migration.
+    def self.dump: (Database db) -> String
+  end
+end
