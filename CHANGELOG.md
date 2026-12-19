@@ -6,6 +6,12 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- Each connection keeps at most 256 prepared statements, least recently used first, and
+  finalizes the oldest past that. Before, it kept one per distinct SQL text until it closed,
+  so an app that wrote values into its SQL grew without limit. Change the cap with
+  `statement_cache_size:` on `Spinoff.sqlite` and `Spinoff.postgres`, or
+  `Database#statement_cache_size=`. A statement a running query is still stepping is never
+  finalized. `Database#cached_statement_count` reports the current size.
 - RBS signatures in `sig/spinoff.rbs` for the stable API (the SQLite connection and its
   statements, `Database`, `Dataset`, expressions, errors, migrations and the schema
   builder), shipped in the gem. CI validates them with `rbs`, and `bin/probe --rbs` builds

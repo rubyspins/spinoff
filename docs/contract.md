@@ -45,6 +45,7 @@ block), and the listed passing probes do not reach them.
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
+| statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
 | models | `Spinoff::Model` | ✗ refused, 7 refusals, nothing written |
 | date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 4 refusals, nothing written |
 
@@ -113,7 +114,8 @@ drivers; [test/transaction_exits_test.rb](../test/transaction_exits_test.rb) has
   (mail, HTTP) are not undone by a rollback.
 - **Ownership**: one `Database` belongs to one thread at a time and to the process that
   opened it ([connections.md](connections.md)). The depth and the statement cache are
-  per `Database`, not per thread.
+  per `Database`, not per thread. The cache keeps at most `statement_cache_size` statements
+  (256 by default), least recently used first ([connections.md](connections.md#statement-cache)).
 
 **Binds** (every query): values bind by position. A value left out is NULL, never the
 value of an earlier run of the same statement (both drivers clear bindings on reset). More

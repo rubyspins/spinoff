@@ -53,6 +53,24 @@ requests FULL on a second connection and checks the first still uses NORMAL.
 `Spinoff::Migrator.run` turns foreign keys off while migrations run and restores the
 connection's setting afterwards, also when a migration fails.
 
+## Statement cache
+
+Each connection prepares a statement once per SQL text and reuses it. It keeps at most 256,
+least recently used first; one more finalizes the oldest. A statement that a running query
+is still stepping (a nested query's outer loop) is never finalized, so the cache can pass
+the cap until that query finishes.
+
+```ruby
+db = Spinoff.sqlite("app.sqlite3", statement_cache_size: 512) # also Spinoff.postgres
+db.statement_cache_size = 64  # finalizes the oldest past 64 now
+db.cached_statement_count     # => statements held now
+```
+
+The cap must be a positive Integer, or `ArgumentError` is raised. Bind values with `?`
+instead of writing them into SQL: every distinct text is a new statement, and a cache full
+of one-off texts gets no hits. Array `where` renders `IN (?, ?, ...)`, one text per list
+length.
+
 ## fork
 
 Close every connection before forking, and open new ones in the child. SQLite's locks

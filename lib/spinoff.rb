@@ -209,10 +209,13 @@ module Spinoff
   # Each is applied before anything else runs, then read back. Invalid options raise
   # ArgumentError before the file is opened. A setting SQLite does not apply (WAL on an
   # in-memory database) raises SQLiteError, and the connection is closed first.
-  # journal_mode cannot be set on a read-only connection.
-  def self.sqlite(path, readonly: false, foreign_keys: nil, busy_timeout: nil, journal_mode: nil, synchronous: nil)
+  # journal_mode cannot be set on a read-only connection. statement_cache_size (default 256)
+  # caps the prepared statements the connection keeps; Database#statement_cache_size= changes it.
+  def self.sqlite(path, readonly: false, foreign_keys: nil, busy_timeout: nil, journal_mode: nil, synchronous: nil,
+                  statement_cache_size: Database::STATEMENT_CACHE_SIZE)
     settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous)
-    db = Database.new(SQLite.new(path, readonly: readonly))
+    Database.check_statement_cache_size(statement_cache_size)
+    db = Database.new(SQLite.new(path, readonly: readonly), Spinoff.sqlite_dialect, statement_cache_size: statement_cache_size)
     begin
       settings.apply(db)
     rescue StandardError => e
@@ -466,12 +469,16 @@ module Spinoff
 
   class Database
     MAX_STATEMENT_IDS = 1024
+    # Prepared statements kept per connection by default. The least recently used one is
+    # finalized when a new SQL text would pass the cap.
+    STATEMENT_CACHE_SIZE = 256
 
-    attr_reader :observer, :observer_errors, :dialect, :connection
+    attr_reader :observer, :observer_errors, :dialect, :connection, :statement_cache_size
 
-    def initialize(connection, dialect = Spinoff.sqlite_dialect)
+    def initialize(connection, dialect = Spinoff.sqlite_dialect, statement_cache_size: STATEMENT_CACHE_SIZE)
       @connection = connection
       @dialect = dialect
+      @statement_cache_size = Database.check_statement_cache_size(statement_cache_size)
       @depth = 0
       @commit_hooks = []
       @rollback_hooks = []
@@ -511,6 +518,22 @@ module Spinoff
       (@rollback_hooks[slot] ||= []) << block
       nil
     end
+
+    # Raises ArgumentError unless size is a positive Integer.
+    def self.check_statement_cache_size(size)
+      return size if size.is_a?(Integer) && size > 0
+      raise ArgumentError, "statement_cache_size must be a positive Integer"
+    end
+
+    # Changes the cap on cached statements, finalizing the least recently used ones over it.
+    def statement_cache_size=(size)
+      @statement_cache_size = Database.check_statement_cache_size(size)
+      evict_statements
+      size
+    end
+
+    # How many prepared statements this connection holds in its cache now.
+    def cached_statement_count = @statements.size
 
     def clear_statements!(close_handles: true)
       keys = @statements.keys
@@ -1037,13 +1060,35 @@ module Spinoff
     # is used unless a query still running further up the stack holds it (a nested query
     # with the same SQL text, from a row callback): then a temporary statement, so the
     # outer cursor keeps its place. Every acquire is paired with release in an ensure.
+    # The cache is least recently used first: a hit moves its entry to the end, and a miss
+    # that passes statement_cache_size finalizes the oldest entries no query is stepping.
     def acquire(sql)
       @dialect.prepare_for_query(self)
       return @connection.prepare(@dialect.translate_sql(sql)) if @leased[sql]
-      st = (@statements[sql] ||= @connection.prepare(@dialect.translate_sql(sql)))
+      st = @statements.delete(sql)
+      st = @connection.prepare(@dialect.translate_sql(sql)) if st.nil?
+      @statements[sql] = st
       st.reset
       @leased[sql] = true
+      evict_statements
       st
+    end
+
+    # Finalizes the least recently used cached statements until the cache fits its cap.
+    # A leased statement (a query further up the stack still stepping it) is skipped, so
+    # nested queries can hold the cache over the cap until they release.
+    def evict_statements
+      while @statements.size > @statement_cache_size
+        victim = nil
+        @statements.each_key do |sql|
+          next if @leased[sql]
+          victim = sql
+          break
+        end
+        return nil if victim.nil?
+        @statements.delete(victim).close
+      end
+      nil
     end
 
     # Acquires sql's statement and binds it, opening a query span when sink is set.
@@ -1091,11 +1136,13 @@ module Spinoff
       row
     end
 
-    # Resets the cached statement and ends its lease, or finalizes a temporary one.
+    # Resets the cached statement and ends its lease, or finalizes a temporary one. A cache
+    # that nested queries held over its cap shrinks back once their leases end.
     def release(sql, st)
       if @statements[sql] == st
         @leased.delete(sql)
         st.reset
+        evict_statements if @statements.size > @statement_cache_size
       else
         st.close
       end
