@@ -107,6 +107,13 @@ class JoinNamesTest < Minitest::Test
     assert_equal [], @messages.exclude(messages: {body: "hi"}).all
   end
 
+  def test_columns_by_table_in_reverse_order_and_group
+    joined = @messages.join(:users, id: :creator_id)
+    assert_includes joined.reverse_order(messages: [:body, :id]).sql, %(ORDER BY "messages"."body" DESC, "messages"."id" DESC)
+    assert_includes joined.group(users: :name).sql, %(GROUP BY "users"."name")
+    assert_raises(ArgumentError) { joined.max(messages: :id) }
+  end
+
   def test_a_join_with_no_condition_is_every_pair
     assert_equal 2, @messages.join(:notes, {}).count
   end

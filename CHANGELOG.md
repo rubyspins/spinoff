@@ -9,7 +9,7 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 - `create_table`, `drop_table` and `add_index` on a database, with the migrations' table
   builder: `DB.create_table(:items) { |t| t.primary_key :id }`.
 - Columns by table after a join: `where(users: {role: 0})`,
-  `select(items: :*, users: {name: :owner})`, `order(users: :name)`.
+  `select(items: :*, users: {name: :owner})`, `order(users: :name)`, `reverse_order` and `group`.
 - `join` and `left_join` take `table_alias:`, `{other_table: :column}` and SQL without binds
   as a value, and `{}` for every pair.
 - Reusable queries: `Spinoff.from(:t).where(id: Spinoff::ARG).query` (or `dataset.query`) writes
