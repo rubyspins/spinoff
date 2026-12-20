@@ -211,11 +211,14 @@ module Spinoff
   # in-memory database) raises SQLiteError, and the connection is closed first.
   # journal_mode cannot be set on a read-only connection. statement_cache_size (default 256)
   # caps the prepared statements the connection keeps; Database#statement_cache_size= changes it.
+  # write_lock is a Mutex (anything with lock and unlock) that the connections of one process
+  # to this file share; see Database#transaction.
   def self.sqlite(path, readonly: false, foreign_keys: nil, busy_timeout: nil, journal_mode: nil, synchronous: nil,
-                  statement_cache_size: Database::STATEMENT_CACHE_SIZE)
+                  statement_cache_size: Database::STATEMENT_CACHE_SIZE, write_lock: nil)
     settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous)
     Database.check_statement_cache_size(statement_cache_size)
-    db = Database.new(SQLite.new(path, readonly: readonly), Spinoff.sqlite_dialect, statement_cache_size: statement_cache_size)
+    db = Database.new(SQLite.new(path, readonly: readonly), Spinoff.sqlite_dialect, statement_cache_size: statement_cache_size,
+      write_lock: write_lock)
     begin
       settings.apply(db)
     rescue StandardError => e
@@ -475,9 +478,10 @@ module Spinoff
 
     attr_reader :observer, :observer_errors, :dialect, :connection, :statement_cache_size
 
-    def initialize(connection, dialect = Spinoff.sqlite_dialect, statement_cache_size: STATEMENT_CACHE_SIZE)
+    def initialize(connection, dialect = Spinoff.sqlite_dialect, statement_cache_size: STATEMENT_CACHE_SIZE, write_lock: nil)
       @connection = connection
       @dialect = dialect
+      @write_lock = write_lock
       @statement_cache_size = Database.check_statement_cache_size(statement_cache_size)
       @depth = 0
       @commit_hooks = []
@@ -597,16 +601,25 @@ module Spinoff
     # then writes and several processes share the file: SQLite refuses to turn a read
     # transaction into a write one ("database is locked", whatever the busy timeout) after
     # another process wrote. rollback: true always rolls back, for tests.
+    #
+    # With a write_lock, an outermost immediate transaction holds it from BEGIN until COMMIT
+    # or ROLLBACK, so the threads of a process that share it take turns: the next one begins
+    # as soon as the last ends, instead of each waiting in SQLite's busy handler, which
+    # retries on a timer. Savepoints don't take it again; other transactions don't take it.
+    # It is free again before the after_commit blocks run.
     def transaction(immediate: false, rollback: false, isolation: nil)
       depth = @depth
       savepoint = "spinoff_#{depth}"
       sink = active_observer
       notify_transaction_start(sink, depth + 1) unless sink.nil?
       outcome = "error"
+      lock = immediate && depth == 0 ? @write_lock : nil
+      lock.lock unless lock.nil?
       begin
         @dialect.prepare_for_query(self) if depth == 0
         @connection.exec(depth > 0 ? "SAVEPOINT #{savepoint}" : @dialect.begin_sql(immediate, isolation))
       rescue Exception => e # rubocop:disable Lint/RescueException
+        lock.unlock unless lock.nil?
         @dialect.after_error(self, e)
         notify_transaction_finish(sink, "error") unless sink.nil?
         raise e
@@ -638,10 +651,12 @@ module Spinoff
             committed = !rollback
             outcome = rollback ? "rollback" : "ok"
           ensure
+            lock.unlock unless lock.nil?
             notify_transaction_finish(sink, outcome) unless sink.nil?
             run_transaction_hooks(depth, committed)
           end
         else
+          lock.unlock unless lock.nil?
           notify_transaction_finish(sink, outcome) unless sink.nil?
           run_transaction_hooks(depth, committed)
         end
