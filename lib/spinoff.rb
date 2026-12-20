@@ -1149,8 +1149,13 @@ module Spinoff
       nil
     end
 
+    # The index is counted here, so it stays an Integer however binds is typed (sig/spinoff.rbs).
     def bind(st, binds)
-      binds.each_with_index { |value, i| @dialect.bind_value(st, i + 1, value) }
+      index = 0
+      binds.each do |value|
+        index += 1
+        @dialect.bind_value(st, index, value)
+      end
       nil
     end
 

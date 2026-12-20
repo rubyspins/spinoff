@@ -18,6 +18,9 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   the FFI probes with them under Spinel's `--strict-rbs` and `-DSP_RBS_CHECK`, compared
   with CRuby byte for byte. `Spinoff::Model` and the PostgreSQL driver have no
   signatures yet.
+  Bind arrays are declared `untyped`: natively, an `Array[untyped]` parameter refused an
+  Array of one type with `NoMethodError` when the connection's class was only known at run
+  time, as in an app that keeps a connection per thread in a Hash.
 - `Dataset#count` and `Migrator.current` return `.to_i` of what they read, and the SQLite
   dialect binds an Integer with `.to_i`, so native code keeps them typed. Their values are
   unchanged.
