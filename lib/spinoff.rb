@@ -588,6 +588,12 @@ module Spinoff
 
     def [](table) = Dataset.new(self, table.to_s)
 
+    # A table, its indexes and constraints without a migration, for scripts and tests:
+    #   db.create_table(:items) { |t| t.primary_key :id; t.string :name, null: false }
+    def create_table(name, &block) = Schema.new(self).create_table(name, &block)
+    def drop_table(name) = Schema.new(self).drop_table(name)
+    def add_index(table, columns, unique: false, name: nil) = Schema.new(self).add_index(table, columns, unique: unique, name: name)
+
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run(sql)
       @dialect.prepare_for_query(self)

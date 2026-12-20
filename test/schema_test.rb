@@ -87,4 +87,19 @@ class SchemaTest < Minitest::Test
       CREATE TABLE "goods" ("made_at" timestamp NOT NULL, "visible" boolean DEFAULT (1) NOT NULL, "sold_at" timestamp)
     SQL
   end
+
+  def test_a_database_creates_and_drops_tables_itself
+    @db.create_table(:pens) do |t|
+      t.primary_key :id
+      t.string :name, null: false
+      t.index :name
+    end
+    @db.add_index(:pens, [:name, :id], unique: true, name: "pens_unique")
+    assert_equal 1, @db[:pens].insert(name: "Fude")
+    indexes = @db.fetch_all("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pens' ORDER BY name", [])
+    assert_equal ["pens_name_index", "pens_unique"], indexes.map { |row| row["name"] }
+
+    @db.drop_table(:pens)
+    assert_raises(Spinoff::SQLiteError) { @db[:pens].count }
+  end
 end

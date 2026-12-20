@@ -30,7 +30,7 @@
 | `insert_conflict(:ignore)`, `insert_ignore` | `insert_conflict` with no arguments |
 | `ds.prepare(:select, :name)` with `:$arg` | `ds.where(id: Spinoff::ARG).query`, [docs/queries.md](queries.md) |
 | `Sequel.migration` files and `Sequel::Migrator` | `Spinoff.migration(n) { \|schema\| … }` in the same numbered files, an index that requires them, and `Spinoff::Migrator.run(db, Spinoff.migrations)`; continues Sequel's `schema_info`. Up only |
-| `create_table(:t) { String :name, null: false }` | `create_table(:t) { \|t\| t.string :name, null: false }` (same SQL as Sequel) |
+| `create_table(:t) { String :name, null: false }` | `create_table(:t) { \|t\| t.string :name, null: false }` (same SQL as Sequel), on the database or in a migration |
 | Rows keyed by Symbol | Rows keyed by String (`row["name"]`) |
 | `Sequel::Model`, `auto_validations`, `timestamps`, `serialization`, `dirty` | `Spinoff::Model` (`require "spinoff/model"`), [docs/models.md](models.md) |
 | `Sequel.\|({a: 1}, {b: 2})` | `Spinoff.or({a: 1}, {b: 2})` |

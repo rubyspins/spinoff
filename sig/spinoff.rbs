@@ -270,6 +270,9 @@ module Spinoff
     def observer=: (untyped sink) -> untyped
 
     def []: (untyped table) -> Dataset
+    def create_table: (column name) { (TableBuilder table) -> void } -> nil
+    def drop_table: (column name) -> nil
+    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped) -> nil
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run: (String sql) -> nil
