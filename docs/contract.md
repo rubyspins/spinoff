@@ -248,7 +248,8 @@ The gates fail if tests or compilation fail, a probe exits unsuccessfully, the C
 reference is empty or the native output differs. Deferred compiler refusals appear
 in the logs. Passing parity covers only the paths each probe exercises.
 
-CI divides each SQLite mode across six runners. Set `SPINOFF_SHARD=1/6` to run the
+CI divides each SQLite mode across two runners per OS, and runs the bundled one only on
+`main`: run it locally when a change touches that driver. Set `SPINOFF_SHARD=1/2` to run the
 first group locally. Without it, `bin/probe` runs every probe for the selected mode.
 Each mode writes to its own directory, build/ffi or build/bundled, so a CI run can keep
 both sets of outputs and compiler logs as artifacts. On Linux it compiles
