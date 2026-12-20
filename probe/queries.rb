@@ -152,5 +152,9 @@ show "untyped_receiver", [
   db.fetch_all("SELECT count(*) AS n FROM items WHERE length(name) > ?", [100])
 ]
 
+mine = items.where(name: "Pen").order(:id)
+show "exists_sql", [mine.exists_sql, mine.exists_binds, mine.any?, items.where(name: "none").empty?]
+show "exists_wrapped", [items.limit(0).any?, items.group(:kind).any?, items.where(name: "none").select(Spinoff.function(:max, :id)).any?]
+
 DB.close
 

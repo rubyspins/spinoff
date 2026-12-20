@@ -1457,9 +1457,20 @@ module Spinoff
       group(*columns).select(*(columns + [Spinoff.as(Spinoff.function(:count), :count)]))
     end
 
-    def empty? = @db.single_value("SELECT 1 FROM (#{select_sql}) AS \"_spinoff\" LIMIT 1", query_binds).nil?
+    def empty? = @db.single_value(exists_sql, exists_binds).nil?
     def any? = !empty?
     def none? = empty?
+
+    # The SQL that empty? and any? run: SELECT 1 ... LIMIT 1 on the dataset's own tables, or
+    # around the whole query where its rows are not those of its WHERE (group, having, limit,
+    # offset, union, CTE, or a selected function, which may be an aggregate).
+    def exists_sql
+      return "SELECT 1 FROM (#{select_sql}) AS \"_spinoff\" LIMIT 1" unless plain_rows?
+      "SELECT 1 FROM #{Spinoff.quote(@table)}#{@joins.join}#{where_clause} LIMIT 1"
+    end
+
+    # The values of exists_sql's placeholders.
+    def exists_binds = plain_rows? ? @binds : query_binds
 
     # An upsert for the next insert (SQLite ON CONFLICT):
     #   insert_conflict                                   # DO NOTHING
@@ -1665,6 +1676,12 @@ module Spinoff
     end
 
     private
+
+    def plain_rows?
+      return false unless @groups.empty? && @having.empty? && @limit.nil? && @offset.nil?
+      return false if @extra && !(@extra.from_sql.nil? && @extra.ctes.empty?)
+      @columns.none? { |column| column.include?("(") }
+    end
 
     def fetch_selected(columns)
       scope = select(*columns)

@@ -6,6 +6,9 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- `empty?`, `any?` and `none?` run `SELECT 1 ... LIMIT 1` on the dataset's own tables
+  (`Dataset#exists_sql`), and wrap the query only where its rows are not those of its
+  `WHERE`: group, having, limit, offset, union, CTE or a selected function.
 - `write_lock:` on `Spinoff.sqlite` and `Database.new`: a `Mutex` the connections of one
   process share. An outermost `transaction(immediate: true)` holds it from `BEGIN` to `COMMIT`, so
   threads take turns at once instead of waiting in SQLite's busy handler

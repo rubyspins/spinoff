@@ -362,6 +362,8 @@ module Spinoff
     def empty?: () -> bool
     def any?: () -> bool
     def none?: () -> bool
+    def exists_sql: () -> String
+    def exists_binds: () -> binds
 
     # Raises ArgumentError for update: without a target.
     def insert_conflict: (?target: Array[column], ?update: Hash[untyped, untyped], ?update_where: Literal?) -> Dataset
