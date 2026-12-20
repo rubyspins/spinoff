@@ -109,6 +109,9 @@ module Spinoff
 
   # "name" with embedded double quotes doubled. Raises ArgumentError for a Literal.
   def self.quote: (column name) -> String
+  def self.table_conditions: (untyped table, untyped conditions) -> Hash[untyped, untyped]
+  def self.expand_columns: (untyped list) -> untyped
+  def self.table_columns: (untyped tables) -> untyped
 
   def self.qualify: (column table, column column) -> Identifier
   def self.all_columns: (column table) -> Identifier
@@ -267,6 +270,9 @@ module Spinoff
     def observer=: (untyped sink) -> untyped
 
     def []: (untyped table) -> Dataset
+    def create_table: (column name) { (TableBuilder table) -> void } -> nil
+    def drop_table: (column name) -> nil
+    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped) -> nil
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run: (String sql) -> nil
@@ -297,18 +303,44 @@ module Spinoff
     def last_insert_id: () -> Integer
   end
 
+  # The class of ARG, which stands for a value a Query is given when it runs.
+  class Arg
+  end
+
+  ARG: Arg
+
+  def self.from: (column table) -> Dataset
+
+  # A query built once, run on any connection with a value for each ARG.
+  class Query
+    attr_reader sql: String
+
+    def initialize: (String sql, binds binds, String first_sql, String exists_sql, binds exists_binds) -> void
+    def all: (Database db, *untyped values) -> Array[row]
+    def each: (Database db, *untyped values) { (row row) -> void } -> self
+    def first: (Database db, *untyped values) -> untyped
+    def get: (Database db, *untyped values) -> untyped
+    def select_map: (Database db, *untyped values) -> Array[untyped]
+    def select_rows: (Database db, *untyped values) -> Array[Array[untyped]]
+    def count: (Database db, *untyped values) -> Integer
+    def empty?: (Database db, *untyped values) -> bool
+    def any?: (Database db, *untyped values) -> bool
+  end
+
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
     attr_reader table: String
+
+    def query: () -> Query
 
     def where: (?untyped conditions, *untyped args) -> Dataset
     def exclude: (untyped conditions) -> Dataset
     def select: (*column columns) -> Dataset
     def distinct: () -> Dataset
     def order: (*untyped columns) -> Dataset
-    def join: (column table, Hash[untyped, untyped] conditions) -> Dataset
-    def left_join: (column table, Hash[untyped, untyped] conditions) -> Dataset
+    def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
+    def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def reverse_order: (*column columns) -> Dataset
     def union: (Dataset other, ?all: bool) -> Dataset
     def with: (column name, Dataset dataset, ?args: Array[column]?, ?recursive: bool) -> Dataset
@@ -362,6 +394,8 @@ module Spinoff
     def empty?: () -> bool
     def any?: () -> bool
     def none?: () -> bool
+    def exists_sql: () -> String
+    def exists_binds: () -> binds
 
     # Raises ArgumentError for update: without a target.
     def insert_conflict: (?target: Array[column], ?update: Hash[untyped, untyped], ?update_where: Literal?) -> Dataset

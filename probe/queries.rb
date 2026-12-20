@@ -7,13 +7,12 @@ require_relative "../lib/spinoff"
 path = ARGV.fetch(0, "build/queries.db")
 File.delete(path) if File.exist?(path)
 DB = Spinoff.sqlite(path)
-DB.run(
-  "CREATE TABLE items (" \
-  "id INTEGER PRIMARY KEY AUTOINCREMENT, " \
-  "name TEXT NOT NULL UNIQUE, " \
-  "kind TEXT, " \
-  "price INTEGER)"
-)
+DB.create_table(:items) do |t|
+  t.primary_key :id
+  t.text :name, null: false, unique: true
+  t.text :kind
+  t.integer :price
+end
 
 def show(label, value) = puts("#{label}: #{value.inspect}")
 
@@ -35,7 +34,12 @@ show "upsert_import", items.insert_conflict(target: [:name], update: { price: Sp
                            .import([:name, :kind, :price], [["Pen", "write", 120], ["Nib", "write", 180]], slice: 1)
 
 # Split across SQLite bind limit (> 999 variables) inside one transaction
-DB.run("CREATE TABLE bulk (id INTEGER PRIMARY KEY, a TEXT, b INTEGER, c INTEGER)")
+DB.create_table(:bulk) do |t|
+  t.primary_key :id
+  t.text :a
+  t.integer :b
+  t.integer :c
+end
 bulk_rows = []
 i = 1
 while i <= 400
@@ -104,7 +108,11 @@ show "paged_comp", paged_comp
 show "avg", items.avg(:price)
 show "last", [items.order(:id).last["name"], items.order(:id).last(2).map { |r| r["name"] }]
 
-DB.run("CREATE TABLE tags (id INTEGER PRIMARY KEY, item_id INTEGER, label TEXT)")
+DB.create_table(:tags) do |t|
+  t.primary_key :id
+  t.integer :item_id
+  t.text :label
+end
 DB[:tags].import([:item_id, :label], [[1, "hot"], [4, "new"]])
 has_hot = DB[:tags].where("\"tags\".\"item_id\" = \"items\".\"id\"").where(label: "hot")
 show "exists", [items.where(has_hot.exists).select_map(:name), items.exclude(has_hot.exists).count]
@@ -118,7 +126,11 @@ show "union_all", u1.union(u2, all: true).order(:name).select_map(:name)
 hi = items.where("price >= ?", 150).select(:name, :kind, :price)
 show "cte", DB[:hi].with(:hi, hi).where(kind: "write").order(:price).select_map(:name)
 
-DB.run("CREATE TABLE nodes (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL)")
+DB.create_table(:nodes) do |t|
+  t.primary_key :id
+  t.integer :parent_id
+  t.text :name, null: false
+end
 DB[:nodes].import([:id, :parent_id, :name], [
   [1, nil, "root"], [2, 1, "a"], [3, 1, "b"], [4, 2, "a1"], [5, nil, "other"]
 ])
@@ -151,6 +163,51 @@ show "untyped_receiver", [
   db.fetch_values("SELECT name FROM items WHERE name = ?", ["Held"]),
   db.fetch_all("SELECT count(*) AS n FROM items WHERE length(name) > ?", [100])
 ]
+
+mine = items.where(name: "Pen").order(:id)
+show "exists_sql", [mine.exists_sql, mine.exists_binds, mine.any?, items.where(name: "none").empty?]
+show "exists_wrapped", [items.limit(0).any?, items.group(:kind).any?, items.where(name: "none").select(Spinoff.function(:max, :id)).any?]
+
+# A query built once, with no connection, then run with values.
+NAMED = Spinoff.from(:items).where(name: Spinoff::ARG).order(:id).query
+DEARER = Spinoff.from(:items).where("price > ?", 0).where("price > ? AND length(name) > ?", Spinoff::ARG, Spinoff::ARG)
+                .select(:name).order(Spinoff.lit("abs(price - ?), id", Spinoff::ARG)).query
+show "query_sql", [NAMED.sql, DEARER.sql]
+show "query_rows", [NAMED.all(DB, "Pen"), NAMED.first(DB, "Ink"), NAMED.first(DB, "none"), NAMED.count(DB, "Pen")]
+show "query_values", [NAMED.get(DB, "Pen"), NAMED.any?(DB, "Pen"), NAMED.empty?(DB, "none"), NAMED.select_map(DB, "Ink")]
+show "query_mixed", [DEARER.select_map(DB, 100, 2, 200), DEARER.select_rows(DB, 1, 3, 0).size, DEARER.any?(DB, 1, 2, 0)]
+NAMED.each(DB, "Pen") { |row| show "query_each", row["name"] }
+begin
+  NAMED.all(DB)
+rescue ArgumentError => e
+  show "query_arity", e.message
+end
+begin
+  Spinoff.from(:items).all
+rescue ArgumentError => e
+  show "query_detached", e.message
+end
+
+# Joins: aliases, columns by table, and a constant in ON.
+DB.create_table(:owners) do |t|
+  t.primary_key :id
+  t.text :name
+  t.integer :item_id
+  t.text :kind
+end
+DB[:owners].insert(name: "Aya", item_id: 1, kind: "Item")
+joined = items.join(:owners, {item_id: :id, kind: Spinoff.lit("'Item'")}, table_alias: :owner)
+              .where(owner: {name: "Aya"}, items: {id: 1})
+              .select(:price, items: [:id, :name], owner: {name: :owner_name})
+              .order(owner: :id)
+show "join_sql", joined.sql
+show "join_rows", [joined.all, joined.any?, joined.select_map(owner: :name), joined.get(items: :price)]
+left = items.left_join(:owners, item_id: :id).left_join(:bulk, id: {items: :id}).where(items: {name: ["Pen", "Ink"]})
+show "join_left", left.select({items: :name}, {owners: :name, bulk: :a}).order(items: :id).select_rows({items: :name}, {owners: :name})
+show "join_all", items.join(:owners, item_id: :id).select(owners: :*).all
+OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).where(owner: {name: Spinoff::ARG})
+               .select(items: :*).query
+show "join_query", [OWNED.first(DB, "Aya"), OWNED.any?(DB, "Aya"), OWNED.any?(DB, "Bo")]
 
 DB.close
 

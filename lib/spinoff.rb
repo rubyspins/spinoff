@@ -25,6 +25,7 @@ require_relative "spinoff/sqlite"
 require_relative "spinoff/dialect"
 require_relative "spinoff/schema"
 require_relative "spinoff/migration"
+require_relative "spinoff/query"
 
 module Spinoff
   # A column in ORDER BY, ascending or descending.
@@ -138,8 +139,36 @@ module Spinoff
       binds.concat(condition.binds)
       return "(#{condition.sql})"
     end
-    parts = condition.map { |column, value| comparison_sql(quote(column), value, binds) }
+    parts = condition.map do |column, value|
+      next condition_sql(table_conditions(column, value), binds) if value.is_a?(Hash)
+      comparison_sql(quote(column), value, binds)
+    end
     parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
+  end
+
+  # {memberships: {user_id: 1}} with its columns qualified.
+  def self.table_conditions(table, conditions)
+    qualified = {}
+    conditions.each { |column, value| qualified[qualify(table, column)] = value }
+    qualified
+  end
+
+  # select's and order's arguments with each {table => columns} Hash written out: a column, an
+  # Array of them, :* for all, or {column => name} to rename.
+  def self.expand_columns(list)
+    return list unless list.any? { |item| item.is_a?(Hash) }
+    list.flat_map { |item| item.is_a?(Hash) ? table_columns(item) : [item] }
+  end
+
+  def self.table_columns(tables)
+    tables.flat_map do |table, columns|
+      case columns
+      when :* then [all_columns(table)]
+      when Hash then columns.map { |column, name| as(qualify(table, column), name) }
+      when Array then columns.map { |column| qualify(table, column) }
+      else [qualify(table, columns)]
+      end
+    end
   end
 
   # name compared with one where value: nil, an Array, a Range, a Dataset or a plain value.
@@ -558,6 +587,12 @@ module Spinoff
     end
 
     def [](table) = Dataset.new(self, table.to_s)
+
+    # A table, its indexes and constraints without a migration, for scripts and tests:
+    #   db.create_table(:items) { |t| t.primary_key :id; t.string :name, null: false }
+    def create_table(name, &block) = Schema.new(self).create_table(name, &block)
+    def drop_table(name) = Schema.new(self).drop_table(name)
+    def add_index(table, columns, unique: false, name: nil) = Schema.new(self).add_index(table, columns, unique: unique, name: name)
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run(sql)
@@ -1219,14 +1254,17 @@ module Spinoff
     # The negation of where for a Hash: exclude(a: 1, b: 2) is NOT (a = 1 AND b = 2).
     def exclude(conditions) = filtered(conditions, true)
 
-    def select(*columns) = copy(columns: columns.map { |c| Spinoff.quote(c) })
+    # Columns of joined tables are written by table:
+    #   select(rooms: :*, memberships: [:unread_at], users: {name: :owner})
+    def select(*columns) = copy(columns: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
 
     # SELECT DISTINCT: select(:status).distinct.
     def distinct = copy(distinct: true)
 
-    # order(:name), order(:name, Spinoff.desc(:price)), order(Spinoff.lit("length(\"name\")")).
-    # Replaces any earlier order.
+    # order(:name), order(:name, Spinoff.desc(:price)), order(rooms: :name),
+    # order(Spinoff.lit("length(\"name\")")). Replaces any earlier order.
     def order(*columns)
+      columns = Spinoff.expand_columns(columns)
       binds = []
       orders = columns.map do |c|
         if c.is_a?(Literal)
@@ -1242,9 +1280,13 @@ module Spinoff
     # join(:users, id: :user_id) is INNER JOIN "users" ON ("users"."id" = "items"."user_id"):
     # each key is a column of the joined table, each value a column of the table joined
     # before it (or the dataset's own). Qualify columns the tables share:
-    #   items.join(:users, id: :user_id).select(Spinoff.all_columns(:items), Spinoff.as(Spinoff.qualify(:users, :name), :owner))
-    def join(table, conditions) = joined("INNER JOIN", table, conditions)
-    def left_join(table, conditions) = joined("LEFT JOIN", table, conditions)
+    #   items.join(:users, id: :user_id).select(items: :*, users: {name: :owner})
+    # A value may name an earlier table, {users: :id}, or be SQL without binds, for a
+    # constant: {kind: Spinoff.lit("'Message'")}. table_alias: names the joined table, as
+    # join(:users, {id: :author_id}, table_alias: :author). options is a positional Hash, as
+    # in Sequel, so that braceless conditions stay conditions.
+    def join(table, conditions, options = {}) = joined("INNER JOIN", table, conditions, options)
+    def left_join(table, conditions, options = {}) = joined("LEFT JOIN", table, conditions, options)
 
     # reverse_order(:day, :id) is order(Spinoff.desc(:day), Spinoff.desc(:id)).
     def reverse_order(*columns)
@@ -1291,11 +1333,11 @@ module Spinoff
     def offset(count) = copy(offset: count)
 
     def all
-      @db.fetch_all(select_sql, query_binds)
+      db.fetch_all(select_sql, query_binds)
     end
 
     def each(&block)
-      @db.each_row(select_sql, query_binds, &block)
+      db.each_row(select_sql, query_binds, &block)
       self
     end
 
@@ -1374,7 +1416,7 @@ module Spinoff
     def as_hash(column)
       key = column.to_s
       rows = {}
-      @db.fetch_all(select_sql, query_binds).each { |row| rows[row[key]] = row }
+      db.fetch_all(select_sql, query_binds).each { |row| rows[row[key]] = row }
       rows
     end
 
@@ -1382,7 +1424,7 @@ module Spinoff
     def to_hash_groups(column)
       key = column.to_s
       groups = {}
-      @db.fetch_all(select_sql, query_binds).each { |row| (groups[row[key]] ||= []) << row }
+      db.fetch_all(select_sql, query_binds).each { |row| (groups[row[key]] ||= []) << row }
       groups
     end
 
@@ -1416,7 +1458,7 @@ module Spinoff
     # The first row, or nil: first, first(slug: "pen").
     def first(conditions = nil)
       return where(conditions).first unless conditions.nil?
-      @db.fetch_all(limit(1).select_sql, query_binds).first
+      db.fetch_all(limit(1).select_sql, query_binds).first
     end
 
     # The last row (or last count rows, in reverse order), inverting the dataset's order.
@@ -1434,10 +1476,10 @@ module Spinoff
       copy(orders: flipped.map { |s| s.to_sql }, order_items: flipped)
     end
 
-    def count = @db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds).to_i
+    def count = db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds).to_i
 
     # The value of one column in the first row.
-    def get(column) = @db.single_value(select(column).limit(1).select_sql, query_binds)
+    def get(column) = db.single_value(select(column).limit(1).select_sql, query_binds)
 
     # Aggregates over the rows this dataset selects: nil when there are none.
     def max(column) = aggregate("max", column)
@@ -1457,9 +1499,20 @@ module Spinoff
       group(*columns).select(*(columns + [Spinoff.as(Spinoff.function(:count), :count)]))
     end
 
-    def empty? = @db.single_value("SELECT 1 FROM (#{select_sql}) AS \"_spinoff\" LIMIT 1", query_binds).nil?
+    def empty? = db.single_value(exists_sql, exists_binds).nil?
     def any? = !empty?
     def none? = empty?
+
+    # The SQL that empty? and any? run: SELECT 1 ... LIMIT 1 on the dataset's own tables, or
+    # around the whole query where its rows are not those of its WHERE (group, having, limit,
+    # offset, union, CTE, or a selected function, which may be an aggregate).
+    def exists_sql
+      return "SELECT 1 FROM (#{select_sql}) AS \"_spinoff\" LIMIT 1" unless plain_rows?
+      "SELECT 1 FROM #{Spinoff.quote(@table)}#{@joins.join}#{where_clause} LIMIT 1"
+    end
+
+    # The values of exists_sql's placeholders.
+    def exists_binds = plain_rows? ? @binds : query_binds
 
     # An upsert for the next insert (SQLite ON CONFLICT):
     #   insert_conflict                                   # DO NOTHING
@@ -1504,7 +1557,7 @@ module Spinoff
       sql << conflict_sql(binds) if @conflict
       ret = @extra&.returning
       return returning_rows(sql, binds, ret, &block) if ret
-      @db.dialect.insert(@db, @table, sql, binds)
+      db.dialect.insert(@db, @table, sql, binds)
     end
 
     # Inserts many rows from an Array of Hashes in one transaction, automatically splitting
@@ -1561,7 +1614,7 @@ module Spinoff
       col_count = columns.length
       conflict_binds = []
       conflict_clause = @conflict ? conflict_sql(conflict_binds) : ""
-      max_binds = @db.dialect.max_bind_variables - conflict_binds.length
+      max_binds = db.dialect.max_bind_variables - conflict_binds.length
       if max_binds < 1
         raise ArgumentError, "too many conflict bind variables for dialect limit"
       end
@@ -1569,7 +1622,7 @@ module Spinoff
       suffix = ret ? "#{conflict_clause} RETURNING #{ret}" : conflict_clause
       total = 0
       returned = ret && block.nil? ? [] : nil
-      @db.transaction do
+      db.transaction do
         batch_tuples = []
         batch_binds = []
         values.each do |row|
@@ -1608,7 +1661,7 @@ module Spinoff
       sql = "UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}"
       ret = @extra&.returning
       return returning_rows(sql, binds + @binds, ret, &block) if ret
-      @db.write(sql, binds + @binds)
+      db.write(sql, binds + @binds)
     end
 
     # Deletes the rows this dataset selects; returns how many, or the returned rows when
@@ -1619,7 +1672,14 @@ module Spinoff
       sql = "DELETE FROM #{Spinoff.quote(@table)}#{where_clause}"
       ret = @extra&.returning
       return returning_rows(sql, @binds, ret, &block) if ret
-      @db.write(sql, @binds)
+      db.write(sql, @binds)
+    end
+
+    # The dataset as a Query, its SQL written once (lib/spinoff/query.rb). Values given as
+    # Spinoff::ARG are taken when it runs.
+    def query
+      raise ArgumentError, "limit and offset are written into a query's SQL: give Integers" unless whole?(@limit) && whole?(@offset)
+      Query.new(select_sql, query_binds, limit(1).select_sql, exists_sql, exists_binds)
     end
 
     # The binds of the SELECT: CTE's, FROM's, WHERE's, HAVING's, then ORDER BY's.
@@ -1642,7 +1702,7 @@ module Spinoff
       sql << " HAVING #{@having.join(" AND ")}" unless @having.empty?
       sql << " ORDER BY #{@orders.join(", ")}" unless @orders.empty?
       sql << " LIMIT #{@limit}" if @limit
-      sql << @db.dialect.offset_without_limit_sql if @offset && !@limit
+      sql << db.dialect.offset_without_limit_sql if @offset && !@limit
       sql << " OFFSET #{@offset}" if @offset
       sql
     end
@@ -1661,18 +1721,28 @@ module Spinoff
     def sql
       i = -1
       binds = query_binds
-      select_sql.gsub("?") { @db.dialect.literal(binds[i += 1]) }
+      select_sql.gsub("?") { db.dialect.literal(binds[i += 1]) }
     end
 
     private
 
+    def db = @db || raise(ArgumentError, "a dataset from Spinoff.from has no connection: run its query")
+
+    def whole?(number) = number.nil? || number.is_a?(Integer)
+
+    def plain_rows?
+      return false unless @groups.empty? && @having.empty? && @limit.nil? && @offset.nil?
+      return false if @extra && !(@extra.from_sql.nil? && @extra.ctes.empty?)
+      @columns.none? { |column| column.include?("(") }
+    end
+
     def fetch_selected(columns)
       scope = select(*columns)
-      @db.fetch_values(scope.select_sql, scope.query_binds)
+      db.fetch_values(scope.select_sql, scope.query_binds)
     end
 
     def aggregate(function, column)
-      @db.single_value("SELECT #{function}(#{Spinoff.quote(column)}) FROM (#{select_sql}) AS \"_spinoff\"", query_binds)
+      db.single_value("SELECT #{function}(#{Spinoff.quote(column)}) FROM (#{select_sql}) AS \"_spinoff\"", query_binds)
     end
 
     def conflict_sql(binds)
@@ -1689,14 +1759,29 @@ module Spinoff
       sql
     end
 
-    def joined(kind, table, conditions)
+    def joined(kind, table, conditions, options)
+      unknown = options.keys - [:table_alias]
+      raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
+      name = options[:table_alias] || table
       on = conditions.map do |column, other|
-        joined_column = column.is_a?(Identifier) ? column.sql : Spinoff.qualify(table, column).sql
-        other_column = other.is_a?(Identifier) ? other.sql : Spinoff.qualify(@last_table, other).sql
-        "#{joined_column} = #{other_column}"
+        joined_column = column.is_a?(Identifier) ? column.sql : Spinoff.qualify(name, column).sql
+        "#{joined_column} = #{join_value_sql(other)}"
       end
-      join = " #{kind} #{Spinoff.quote(table)} ON (#{on.join(" AND ")})"
-      copy(joins: @joins + [join], last_table: table.to_s)
+      target = options[:table_alias] ? "#{Spinoff.quote(table)} AS #{Spinoff.quote(name)}" : Spinoff.quote(table)
+      join = " #{kind} #{target} ON (#{on.empty? ? "1 = 1" : on.join(" AND ")})"
+      copy(joins: @joins + [join], last_table: name.to_s)
+    end
+
+    # The right side of a join condition: a column of the table before, or as written.
+    def join_value_sql(value)
+      case value
+      when Identifier then value.sql
+      when Literal
+        raise ArgumentError, "a join condition takes no binds: put #{value.sql} in where" unless value.binds.empty?
+        value.sql
+      when Hash then value.map { |table, column| Spinoff.qualify(table, column).sql }.join
+      else Spinoff.qualify(@last_table, value).sql
+      end
     end
 
     def refuse_joined(action)
@@ -1733,15 +1818,15 @@ module Spinoff
       binds = conflict_binds.empty? ? batch_binds : batch_binds + conflict_binds
       if ret
         if block.nil?
-          rows = @db.fetch_all(sql, binds)
+          rows = db.fetch_all(sql, binds)
           returned.concat(rows)
           rows.length
         else
-          @db.each_row(sql, binds, &block)
+          db.each_row(sql, binds, &block)
           0
         end
       else
-        @db.write(sql, binds)
+        db.write(sql, binds)
       end
     end
 
@@ -1770,8 +1855,8 @@ module Spinoff
 
     def returning_rows(sql, binds, ret, &block)
       full_sql = "#{sql} RETURNING #{ret}"
-      return @db.fetch_all(full_sql, binds) if block.nil?
-      @db.each_row(full_sql, binds, &block)
+      return db.fetch_all(full_sql, binds) if block.nil?
+      db.each_row(full_sql, binds, &block)
       nil
     end
 

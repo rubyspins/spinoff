@@ -1,0 +1,41 @@
+# Reusable queries
+
+A dataset copies itself and writes its SQL again on every `where`, and it holds one
+connection. For a query that runs often, build it once, with `Spinoff::ARG` for each value it
+is given later:
+
+```ruby
+MEMBER = Spinoff.from(:memberships).where(room_id: Spinoff::ARG, user_id: Spinoff::ARG).query
+
+MEMBER.any?(db, room_id, user_id)
+```
+
+`Spinoff.from(:table)` is a dataset on no connection; `db[:table]...query` works too. The
+query keeps its SQL text, takes the connection first and then one value for each `ARG`, in
+the order of the placeholders in the SQL (`WHERE` before `ORDER BY`). It can be a constant
+shared by threads that each hold their own connection, and each connection prepares it once.
+
+| Method | Returns |
+| --- | --- |
+| `all(db, *values)`, `each(db, *values) { \|row\| }` | rows as Hashes |
+| `first(db, *values)` | the first row, or `nil` |
+| `get(db, *values)` | the first column of the first row, or `nil` |
+| `select_map(db, *values)`, `select_rows(db, *values)` | the first column, or every row as an Array |
+| `count`, `any?`, `empty?` | as on a dataset |
+
+`ARG` stands where a value is bound: in a `where` Hash, a `where` or `Spinoff.lit` fragment, an
+expression, an array. `limit` and `offset` are part of the SQL, so they take Integers. A
+query's `where(name: Spinoff::ARG)` is `name = ?`, so giving it `nil` matches nothing: ask
+for `IS NULL` with `where(name: nil)`. For a list of any length, bind it as one value:
+
+```ruby
+Spinoff.from(:users).where(Spinoff.lit("\"id\" IN (SELECT value FROM json_each(?))", Spinoff::ARG)).query
+```
+
+## Why it looks like this
+
+Sequel's prepared statements name their arguments (`:$id`) and define a method for each at run
+time. Spinel compiles no `define_method`, `method_missing` or computed `send`, and a positional
+value needs no lookup by name, so a query is a plain object with plain methods. The connection
+is an argument, not state, so one object serves every thread and no wrapper is made per call.
+Writes have no query form: use a dataset, or `db.write(sql, binds)`.

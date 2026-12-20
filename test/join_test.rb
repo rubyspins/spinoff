@@ -4,9 +4,21 @@ require_relative "../lib/spinoff"
 class JoinTest < Minitest::Test
   def setup
     @db = Spinoff.sqlite(":memory:")
-    @db.run("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    @db.run("CREATE TABLE tracks (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, visibility TEXT, created_at INTEGER)")
-    @db.run("CREATE TABLE plays (track_id INTEGER, n INTEGER)")
+    @db.create_table(:users) do |t|
+      t.primary_key :id
+      t.text :name
+    end
+    @db.create_table(:tracks) do |t|
+      t.primary_key :id
+      t.integer :user_id
+      t.text :title
+      t.text :visibility
+      t.integer :created_at
+    end
+    @db.create_table(:plays) do |t|
+      t.integer :track_id
+      t.integer :n
+    end
     @db[:users].insert(name: "Aya")
     @db[:users].insert(name: "Ben")
     @db[:tracks].insert(user_id: 1, title: "Adagio", visibility: "public", created_at: 10)
@@ -42,5 +54,60 @@ class JoinTest < Minitest::Test
     joined = @tracks.join(:users, id: :user_id)
     assert_raises(ArgumentError) { joined.update(title: "x") }
     assert_raises(ArgumentError) { joined.delete }
+  end
+end
+
+# Aliases, columns named by table, and constants in ON.
+class JoinNamesTest < Minitest::Test
+  def setup
+    @db = Spinoff.sqlite(":memory:")
+    @db.create_table(:users) do |t|
+      t.primary_key :id
+      t.text :name
+      t.integer :role
+    end
+    @db.create_table(:messages) do |t|
+      t.primary_key :id
+      t.integer :creator_id
+      t.text :body
+    end
+    @db.create_table(:notes) do |t|
+      t.text :kind
+      t.integer :record_id
+      t.text :text
+    end
+    @db[:users].insert(name: "Aya", role: 0)
+    @db[:messages].insert(creator_id: 1, body: "hi")
+    @db[:notes].insert(kind: "Message", record_id: 1, text: "kept")
+    @db[:notes].insert(kind: "Room", record_id: 1, text: "other")
+    @messages = @db[:messages]
+  end
+
+  def test_an_alias_names_the_joined_table
+    dataset = @messages.join(:users, {id: :creator_id}, table_alias: :author)
+                       .where(author: {role: 0})
+                       .select(messages: :*, author: {name: :author_name})
+    assert_equal %(SELECT "messages".*, "author"."name" AS "author_name" FROM "messages" ) +
+                 %(INNER JOIN "users" AS "author" ON ("author"."id" = "messages"."creator_id") ) +
+                 %(WHERE (("author"."role" = 0))), dataset.sql
+    assert_equal "Aya", dataset.first["author_name"]
+  end
+
+  def test_on_takes_a_constant_and_an_earlier_table
+    dataset = @messages.join(:users, id: :creator_id)
+                       .left_join(:notes, kind: Spinoff.lit("'Message'"), record_id: {messages: :id})
+    assert_equal [["hi", "Aya", "kept"]],
+                 dataset.select_rows({messages: :body}, {users: :name, notes: :text})
+    assert_raises(ArgumentError) { @messages.join(:notes, kind: Spinoff.lit("?", "Message")) }
+    assert_raises(ArgumentError) { @messages.join(:notes, {record_id: :id}, as: :n) }
+  end
+
+  def test_columns_by_table_in_order_and_exclude
+    assert_equal ["hi"], @messages.join(:users, id: :creator_id).order(users: [:name, :id]).select_map(messages: :body)
+    assert_equal [], @messages.exclude(messages: {body: "hi"}).all
+  end
+
+  def test_a_join_with_no_condition_is_every_pair
+    assert_equal 2, @messages.join(:notes, {}).count
   end
 end
