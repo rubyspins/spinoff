@@ -262,6 +262,7 @@ module Spinoff
       when Float then st.bind_float(index, value)
       when Time then st.bind_text(index, Postgres.format_time(value))
       when Blob then st.bind_blob(index, value.bytes)
+      when Arg then raise ArgumentError, "Spinoff::ARG has no value here: build the dataset's query and give it one"
       else st.bind_text(index, value.to_s)
       end
       nil

@@ -299,8 +299,33 @@ module Spinoff
 
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
+  class Arg
+  end
+
+  ARG: Arg
+
+  def self.from: (column table) -> Dataset
+
+  # A query built once, run on any connection with a value for each ARG.
+  class Query
+    attr_reader sql: String
+
+    def initialize: (String sql, binds binds, String first_sql, String exists_sql, binds exists_binds) -> void
+    def all: (Database db, *untyped values) -> Array[row]
+    def each: (Database db, *untyped values) { (row row) -> void } -> self
+    def first: (Database db, *untyped values) -> untyped
+    def get: (Database db, *untyped values) -> untyped
+    def select_map: (Database db, *untyped values) -> Array[untyped]
+    def select_rows: (Database db, *untyped values) -> Array[Array[untyped]]
+    def count: (Database db, *untyped values) -> Integer
+    def empty?: (Database db, *untyped values) -> bool
+    def any?: (Database db, *untyped values) -> bool
+  end
+
   class Dataset
     attr_reader table: String
+
+    def query: () -> Query
 
     def where: (?untyped conditions, *untyped args) -> Dataset
     def exclude: (untyped conditions) -> Dataset

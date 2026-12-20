@@ -156,5 +156,25 @@ mine = items.where(name: "Pen").order(:id)
 show "exists_sql", [mine.exists_sql, mine.exists_binds, mine.any?, items.where(name: "none").empty?]
 show "exists_wrapped", [items.limit(0).any?, items.group(:kind).any?, items.where(name: "none").select(Spinoff.function(:max, :id)).any?]
 
+# A query built once, with no connection, then run with values.
+NAMED = Spinoff.from(:items).where(name: Spinoff::ARG).order(:id).query
+DEARER = Spinoff.from(:items).where("price > ?", 0).where("price > ? AND length(name) > ?", Spinoff::ARG, Spinoff::ARG)
+                .select(:name).order(Spinoff.lit("abs(price - ?), id", Spinoff::ARG)).query
+show "query_sql", [NAMED.sql, DEARER.sql]
+show "query_rows", [NAMED.all(DB, "Pen"), NAMED.first(DB, "Ink"), NAMED.first(DB, "none"), NAMED.count(DB, "Pen")]
+show "query_values", [NAMED.get(DB, "Pen"), NAMED.any?(DB, "Pen"), NAMED.empty?(DB, "none"), NAMED.select_map(DB, "Ink")]
+show "query_mixed", [DEARER.select_map(DB, 100, 2, 200), DEARER.select_rows(DB, 1, 3, 0).size, DEARER.any?(DB, 1, 2, 0)]
+NAMED.each(DB, "Pen") { |row| show "query_each", row["name"] }
+begin
+  NAMED.all(DB)
+rescue ArgumentError => e
+  show "query_arity", e.message
+end
+begin
+  Spinoff.from(:items).all
+rescue ArgumentError => e
+  show "query_detached", e.message
+end
+
 DB.close
 

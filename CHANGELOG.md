@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- Reusable queries: `Spinoff.from(:t).where(id: Spinoff::ARG).query` (or `dataset.query`) writes
+  the SQL once, and runs on any connection with values: `all`, `each`, `first`, `get`,
+  `select_map`, `select_rows`, `count`, `any?` and `empty?`. It can be a constant shared by
+  threads that each hold their own connection ([docs/queries.md](docs/queries.md)).
 - `empty?`, `any?` and `none?` run `SELECT 1 ... LIMIT 1` on the dataset's own tables
   (`Dataset#exists_sql`), and wrap the query only where its rows are not those of its
   `WHERE`: group, having, limit, offset, union, CTE or a selected function.
