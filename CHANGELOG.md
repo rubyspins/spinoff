@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- `write_lock:` on `Spinoff.sqlite` and `Database.new`: a `Mutex` the connections of one
+  process share. An outermost `transaction(immediate: true)` holds it from `BEGIN` to `COMMIT`, so
+  threads take turns at once instead of waiting in SQLite's busy handler
+  ([docs/concurrency.md](docs/concurrency.md)).
 - Each connection keeps at most 256 prepared statements, least recently used first, and
   finalizes the oldest past that. Before, it kept one per distinct SQL text until it closed,
   so an app that wrote values into its SQL grew without limit. Change the cap with

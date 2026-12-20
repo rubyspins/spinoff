@@ -20,6 +20,26 @@ error classes and the bounded waits.
   and persists in the file. Under the default rollback journal, a read blocks every
   writer's COMMIT.
 
+## Threads of one process
+
+Give each thread its own connection, and let them share a `write_lock:`: a `Mutex`, or
+anything else with `lock` and `unlock`. Use one per database file and process, made before
+the threads start:
+
+```ruby
+WRITES = Mutex.new
+db = Spinoff.sqlite(path, busy_timeout: 2000, write_lock: WRITES) # in each thread
+db.transaction(immediate: true) { ... }
+```
+
+An outermost `transaction(immediate: true)` holds the lock from `BEGIN` until `COMMIT` or
+`ROLLBACK`, so the next thread begins as soon as the last one ends. Without it, every
+thread waits in SQLite's busy handler, which sleeps and retries on a timer, and SQLite's
+lock sits idle between them. Savepoints inside don't take the lock again, other writes
+don't take it at all, and it is free before `after_commit` blocks run. Other processes are
+still kept apart by SQLite alone, so keep the busy timeout. Spinoff never makes the lock
+itself: a `Mutex` would link Spinel's threaded runtime into apps that have no threads.
+
 ## The error
 
 `Spinoff::DatabaseBusy` (a `Spinoff::SQLiteError`, message `database is locked`) means

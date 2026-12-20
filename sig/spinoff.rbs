@@ -95,7 +95,7 @@ module Spinoff
   # file is opened; a setting SQLite does not apply raises SQLiteError.
   def self.sqlite: (String path, ?readonly: bool, ?foreign_keys: bool?, ?busy_timeout: Integer?,
                     ?journal_mode: untyped, ?synchronous: untyped,
-                    ?statement_cache_size: Integer) -> Database
+                    ?statement_cache_size: Integer, ?write_lock: untyped) -> Database
 
   # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000".
   def self.timestamp: (Time time) -> String
@@ -243,7 +243,7 @@ module Spinoff
     attr_reader connection: untyped
     attr_reader statement_cache_size: Integer
 
-    def initialize: (untyped connection, ?untyped dialect, ?statement_cache_size: Integer) -> void
+    def initialize: (untyped connection, ?untyped dialect, ?statement_cache_size: Integer, ?write_lock: untyped) -> void
 
     # Changes the cap on cached statements, finalizing the least recently used ones over
     # it. Raises ArgumentError unless size is a positive Integer.
