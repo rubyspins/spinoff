@@ -58,8 +58,11 @@ writers = Array.new(4) do |t|
     # Opening a WAL file while another connection commits, or closing one (it tries a
     # checkpoint), can refuse a writer before the lock is ever reached. So the timeout is 0
     # only between every writer being open and every writer being done.
-    db = Spinoff.sqlite(path, busy_timeout: 3000, write_lock: lock)
-    opened << t
+    begin
+      db = Spinoff.sqlite(path, busy_timeout: 3000, write_lock: lock)
+    ensure
+      opened << t
+    end
     go.pop
     db.run("PRAGMA busy_timeout = 0")
     25.times do |n|
@@ -69,10 +72,11 @@ writers = Array.new(4) do |t|
         db.transaction { db[:notes].insert(body: "#{t}-#{n} again") } # a savepoint
       end
     end
+    "writer #{t} committed"
+  ensure
     done << t
     closing.pop
-    db.close
-    "writer #{t} committed"
+    db&.close
   end
 end
 4.times { opened.pop }
