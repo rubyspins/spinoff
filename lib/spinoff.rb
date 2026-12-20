@@ -337,6 +337,7 @@ module Spinoff
   # "name" with embedded double quotes doubled.
   def self.quote(name)
     return name.sql if name.is_a?(Identifier)
+    raise ArgumentError, "not a column name: #{name.inspect}" if name.is_a?(Hash)
     raise ArgumentError, "an SQL literal is not a column here: #{name.sql}" if name.is_a?(Literal)
     "\"#{name.to_s.gsub("\"", "\"\"")}\""
   end
@@ -1290,7 +1291,7 @@ module Spinoff
 
     # reverse_order(:day, :id) is order(Spinoff.desc(:day), Spinoff.desc(:id)).
     def reverse_order(*columns)
-      items = columns.map { |c| Spinoff.desc(c) }
+      items = Spinoff.expand_columns(columns).map { |c| Spinoff.desc(c) }
       copy(orders: items.map { |c| c.to_sql }, order_binds: [], order_items: items)
     end
 
@@ -1488,7 +1489,7 @@ module Spinoff
     def avg(column) = aggregate("avg", column)
 
     # group(:day) is GROUP BY "day"; having("count(*) > ?", 1) filters the groups.
-    def group(*columns) = copy(groups: columns.map { |c| Spinoff.quote(c) })
+    def group(*columns) = copy(groups: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
 
     def having(fragment, *args)
       copy(having: @having + ["(#{fragment})"], having_binds: @having_binds + args)

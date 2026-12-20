@@ -54,7 +54,7 @@ a column of the joined table, each value a column of the table before it, or of 
 same, and `table_alias:` names the joined table (the conditions then need braces).
 
 Once tables are joined, a Hash names whose column it is, in `where`, `exclude`, `select`,
-`order` and the column readers:
+`order`, `reverse_order`, `group` and the column readers:
 
 ```ruby
 items.join(:users, {id: :owner_id}, table_alias: :owner)
