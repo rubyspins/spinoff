@@ -36,7 +36,8 @@ for native models. docs/contract.md lists the exact bundled subset. The two mode
 build/ffi and build/bundled, so both sets of outputs survive a run of the other.
 
 CI runs the tests and the CRuby side of the probe on Ruby 3.3, 3.4 and 4.0, and both
-native modes on macOS arm64 and Linux amd64 (`.github/workflows/ci.yml`). CI checks the compiler revision and
+native modes on macOS arm64 and Linux amd64 (`.github/workflows/ci.yml`), the bundled one
+only after a merge to `main`. CI checks the compiler revision and
 archives each driver’s text output and compiler logs separately. Run both modes locally
 before a release.
 
