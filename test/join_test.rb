@@ -44,3 +44,46 @@ class JoinTest < Minitest::Test
     assert_raises(ArgumentError) { joined.delete }
   end
 end
+
+# Aliases, columns named by table, and constants in ON.
+class JoinNamesTest < Minitest::Test
+  def setup
+    @db = Spinoff.sqlite(":memory:")
+    @db.run("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, role INTEGER)")
+    @db.run("CREATE TABLE messages (id INTEGER PRIMARY KEY, creator_id INTEGER, body TEXT)")
+    @db.run("CREATE TABLE notes (kind TEXT, record_id INTEGER, text TEXT)")
+    @db[:users].insert(name: "Aya", role: 0)
+    @db[:messages].insert(creator_id: 1, body: "hi")
+    @db[:notes].insert(kind: "Message", record_id: 1, text: "kept")
+    @db[:notes].insert(kind: "Room", record_id: 1, text: "other")
+    @messages = @db[:messages]
+  end
+
+  def test_an_alias_names_the_joined_table
+    dataset = @messages.join(:users, {id: :creator_id}, table_alias: :author)
+                       .where(author: {role: 0})
+                       .select(messages: :*, author: {name: :author_name})
+    assert_equal %(SELECT "messages".*, "author"."name" AS "author_name" FROM "messages" ) +
+                 %(INNER JOIN "users" AS "author" ON ("author"."id" = "messages"."creator_id") ) +
+                 %(WHERE (("author"."role" = 0))), dataset.sql
+    assert_equal "Aya", dataset.first["author_name"]
+  end
+
+  def test_on_takes_a_constant_and_an_earlier_table
+    dataset = @messages.join(:users, id: :creator_id)
+                       .left_join(:notes, kind: Spinoff.lit("'Message'"), record_id: {messages: :id})
+    assert_equal [["hi", "Aya", "kept"]],
+                 dataset.select_rows({messages: :body}, {users: :name, notes: :text})
+    assert_raises(ArgumentError) { @messages.join(:notes, kind: Spinoff.lit("?", "Message")) }
+    assert_raises(ArgumentError) { @messages.join(:notes, {record_id: :id}, as: :n) }
+  end
+
+  def test_columns_by_table_in_order_and_exclude
+    assert_equal ["hi"], @messages.join(:users, id: :creator_id).order(users: [:name, :id]).select_map(messages: :body)
+    assert_equal [], @messages.exclude(messages: {body: "hi"}).all
+  end
+
+  def test_a_join_with_no_condition_is_every_pair
+    assert_equal 2, @messages.join(:notes, {}).count
+  end
+end

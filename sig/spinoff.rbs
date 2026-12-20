@@ -109,6 +109,9 @@ module Spinoff
 
   # "name" with embedded double quotes doubled. Raises ArgumentError for a Literal.
   def self.quote: (column name) -> String
+  def self.table_conditions: (untyped table, untyped conditions) -> Hash[untyped, untyped]
+  def self.expand_columns: (untyped list) -> untyped
+  def self.table_columns: (untyped tables) -> untyped
 
   def self.qualify: (column table, column column) -> Identifier
   def self.all_columns: (column table) -> Identifier
@@ -332,8 +335,8 @@ module Spinoff
     def select: (*column columns) -> Dataset
     def distinct: () -> Dataset
     def order: (*untyped columns) -> Dataset
-    def join: (column table, Hash[untyped, untyped] conditions) -> Dataset
-    def left_join: (column table, Hash[untyped, untyped] conditions) -> Dataset
+    def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
+    def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def reverse_order: (*column columns) -> Dataset
     def union: (Dataset other, ?all: bool) -> Dataset
     def with: (column name, Dataset dataset, ?args: Array[column]?, ?recursive: bool) -> Dataset

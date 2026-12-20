@@ -176,5 +176,21 @@ rescue ArgumentError => e
   show "query_detached", e.message
 end
 
+# Joins: aliases, columns by table, and a constant in ON.
+DB.run("CREATE TABLE owners (id INTEGER PRIMARY KEY, name TEXT, item_id INTEGER, kind TEXT)")
+DB[:owners].insert(name: "Aya", item_id: 1, kind: "Item")
+joined = items.join(:owners, {item_id: :id, kind: Spinoff.lit("'Item'")}, table_alias: :owner)
+              .where(owner: {name: "Aya"}, items: {id: 1})
+              .select(:price, items: [:id, :name], owner: {name: :owner_name})
+              .order(owner: :id)
+show "join_sql", joined.sql
+show "join_rows", [joined.all, joined.any?, joined.select_map(owner: :name), joined.get(items: :price)]
+left = items.left_join(:owners, item_id: :id).left_join(:bulk, id: {items: :id}).where(items: {name: ["Pen", "Ink"]})
+show "join_left", left.select({items: :name}, {owners: :name, bulk: :a}).order(items: :id).select_rows({items: :name}, {owners: :name})
+show "join_all", items.join(:owners, item_id: :id).select(owners: :*).all
+OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).where(owner: {name: Spinoff::ARG})
+               .select(items: :*).query
+show "join_query", [OWNED.first(DB, "Aya"), OWNED.any?(DB, "Aya"), OWNED.any?(DB, "Bo")]
+
 DB.close
 

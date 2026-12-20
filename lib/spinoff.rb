@@ -139,8 +139,36 @@ module Spinoff
       binds.concat(condition.binds)
       return "(#{condition.sql})"
     end
-    parts = condition.map { |column, value| comparison_sql(quote(column), value, binds) }
+    parts = condition.map do |column, value|
+      next condition_sql(table_conditions(column, value), binds) if value.is_a?(Hash)
+      comparison_sql(quote(column), value, binds)
+    end
     parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
+  end
+
+  # {memberships: {user_id: 1}} with its columns qualified.
+  def self.table_conditions(table, conditions)
+    qualified = {}
+    conditions.each { |column, value| qualified[qualify(table, column)] = value }
+    qualified
+  end
+
+  # select's and order's arguments with each {table => columns} Hash written out: a column, an
+  # Array of them, :* for all, or {column => name} to rename.
+  def self.expand_columns(list)
+    return list unless list.any? { |item| item.is_a?(Hash) }
+    list.flat_map { |item| item.is_a?(Hash) ? table_columns(item) : [item] }
+  end
+
+  def self.table_columns(tables)
+    tables.flat_map do |table, columns|
+      case columns
+      when :* then [all_columns(table)]
+      when Hash then columns.map { |column, name| as(qualify(table, column), name) }
+      when Array then columns.map { |column| qualify(table, column) }
+      else [qualify(table, columns)]
+      end
+    end
   end
 
   # name compared with one where value: nil, an Array, a Range, a Dataset or a plain value.
@@ -1220,14 +1248,17 @@ module Spinoff
     # The negation of where for a Hash: exclude(a: 1, b: 2) is NOT (a = 1 AND b = 2).
     def exclude(conditions) = filtered(conditions, true)
 
-    def select(*columns) = copy(columns: columns.map { |c| Spinoff.quote(c) })
+    # Columns of joined tables are written by table:
+    #   select(rooms: :*, memberships: [:unread_at], users: {name: :owner})
+    def select(*columns) = copy(columns: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
 
     # SELECT DISTINCT: select(:status).distinct.
     def distinct = copy(distinct: true)
 
-    # order(:name), order(:name, Spinoff.desc(:price)), order(Spinoff.lit("length(\"name\")")).
-    # Replaces any earlier order.
+    # order(:name), order(:name, Spinoff.desc(:price)), order(rooms: :name),
+    # order(Spinoff.lit("length(\"name\")")). Replaces any earlier order.
     def order(*columns)
+      columns = Spinoff.expand_columns(columns)
       binds = []
       orders = columns.map do |c|
         if c.is_a?(Literal)
@@ -1243,9 +1274,13 @@ module Spinoff
     # join(:users, id: :user_id) is INNER JOIN "users" ON ("users"."id" = "items"."user_id"):
     # each key is a column of the joined table, each value a column of the table joined
     # before it (or the dataset's own). Qualify columns the tables share:
-    #   items.join(:users, id: :user_id).select(Spinoff.all_columns(:items), Spinoff.as(Spinoff.qualify(:users, :name), :owner))
-    def join(table, conditions) = joined("INNER JOIN", table, conditions)
-    def left_join(table, conditions) = joined("LEFT JOIN", table, conditions)
+    #   items.join(:users, id: :user_id).select(items: :*, users: {name: :owner})
+    # A value may name an earlier table, {users: :id}, or be SQL without binds, for a
+    # constant: {kind: Spinoff.lit("'Message'")}. table_alias: names the joined table, as
+    # join(:users, {id: :author_id}, table_alias: :author). options is a positional Hash, as
+    # in Sequel, so that braceless conditions stay conditions.
+    def join(table, conditions, options = {}) = joined("INNER JOIN", table, conditions, options)
+    def left_join(table, conditions, options = {}) = joined("LEFT JOIN", table, conditions, options)
 
     # reverse_order(:day, :id) is order(Spinoff.desc(:day), Spinoff.desc(:id)).
     def reverse_order(*columns)
@@ -1718,14 +1753,29 @@ module Spinoff
       sql
     end
 
-    def joined(kind, table, conditions)
+    def joined(kind, table, conditions, options)
+      unknown = options.keys - [:table_alias]
+      raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
+      name = options[:table_alias] || table
       on = conditions.map do |column, other|
-        joined_column = column.is_a?(Identifier) ? column.sql : Spinoff.qualify(table, column).sql
-        other_column = other.is_a?(Identifier) ? other.sql : Spinoff.qualify(@last_table, other).sql
-        "#{joined_column} = #{other_column}"
+        joined_column = column.is_a?(Identifier) ? column.sql : Spinoff.qualify(name, column).sql
+        "#{joined_column} = #{join_value_sql(other)}"
       end
-      join = " #{kind} #{Spinoff.quote(table)} ON (#{on.join(" AND ")})"
-      copy(joins: @joins + [join], last_table: table.to_s)
+      target = options[:table_alias] ? "#{Spinoff.quote(table)} AS #{Spinoff.quote(name)}" : Spinoff.quote(table)
+      join = " #{kind} #{target} ON (#{on.empty? ? "1 = 1" : on.join(" AND ")})"
+      copy(joins: @joins + [join], last_table: name.to_s)
+    end
+
+    # The right side of a join condition: a column of the table before, or as written.
+    def join_value_sql(value)
+      case value
+      when Identifier then value.sql
+      when Literal
+        raise ArgumentError, "a join condition takes no binds: put #{value.sql} in where" unless value.binds.empty?
+        value.sql
+      when Hash then value.map { |table, column| Spinoff.qualify(table, column).sql }.join
+      else Spinoff.qualify(@last_table, value).sql
+      end
     end
 
     def refuse_joined(action)

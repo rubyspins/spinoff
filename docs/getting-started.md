@@ -40,3 +40,24 @@ DB.transaction do                  # COMMIT, or ROLLBACK when the block raises
   items.insert(name: "Pad")
 end
 ```
+
+## Joins
+
+`join(:owners, item_id: :id)` is `INNER JOIN owners ON owners.item_id = items.id`: each key is
+a column of the joined table, each value a column of the table before it, or of another,
+`{items: :id}`. A constant is SQL without binds, `Spinoff.lit("'Item'")`. `left_join` is the
+same, and `table_alias:` names the joined table (the conditions then need braces).
+
+Once tables are joined, a Hash names whose column it is, in `where`, `exclude`, `select`,
+`order` and the column readers:
+
+```ruby
+items.join(:users, {id: :owner_id}, table_alias: :owner)
+     .where(owner: {role: 0})
+     .order(owner: :name, items: :id)
+     .select(items: :*, owner: {name: :owner_name})   # :*, a column, [columns] or {column => name}
+     .all
+```
+
+`empty?` and `any?` ask for one row. A query that runs often can be built once: see
+[queries.md](queries.md).

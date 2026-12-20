@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- Columns by table after a join: `where(users: {role: 0})`,
+  `select(items: :*, users: {name: :owner})`, `order(users: :name)`.
+- `join` and `left_join` take `table_alias:`, `{other_table: :column}` and SQL without binds
+  as a value, and `{}` for every pair.
 - Reusable queries: `Spinoff.from(:t).where(id: Spinoff::ARG).query` (or `dataset.query`) writes
   the SQL once, and runs on any connection with values: `all`, `each`, `first`, `get`,
   `select_map`, `select_rows`, `count`, `any?` and `empty?`. It can be a constant shared by

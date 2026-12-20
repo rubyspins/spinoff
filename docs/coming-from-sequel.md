@@ -22,10 +22,13 @@
 | `plugin :optimistic_locking` | `optimistic_locking` (default `:lock_version`) on `Spinoff::Model`; raises `Spinoff::StaleObject` |
 | `enum` / scopes | `enum :status, [:draft, :open]` or `{low: 0, high: 1}` (`where_enum`, `enum?`); use class methods for scopes |
 | Schema dump and `down` migrations | `Spinoff::Schema.dump(db)` / `dump_sql(db)`; optional `down:` proc on `Spinoff.migration` with `Migrator.run(target:)` |
-| `join(:users, id: :user_id)`, `left_join` | Same |
+| `join(:users, id: :user_id)`, `left_join` | Same; a value is a column, `{other_table: :column}` or `Spinoff.lit` without binds |
+| `join(:users, {id: :author_id}, table_alias: :author)` | Same |
 | `max`, `min`, `sum`, `group`, `group_and_count`, `having { }` | Same, with `having("count(*) > ?", 1)` |
 | `Sequel.function(:min, :at)` in a select | `Spinoff.function(:min, :at)` |
-| `Sequel[:t][:c]`, `Sequel[:t].*`, `.as(:name)` | `Spinoff.qualify(:t, :c)`, `Spinoff.all_columns(:t)`, `Spinoff.as(col, :name)` |
+| `Sequel[:t][:c]`, `Sequel[:t].*`, `.as(:name)` | `{t: :c}`, `{t: :*}`, `{t: {c: :name}}` in `select` and `order`, `where(t: {c: 1})`; or `Spinoff.qualify(:t, :c)`, `Spinoff.all_columns(:t)`, `Spinoff.as(col, :name)` |
+| `insert_conflict(:ignore)`, `insert_ignore` | `insert_conflict` with no arguments |
+| `ds.prepare(:select, :name)` with `:$arg` | `ds.where(id: Spinoff::ARG).query`, [docs/queries.md](queries.md) |
 | `Sequel.migration` files and `Sequel::Migrator` | `Spinoff.migration(n) { \|schema\| … }` in the same numbered files, an index that requires them, and `Spinoff::Migrator.run(db, Spinoff.migrations)`; continues Sequel's `schema_info`. Up only |
 | `create_table(:t) { String :name, null: false }` | `create_table(:t) { \|t\| t.string :name, null: false }` (same SQL as Sequel) |
 | Rows keyed by Symbol | Rows keyed by String (`row["name"]`) |
