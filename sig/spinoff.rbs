@@ -21,6 +21,11 @@ module Spinoff
   # A row as datasets and Database#fetch_all return it.
   type row = Hash[String, untyped]
 
+  # The values bound to a statement's ? placeholders, an Array. Declared untyped: natively, an
+  # Array[untyped] parameter refuses an Array of one type ([5], ["a"]) when the receiver's class
+  # is only known at run time, with NoMethodError (probe/queries.rb, "untyped_receiver").
+  type binds = untyped
+
   # A column in ORDER BY, ascending or descending.
   class Order
     attr_reader column: column
@@ -35,7 +40,7 @@ module Spinoff
     attr_reader sql: String
     attr_reader binds: Array[untyped]
 
-    def initialize: (String sql, Array[untyped] binds) -> void
+    def initialize: (String sql, binds binds) -> void
   end
 
   # A value or condition built from columns, for where, update, insert and order.
@@ -275,19 +280,19 @@ module Spinoff
     def close: () -> nil
 
     # Each row's values in SELECT order.
-    def each_values: (String sql, Array[untyped] binds) { (Array[untyped] values) -> void } -> nil
+    def each_values: (String sql, binds binds) { (Array[untyped] values) -> void } -> nil
 
     # Each row as a Hash keyed by column name.
-    def each_row: (String sql, Array[untyped] binds) { (row row) -> void } -> nil
+    def each_row: (String sql, binds binds) { (row row) -> void } -> nil
 
-    def fetch_all: (String sql, ?Array[untyped] binds) -> Array[row]
-    def fetch_values: (String sql, ?Array[untyped] binds) -> Array[Array[untyped]]
+    def fetch_all: (String sql, ?binds binds) -> Array[row]
+    def fetch_values: (String sql, ?binds binds) -> Array[Array[untyped]]
 
     # The first column of the first row, or nil.
-    def single_value: (String sql, Array[untyped] binds) -> untyped
+    def single_value: (String sql, binds binds) -> untyped
 
     # Runs a statement without rows; returns the rows changed.
-    def write: (String sql, Array[untyped] binds) -> Integer
+    def write: (String sql, binds binds) -> Integer
 
     def last_insert_id: () -> Integer
   end

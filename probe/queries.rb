@@ -140,4 +140,17 @@ show "expression_where", items.where(((stock + :id) * 2 > 300) | Spinoff.like(:n
 show "expression_upsert", items.insert_conflict(target: [:name], update: {price: Spinoff[Spinoff.qualify(:items, :id)] + Spinoff.excluded(:price)})
                                .returning(:price).insert(name: "Pen", price: 5)
 
+# A connection the compiler can't type (apps keep one per thread in a Hash), with bind arrays
+# of one type each. bin/probe --rbs checks that the signatures still let these calls through.
+held = { 1 => DB }
+held[2] = "not a connection" if ARGV.size > 5
+db = held[1]
+show "untyped_receiver", [
+  db.write("INSERT INTO items (name) VALUES (?)", ["Held"]),
+  db.single_value("SELECT id FROM items WHERE name = ?", ["Held"]).is_a?(Integer),
+  db.fetch_values("SELECT name FROM items WHERE name = ?", ["Held"]),
+  db.fetch_all("SELECT count(*) AS n FROM items WHERE length(name) > ?", [100])
+]
+
 DB.close
+
