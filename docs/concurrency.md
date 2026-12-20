@@ -35,8 +35,9 @@ db.transaction(immediate: true) { ... }
 An outermost `transaction(immediate: true)` holds the lock from `BEGIN` until `COMMIT` or
 `ROLLBACK`, so the next thread begins as soon as the last one ends. Without it, every
 thread waits in SQLite's busy handler, which sleeps and retries on a timer, and SQLite's
-lock sits idle between them. Savepoints inside don't take the lock again, other writes
-don't take it at all, and it is free before `after_commit` blocks run. Other processes are
+lock sits idle between them. An `insert`, `update` or `delete` outside a transaction holds it
+too. Savepoints inside don't take the lock again, other transactions, `run` and writes with
+`returning` don't take it at all, and it is free before `after_commit` blocks run. Other processes are
 still kept apart by SQLite alone, so keep the busy timeout. Spinoff never makes the lock
 itself: a `Mutex` would link Spinel's threaded runtime into apps that have no threads.
 
