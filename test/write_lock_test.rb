@@ -109,6 +109,25 @@ class WriteLockTest < Minitest::Test
     db.close
   end
 
+  def test_a_write_outside_a_transaction_takes_the_lock_once
+    lock = CountingLock.new
+    db = Spinoff.sqlite(@path, write_lock: lock)
+    assert_equal 1, db[:notes].insert(body: "one")
+    db[:notes].where(id: 1).update(body: "two")
+    assert_equal 2, lock.taken
+    refute lock.held
+
+    db.transaction(immediate: true) { db[:notes].insert(body: "three") }
+    assert_equal 3, lock.taken
+    db[:notes].count
+    assert_equal 3, lock.taken
+
+    assert_raises(Spinoff::SQLiteError) { db[:notes].insert(body: nil) }
+    refute lock.held
+  ensure
+    db&.close
+  end
+
   private
 
   def count

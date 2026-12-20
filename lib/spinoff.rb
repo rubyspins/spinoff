@@ -823,8 +823,24 @@ module Spinoff
       end
     end
 
-    # Runs a statement without rows; returns the rows changed.
+    # Runs a statement without rows; returns the rows changed. Outside a transaction it holds
+    # the write_lock, if there is one, as an immediate transaction does.
     def write(sql, binds)
+      lock = @depth == 0 ? @write_lock : nil
+      return write_statement(sql, binds) if lock.nil?
+      lock.lock
+      begin
+        write_statement(sql, binds)
+      ensure
+        lock.unlock
+      end
+    end
+
+    def last_insert_id = @connection.last_insert_id
+
+    private
+
+    def write_statement(sql, binds)
       sql = sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
@@ -842,10 +858,6 @@ module Spinoff
       end
       rows
     end
-
-    def last_insert_id = @connection.last_insert_id
-
-    private
 
     def active_observer
       sink = @observer
