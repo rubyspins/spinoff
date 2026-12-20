@@ -5,9 +5,15 @@ require_relative "../lib/spinoff"
 class ExistsTest < Minitest::Test
   def setup
     @db = Spinoff.sqlite(":memory:")
-    @db.run("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    @db.run("CREATE TABLE memberships (room_id INTEGER, user_id INTEGER)")
-    @db.run("CREATE UNIQUE INDEX member ON memberships (room_id, user_id)")
+    @db.create_table(:users) do |t|
+      t.primary_key :id
+      t.text :name
+    end
+    @db.create_table(:memberships) do |t|
+      t.integer :room_id
+      t.integer :user_id
+    end
+    @db.add_index(:memberships, [:room_id, :user_id], unique: true, name: "member")
     @db[:users].insert(name: "Aya")
     @db[:memberships].insert(room_id: 1, user_id: 1)
     @members = @db[:memberships]

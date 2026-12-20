@@ -4,9 +4,21 @@ require_relative "../lib/spinoff"
 class JoinTest < Minitest::Test
   def setup
     @db = Spinoff.sqlite(":memory:")
-    @db.run("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    @db.run("CREATE TABLE tracks (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, visibility TEXT, created_at INTEGER)")
-    @db.run("CREATE TABLE plays (track_id INTEGER, n INTEGER)")
+    @db.create_table(:users) do |t|
+      t.primary_key :id
+      t.text :name
+    end
+    @db.create_table(:tracks) do |t|
+      t.primary_key :id
+      t.integer :user_id
+      t.text :title
+      t.text :visibility
+      t.integer :created_at
+    end
+    @db.create_table(:plays) do |t|
+      t.integer :track_id
+      t.integer :n
+    end
     @db[:users].insert(name: "Aya")
     @db[:users].insert(name: "Ben")
     @db[:tracks].insert(user_id: 1, title: "Adagio", visibility: "public", created_at: 10)
@@ -49,9 +61,21 @@ end
 class JoinNamesTest < Minitest::Test
   def setup
     @db = Spinoff.sqlite(":memory:")
-    @db.run("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, role INTEGER)")
-    @db.run("CREATE TABLE messages (id INTEGER PRIMARY KEY, creator_id INTEGER, body TEXT)")
-    @db.run("CREATE TABLE notes (kind TEXT, record_id INTEGER, text TEXT)")
+    @db.create_table(:users) do |t|
+      t.primary_key :id
+      t.text :name
+      t.integer :role
+    end
+    @db.create_table(:messages) do |t|
+      t.primary_key :id
+      t.integer :creator_id
+      t.text :body
+    end
+    @db.create_table(:notes) do |t|
+      t.text :kind
+      t.integer :record_id
+      t.text :text
+    end
     @db[:users].insert(name: "Aya", role: 0)
     @db[:messages].insert(creator_id: 1, body: "hi")
     @db[:notes].insert(kind: "Message", record_id: 1, text: "kept")

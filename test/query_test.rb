@@ -14,7 +14,12 @@ class QueryTest < Minitest::Test
 
   def database(*rows)
     db = Spinoff.sqlite(":memory:")
-    db.run("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, kind TEXT, price INTEGER)")
+    db.create_table(:items) do |t|
+      t.primary_key :id
+      t.text :name
+      t.text :kind
+      t.integer :price
+    end
     db[:items].import([:name, :kind, :price], rows)
     db
   end

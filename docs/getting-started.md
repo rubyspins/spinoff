@@ -16,7 +16,12 @@ Add the gem (`gem "spin-off"`; `Bundler.require` then loads it) and
 require "spinoff"   # or require_relative "spinoff/lib/spinoff" in a Spinel build
 
 DB = Spinoff.sqlite("app.sqlite3")
-DB.run("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, price INTEGER, status TEXT)")
+DB.create_table(:items) do |t|
+  t.primary_key :id
+  t.text :name
+  t.integer :price
+  t.text :status
+end
 items = DB[:items]
 
 id = items.insert(name: "Pen", price: 120, status: "active")

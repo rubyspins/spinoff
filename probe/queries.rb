@@ -7,13 +7,12 @@ require_relative "../lib/spinoff"
 path = ARGV.fetch(0, "build/queries.db")
 File.delete(path) if File.exist?(path)
 DB = Spinoff.sqlite(path)
-DB.run(
-  "CREATE TABLE items (" \
-  "id INTEGER PRIMARY KEY AUTOINCREMENT, " \
-  "name TEXT NOT NULL UNIQUE, " \
-  "kind TEXT, " \
-  "price INTEGER)"
-)
+DB.create_table(:items) do |t|
+  t.primary_key :id
+  t.text :name, null: false, unique: true
+  t.text :kind
+  t.integer :price
+end
 
 def show(label, value) = puts("#{label}: #{value.inspect}")
 
@@ -35,7 +34,12 @@ show "upsert_import", items.insert_conflict(target: [:name], update: { price: Sp
                            .import([:name, :kind, :price], [["Pen", "write", 120], ["Nib", "write", 180]], slice: 1)
 
 # Split across SQLite bind limit (> 999 variables) inside one transaction
-DB.run("CREATE TABLE bulk (id INTEGER PRIMARY KEY, a TEXT, b INTEGER, c INTEGER)")
+DB.create_table(:bulk) do |t|
+  t.primary_key :id
+  t.text :a
+  t.integer :b
+  t.integer :c
+end
 bulk_rows = []
 i = 1
 while i <= 400
@@ -104,7 +108,11 @@ show "paged_comp", paged_comp
 show "avg", items.avg(:price)
 show "last", [items.order(:id).last["name"], items.order(:id).last(2).map { |r| r["name"] }]
 
-DB.run("CREATE TABLE tags (id INTEGER PRIMARY KEY, item_id INTEGER, label TEXT)")
+DB.create_table(:tags) do |t|
+  t.primary_key :id
+  t.integer :item_id
+  t.text :label
+end
 DB[:tags].import([:item_id, :label], [[1, "hot"], [4, "new"]])
 has_hot = DB[:tags].where("\"tags\".\"item_id\" = \"items\".\"id\"").where(label: "hot")
 show "exists", [items.where(has_hot.exists).select_map(:name), items.exclude(has_hot.exists).count]
@@ -118,7 +126,11 @@ show "union_all", u1.union(u2, all: true).order(:name).select_map(:name)
 hi = items.where("price >= ?", 150).select(:name, :kind, :price)
 show "cte", DB[:hi].with(:hi, hi).where(kind: "write").order(:price).select_map(:name)
 
-DB.run("CREATE TABLE nodes (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL)")
+DB.create_table(:nodes) do |t|
+  t.primary_key :id
+  t.integer :parent_id
+  t.text :name, null: false
+end
 DB[:nodes].import([:id, :parent_id, :name], [
   [1, nil, "root"], [2, 1, "a"], [3, 1, "b"], [4, 2, "a1"], [5, nil, "other"]
 ])
@@ -177,7 +189,12 @@ rescue ArgumentError => e
 end
 
 # Joins: aliases, columns by table, and a constant in ON.
-DB.run("CREATE TABLE owners (id INTEGER PRIMARY KEY, name TEXT, item_id INTEGER, kind TEXT)")
+DB.create_table(:owners) do |t|
+  t.primary_key :id
+  t.text :name
+  t.integer :item_id
+  t.text :kind
+end
 DB[:owners].insert(name: "Aya", item_id: 1, kind: "Item")
 joined = items.join(:owners, {item_id: :id, kind: Spinoff.lit("'Item'")}, table_alias: :owner)
               .where(owner: {name: "Aya"}, items: {id: 1})
