@@ -73,6 +73,27 @@ class FileWriteLockTest < Minitest::Test
     assert_equal 0, overlaps, "two threads held the write lock at once"
   end
 
+  def test_a_thread_locking_in_a_loop_does_not_starve_another
+    # flock lets go of the GVL, so with a plain Mutex a thread that writes in a loop is back
+    # asking for the lock before a woken waiter runs, and a checkpointer waits for ever.
+    lock = Spinoff.file_write_lock(@path)
+    looping = true
+    rounds = 0
+    loop_thread = Thread.new do
+      while looping
+        lock.lock
+        rounds += 1
+        lock.unlock
+      end
+    end
+    sleep 0.05 until rounds > 100 # the loop has the lock warm
+    waiter = Thread.new { lock.lock; lock.unlock; true }
+    got = waiter.join(10)
+    looping = false
+    loop_thread.join(10)
+    assert got, "a thread locking in a loop starved the waiter"
+  end
+
   def test_threads_and_writes_together
     threads = 6.times.map do |n|
       Thread.new do

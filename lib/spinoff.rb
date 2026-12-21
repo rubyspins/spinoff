@@ -245,10 +245,15 @@ module Spinoff
   # to this file share; see Database#transaction. :file makes a Spinoff::FileWriteLock for
   # this path instead, which also keeps the processes sharing the file in line; one is made
   # per path, so every connection in this process gets the same one.
+  #
+  # autocheckpoint is PRAGMA wal_autocheckpoint in pages: how long the write-ahead log grows
+  # before a COMMIT on this connection stops to copy it back. Give the connections that serve
+  # requests a high value and call Database#checkpoint from elsewhere, so no request pays for
+  # that copy. 0 turns it off, and then nothing bounds the log if your checkpointer stops.
   def self.sqlite(path, readonly: false, foreign_keys: nil, busy_timeout: nil, journal_mode: nil, synchronous: nil,
-                  statement_cache_size: Database::STATEMENT_CACHE_SIZE, write_lock: nil)
+                  statement_cache_size: Database::STATEMENT_CACHE_SIZE, write_lock: nil, autocheckpoint: nil)
     write_lock = file_write_lock(path) if write_lock == :file
-    settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous)
+    settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint)
     Database.check_statement_cache_size(statement_cache_size)
     db = Database.new(SQLite.new(path, readonly: readonly), Spinoff.sqlite_dialect, statement_cache_size: statement_cache_size,
       write_lock: write_lock)
@@ -275,7 +280,7 @@ module Spinoff
     JOURNAL_MODES = ["wal", "delete", "truncate", "persist", "memory", "off"].freeze
     SYNCHRONOUS = ["off", "normal", "full", "extra"].freeze # PRAGMA synchronous reports the index
 
-    def initialize(readonly, foreign_keys, busy_timeout, journal_mode, synchronous)
+    def initialize(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint = nil)
       unless foreign_keys.nil? || foreign_keys == true || foreign_keys == false
         raise ArgumentError, "foreign_keys must be true, false or nil"
       end
@@ -291,6 +296,10 @@ module Spinoff
       if readonly && !journal_mode.nil?
         raise ArgumentError, "journal_mode cannot be set on a read-only connection"
       end
+      unless autocheckpoint.nil? || (autocheckpoint.is_a?(Integer) && autocheckpoint >= 0)
+        raise ArgumentError, "autocheckpoint must be a non-negative Integer of pages"
+      end
+      @autocheckpoint = autocheckpoint
       @foreign_keys = foreign_keys
       @busy_timeout = busy_timeout
       @journal_mode = journal_mode.nil? ? "" : journal_mode.to_s.downcase
@@ -320,6 +329,11 @@ module Spinoff
         db.run("PRAGMA foreign_keys = #{@foreign_keys ? "ON" : "OFF"}")
         actual = db.single_value("PRAGMA foreign_keys", [])
         mismatch("foreign_keys", @foreign_keys.to_s, actual.to_s) unless actual == (@foreign_keys ? 1 : 0)
+      end
+      unless @autocheckpoint.nil?
+        db.run("PRAGMA wal_autocheckpoint = #{@autocheckpoint}")
+        actual = db.single_value("PRAGMA wal_autocheckpoint", [])
+        mismatch("autocheckpoint", @autocheckpoint.to_s, actual.to_s) unless actual == @autocheckpoint
       end
       nil
     end
@@ -712,6 +726,50 @@ module Spinoff
       end
     end
 
+    # Copies the write-ahead log back into the database and reclaims its space, outside any
+    # request.
+    #
+    #   db.checkpoint                      # from a timer, a jobs process or a plain Thread
+    #   db.checkpoint(truncate_above: 2048)
+    #
+    # In WAL mode SQLite checkpoints by itself inside whichever COMMIT crosses
+    # wal_autocheckpoint pages (1,000 by default), so one unlucky writer pays for everyone's
+    # cleanup. Open the connections that serve requests with a high autocheckpoint, or 0, and
+    # call this from somewhere that is not answering a request.
+    #
+    # It always runs a PASSIVE checkpoint, which copies what it can while reads and writes go
+    # on. That copies the frames but never shortens the file, and a copied log is only reused
+    # from its start once a writer finds it fully copied, which under steady writes it never
+    # does. So once the log is longer than truncate_above pages this follows up with a
+    # TRUNCATE, which empties the file. TRUNCATE needs a moment with no other writer, so it
+    # runs holding the connection's write_lock, and writers queue for it instead of retrying.
+    # Without a write_lock it is tried anyway and gives up (SQLITE_BUSY) if a writer is in the
+    # way, leaving the log for the next call.
+    #
+    # Returns the log's length in pages afterwards.
+    #
+    # One process should run this for a database file, on its own connection rather than one
+    # serving requests: a statement left mid-row holds a read snapshot, and no checkpoint can
+    # pass it.
+    def checkpoint(truncate_above: 2048)
+      unless truncate_above.is_a?(Integer) && truncate_above >= 0
+        raise ArgumentError, "truncate_above must be a non-negative Integer of pages"
+      end
+
+      pages = checkpoint_pages("PASSIVE")
+      return pages if pages <= truncate_above
+
+      lock = @write_lock
+      return checkpoint_pages("TRUNCATE") if lock.nil?
+
+      lock.lock
+      begin
+        checkpoint_pages("TRUNCATE")
+      ensure
+        lock.unlock
+      end
+    end
+
     # Finalizes the cached statements and closes the connection. Refused from inside a
     # query's row callback: the running query's statement would be finalized under it.
     def close
@@ -852,6 +910,13 @@ module Spinoff
     def last_insert_id = @connection.last_insert_id
 
     private
+
+    # The log's length in pages after this checkpoint. A busy checkpoint (another writer was
+    # in the way) is not an error: the next call tries again.
+    def checkpoint_pages(mode)
+      row = fetch_all("PRAGMA wal_checkpoint(#{mode})").first
+      row.nil? ? 0 : row["log"].to_i
+    end
 
     def write_statement(sql, binds)
       sql = sql.dup

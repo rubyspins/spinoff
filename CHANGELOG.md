@@ -8,6 +8,13 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `Database#checkpoint(truncate_above: 2048)` copies the write-ahead log back into the
+  database and reclaims the file, away from requests: a PASSIVE pass, then a TRUNCATE under
+  the connection's `write_lock` once the log is longer than that. Returns the log's length
+  in pages.
+- `autocheckpoint:` in `Spinoff.sqlite` sets `PRAGMA wal_autocheckpoint`, so the connections
+  serving requests can leave the copying to a checkpointer. See
+  [docs/concurrency.md](docs/concurrency.md).
 - `write_lock: :file` in `Spinoff.sqlite` (and `Spinoff::FileWriteLock`): one writer at a
   time across the processes sharing a database file, through an `flock` on
   `path + "-writer"`, so a waiting writer sleeps in the kernel instead of SQLite's busy
@@ -15,6 +22,12 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   process (`Spinoff.file_write_lock`), safe across `fork`, released when a process dies, and
   taken exactly where a `Mutex` `write_lock` is. See
   [docs/concurrency.md](docs/concurrency.md).
+
+### Fixed
+
+- `Spinoff::FileWriteLock` hands out turns in the order they were asked for. `flock` lets go
+  of the GVL, so with a plain Mutex a thread writing in a loop was back asking for the lock
+  before a woken waiter ran, and a checkpointer could wait behind busy workers for ever.
 
 ## [0.11.0] - 2026-12-21
 
