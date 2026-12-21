@@ -145,6 +145,26 @@ puts "other threads run while one waits: #{moved}"
 puts "the waiter was blocked: #{still_waiting}"
 puts "the waiter got the lock: #{took}"
 
+# Threads of one process: the first lock must not give each its own Mutex, or they all
+# reach the flock, which one file handle cannot use to keep them apart, and deadlock.
+inside = 0
+overlaps = 0
+guard = Mutex.new
+threads = 4.times.map do
+  Thread.new do
+    5.times do
+      lock.lock
+      guard.synchronize { overlaps += 1 if inside > 0; inside += 1 }
+      guard.synchronize { inside -= 1 }
+      lock.unlock
+    end
+    true
+  end
+end
+finished = threads.map { |t| !t.join(LIMIT).nil? }
+puts "threads of one process take turns: #{finished.all?}"
+puts "never two at once: #{overlaps.zero?}"
+
 db = Spinoff.sqlite(path)
 puts "rows: #{db[:rows].count}"           # a, b and a; c's killed transaction is gone
 puts "writers: #{db[:rows].select_map(:who).sort.join(",")}"

@@ -31,8 +31,12 @@ module Spinoff
 
       @lock_path = (lock_path || "#{@path}#{SUFFIX}").to_s
       @mutex = Mutex.new
+      @held_key = :"spinoff_write_lock_#{object_id}"
       @file = nil
-      @pid = nil
+      # The creating process, so a new Mutex is made only after a real fork. nil here would
+      # make every thread of the first lock see a mismatch and swap in its own Mutex.
+      @pid = Process.pid
+      @opened = false # whether @file belongs to @pid
     end
 
     def lock_path = @lock_path
@@ -44,39 +48,49 @@ module Spinoff
       # for these few lines, so it is never the thing a writer waits on.
       mutex = @mutex
       if @pid != Process.pid
-        GUARD.synchronize { mutex = @mutex = Mutex.new if @pid != Process.pid }
+        GUARD.synchronize do
+          if @pid != Process.pid
+            mutex = @mutex = Mutex.new
+            @opened = false
+            @pid = Process.pid
+          end
+        end
       end
+      # The Mutex keeps this process's threads apart, so only its holder touches the file
+      # below: an flock belongs to the open file, and threads sharing one handle do not
+      # exclude each other. The flock then keeps the processes apart.
       mutex.lock
-      # Only the holder reaches here, so one slot is enough: unlock releases the Mutex this
-      # thread took, even if a fork has since put a new one in @mutex.
-      @held = mutex
       begin
-        # An flock belongs to the open file, which fork duplicates: a child that inherited
-        # the parent's handle would hold the parent's lock. Reopen whenever the pid changes.
-        if @pid != Process.pid
-          close_file
+        unless @opened
+          close_file # fork duplicates the handle, and with it the parent's lock
           @file = File.open(@lock_path, File::RDWR | File::CREAT, 0o666)
           @file.close_on_exec = true
-          @pid = Process.pid
+          @opened = true
         end
         @file.flock(File::LOCK_EX)
       rescue StandardError => e
         close_file
-        @pid = nil
-        @held = nil
+        @opened = false
         mutex.unlock
         raise Spinoff::SQLiteError, "cannot take the write lock at #{@lock_path}: #{e.message}"
       end
+      # Per thread, not per lock: with several threads one would overwrite another's slot.
+      # Keyed by object_id, so two locks on one thread (two database files) stay apart.
+      Thread.current[held_key] = mutex
       nil
     end
 
+    # Releases what this thread took. Does nothing when this thread does not hold the lock,
+    # so a stray unlock cannot free another thread's write.
     def unlock
-      mutex = @held # the Mutex this thread took, which a fork may since have replaced
-      @held = nil
+      mutex = Thread.current[held_key]
+      return nil if mutex.nil?
+
+      Thread.current[held_key] = nil
       begin
-        @file&.flock(File::LOCK_UN)
+        @file&.flock(File::LOCK_UN) # still under the Mutex: no other thread is at the file
       ensure
-        mutex&.unlock
+        mutex.unlock
       end
       nil
     end
@@ -85,12 +99,14 @@ module Spinoff
     def close
       @mutex.synchronize do
         close_file
-        @pid = nil
+        @opened = false
       end
       nil
     end
 
     private
+
+    def held_key = @held_key ||= :"spinoff_write_lock_#{object_id}"
 
     def close_file
       @file&.close
