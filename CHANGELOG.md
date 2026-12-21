@@ -4,6 +4,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 `lib/spinoff/version.rb` as `Spinoff::VERSION`, and each release is tagged `vX.Y.Z`. Before
 1.0.0 a minor release may change the API; from 1.0.0 only a major release may.
 
+## [Unreleased]
+
 ## [0.11.0] - 2026-12-21
 
 - `create_table`, `drop_table` and `add_index` on a database, with the migrations' table
