@@ -1,0 +1,142 @@
+require "minitest/autorun"
+require "tmpdir"
+require "fileutils"
+require_relative "../lib/spinoff"
+
+# FileWriteLock: processes writing one file take turns, a fork gets its own handle, and a
+# writer that dies leaves the lock free.
+class FileWriteLockTest < Minitest::Test
+  def setup
+    @dir = Dir.mktmpdir("spinoff-file-lock")
+    @path = File.join(@dir, "app.db")
+    db = Spinoff.sqlite(@path, journal_mode: "wal")
+    db.run("CREATE TABLE rows (id INTEGER PRIMARY KEY, who TEXT NOT NULL)")
+    db.close
+    @open = []
+  end
+
+  def teardown
+    @open.each { |db| db.close rescue nil }
+    Spinoff::FILE_WRITE_LOCKS.clear
+    FileUtils.remove_entry(@dir)
+  end
+
+  def connect(**options)
+    db = Spinoff.sqlite(@path, busy_timeout: 5000, write_lock: :file, **options)
+    @open << db
+    db
+  end
+
+  def test_sqlite_takes_the_option_and_reuses_one_lock_per_path
+    connect
+    lock = Spinoff.file_write_lock(@path)
+    assert_kind_of Spinoff::FileWriteLock, lock
+    assert_same lock, Spinoff.file_write_lock(@path)
+    refute_same lock, Spinoff.file_write_lock(File.join(@dir, "other.db"))
+    assert_equal "#{@path}-writer", lock.lock_path
+  end
+
+  def test_lock_path_can_be_moved_off_the_database_directory
+    elsewhere = File.join(@dir, "locks", "app.lock")
+    FileUtils.mkdir_p(File.dirname(elsewhere))
+    lock = Spinoff::FileWriteLock.new(@path, lock_path: elsewhere)
+    lock.lock
+    lock.unlock
+    assert_path_exists elsewhere
+    refute_path_exists "#{@path}-writer"
+  end
+
+  def test_an_empty_path_is_refused
+    assert_raises(ArgumentError) { Spinoff::FileWriteLock.new("") }
+  end
+
+  def test_processes_take_turns_instead_of_racing
+    writers = 4
+    per_writer = 25
+    pids = writers.times.map do |n|
+      fork do
+        db = Spinoff.sqlite(@path, busy_timeout: 5000, write_lock: :file)
+        per_writer.times { db.transaction(immediate: true) { db[:rows].insert(who: "w#{n}") } }
+        db.close
+        exit!(0)
+      end
+    end
+    pids.each { |pid| Process.wait(pid) }
+    assert_equal [0], $?.nil? ? [0] : [$?.exitstatus]
+
+    db = connect
+    assert_equal writers * per_writer, db[:rows].count
+    writers.times { |n| assert_equal per_writer, db[:rows].where(who: "w#{n}").count }
+  end
+
+  def test_a_fork_does_not_inherit_the_parents_held_lock
+    lock = Spinoff.file_write_lock(@path)
+    lock.lock # the parent holds it while it forks
+    reader, writer = IO.pipe
+    pid = fork do
+      reader.close
+      # The child must open its own handle, so it waits here rather than walking in.
+      took = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      lock.lock
+      writer.write("#{Process.clock_gettime(Process::CLOCK_MONOTONIC) - took}")
+      lock.unlock
+      writer.close
+      exit!(0)
+    end
+    writer.close
+    sleep 0.3
+    lock.unlock
+    Process.wait(pid)
+    waited = reader.read.to_f
+    reader.close
+    assert_equal 0, $?.exitstatus
+    assert_operator waited, :>=, 0.2, "the child did not wait for the parent's lock"
+  end
+
+  def test_a_writer_that_dies_leaves_the_lock_free
+    pid = fork do
+      db = Spinoff.sqlite(@path, busy_timeout: 5000, write_lock: :file)
+      db.run("BEGIN IMMEDIATE")
+      db[:rows].insert(who: "gone")
+      sleep 30
+    end
+    sleep 0.5
+    Process.kill("KILL", pid)
+    Process.wait(pid)
+
+    db = connect
+    waited = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    db.transaction(immediate: true) { db[:rows].insert(who: "after") }
+    waited = Process.clock_gettime(Process::CLOCK_MONOTONIC) - waited
+    assert_operator waited, :<, 5.0, "the dead writer's lock was not released"
+    assert_equal 1, db[:rows].count # the killed transaction never committed
+    assert_equal "after", db[:rows].get(:who)
+  end
+
+  def test_other_threads_keep_running_while_one_waits_for_the_lock
+    lock = Spinoff.file_write_lock(@path)
+    reader, writer = IO.pipe
+    pid = fork do # another process holds the lock for a while
+      reader.close
+      other = Spinoff::FileWriteLock.new(@path)
+      other.lock
+      writer.write("held")
+      writer.close
+      sleep 0.6
+      other.unlock
+      exit!(0)
+    end
+    writer.close
+    assert_equal "held", reader.read(4)
+
+    ticks = 0
+    ticking = Thread.new { loop { ticks += 1; sleep 0.01 } }
+    waiter = Thread.new { lock.lock; lock.unlock }
+    waiter.join(5)
+    ticking.kill
+    Process.wait(pid)
+    reader.close
+    refute_predicate waiter, :alive?, "the waiting thread never got the lock"
+    assert_operator ticks, :>, 5, "other threads stopped while one waited for the lock"
+  end
+end

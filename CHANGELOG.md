@@ -6,6 +6,16 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `write_lock: :file` in `Spinoff.sqlite` (and `Spinoff::FileWriteLock`): one writer at a
+  time across the processes sharing a database file, through an `flock` on
+  `path + "-writer"`, so a waiting writer sleeps in the kernel instead of SQLite's busy
+  handler, which on CRuby stops every other thread of its process. One lock per path per
+  process (`Spinoff.file_write_lock`), safe across `fork`, released when a process dies, and
+  taken exactly where a `Mutex` `write_lock` is. See
+  [docs/concurrency.md](docs/concurrency.md).
+
 ## [0.11.0] - 2026-12-21
 
 - `create_table`, `drop_table` and `add_index` on a database, with the migrations' table
