@@ -50,6 +50,53 @@ class FileWriteLockTest < Minitest::Test
     assert_raises(ArgumentError) { Spinoff::FileWriteLock.new("") }
   end
 
+  def test_threads_of_one_process_take_turns
+    # The first lock must not give each thread its own Mutex: they would all reach the
+    # flock, which one handle cannot use to keep them apart, and deadlock.
+    lock = Spinoff.file_write_lock(@path)
+    inside = 0
+    overlaps = 0
+    guard = Mutex.new
+    threads = 8.times.map do
+      Thread.new do
+        5.times do
+          lock.lock
+          guard.synchronize { overlaps += 1 if inside > 0; inside += 1 }
+          sleep 0.002
+          guard.synchronize { inside -= 1 }
+          lock.unlock
+        end
+        true
+      end
+    end
+    assert threads.all? { |t| !t.join(20).nil? }, "threads deadlocked on the write lock"
+    assert_equal 0, overlaps, "two threads held the write lock at once"
+  end
+
+  def test_threads_and_writes_together
+    threads = 6.times.map do |n|
+      Thread.new do
+        db = Spinoff.sqlite(@path, busy_timeout: 5000, write_lock: :file)
+        10.times { db.transaction(immediate: true) { db[:rows].insert(who: "t#{n}") } }
+        db.close
+        true
+      end
+    end
+    assert threads.all? { |t| !t.join(30).nil? }, "writing threads deadlocked"
+    assert_equal 60, connect[:rows].count
+  end
+
+  def test_unlock_without_the_lock_does_not_free_another_threads_write
+    lock = Spinoff.file_write_lock(@path)
+    lock.lock
+    other = Thread.new { lock.unlock } # this thread never took it
+    other.join(5)
+    taker = Thread.new { lock.lock; lock.unlock; true }
+    refute taker.join(0.5), "a stray unlock released the holder's lock"
+    lock.unlock
+    assert taker.join(5), "the lock was not released"
+  end
+
   def test_processes_take_turns_instead_of_racing
     writers = 4
     per_writer = 25
