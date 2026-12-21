@@ -21,6 +21,7 @@
 # Row values are Integer, Float, String or nil, keyed by column name.
 require_relative "spinoff/version"
 require_relative "spinoff/blob"
+require_relative "spinoff/file_write_lock"
 require_relative "spinoff/sqlite"
 require_relative "spinoff/dialect"
 require_relative "spinoff/schema"
@@ -241,9 +242,12 @@ module Spinoff
   # journal_mode cannot be set on a read-only connection. statement_cache_size (default 256)
   # caps the prepared statements the connection keeps; Database#statement_cache_size= changes it.
   # write_lock is a Mutex (anything with lock and unlock) that the connections of one process
-  # to this file share; see Database#transaction.
+  # to this file share; see Database#transaction. :file makes a Spinoff::FileWriteLock for
+  # this path instead, which also keeps the processes sharing the file in line; one is made
+  # per path, so every connection in this process gets the same one.
   def self.sqlite(path, readonly: false, foreign_keys: nil, busy_timeout: nil, journal_mode: nil, synchronous: nil,
                   statement_cache_size: Database::STATEMENT_CACHE_SIZE, write_lock: nil)
+    write_lock = file_write_lock(path) if write_lock == :file
     settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous)
     Database.check_statement_cache_size(statement_cache_size)
     db = Database.new(SQLite.new(path, readonly: readonly), Spinoff.sqlite_dialect, statement_cache_size: statement_cache_size,
@@ -255,6 +259,15 @@ module Spinoff
       raise e
     end
     db
+  end
+
+  FILE_WRITE_LOCKS = {} # path => FileWriteLock, so one process has one lock per file
+  FILE_WRITE_LOCKS_GUARD = Mutex.new
+
+  # The process's FileWriteLock for path, made on first use.
+  def self.file_write_lock(path)
+    key = path.to_s
+    FILE_WRITE_LOCKS_GUARD.synchronize { FILE_WRITE_LOCKS[key] ||= FileWriteLock.new(key) }
   end
 
   # The per-connection options of Spinoff.sqlite, checked before the file is opened.

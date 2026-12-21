@@ -41,6 +41,32 @@ too. Savepoints inside don't take the lock again, other transactions, `run` and 
 still kept apart by SQLite alone, so keep the busy timeout. Spinoff never makes the lock
 itself: a `Mutex` would link Spinel's threaded runtime into apps that have no threads.
 
+## Processes of one app
+
+Threads of one process can share a `Mutex`, but processes cannot. Pass `write_lock: :file`
+and the connections of every process that opens the same path take turns instead:
+
+```ruby
+db = Spinoff.sqlite(path, busy_timeout: 5000, write_lock: :file) # in each process and thread
+db.transaction(immediate: true) { ... }
+```
+
+It is a `Mutex` for this process's threads and an `flock` on `path + "-writer"` for the
+processes, so the loser of a race waits in the kernel and wakes the moment the holder lets
+go. The alternative is SQLite's busy handler, which retries on a timer and, on CRuby, holds
+the global interpreter lock while it sleeps, so every other thread of that process stops too.
+
+- One lock per path per process: `Spinoff.file_write_lock(path)` returns it, and
+  `Spinoff::FileWriteLock.new(path, lock_path: elsewhere)` puts the file somewhere else,
+  for a read-only directory or a backup that must not copy it.
+- It takes the lock exactly where a `Mutex` would (above): outermost immediate transactions
+  and single writes, never `run`, savepoints or reads.
+- A process that dies releases it, as it releases SQLite's own locks.
+- It is safe to fork while it is held: the child opens its own handle and waits for the
+  parent, rather than inheriting the parent's lock.
+- Writers that do not share it (another app, the `sqlite3` command, a Rails app on the same
+  file) are unaffected, so keep a busy timeout for them.
+
 ## The error
 
 `Spinoff::DatabaseBusy` (a `Spinoff::SQLiteError`, message `database is locked`) means
