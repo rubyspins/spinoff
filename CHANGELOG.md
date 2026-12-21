@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-21
+
 - `create_table`, `drop_table` and `add_index` on a database, with the migrations' table
   builder: `DB.create_table(:items) { |t| t.primary_key :id }`.
 - Columns by table after a join: `where(users: {role: 0})`,
