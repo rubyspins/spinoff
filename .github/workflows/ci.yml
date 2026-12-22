@@ -18,7 +18,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  SPINEL_REV: 05410f9c459c00cb98c62a356762c23bf4b840e0
+  SPINEL_REV: 4b8a96cec00f14b31fdfa3505154acc3dcdf41de
 jobs:
   test:
     runs-on: ubuntu-24.04
