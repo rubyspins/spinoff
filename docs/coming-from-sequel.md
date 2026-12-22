@@ -1,5 +1,8 @@
 # Coming from Sequel
 
+After `require "spinoff/sql"`, the expression helpers can be written `SQL[:price]`, `SQL.desc(:price)`
+and so on.
+
 | Sequel | Spinoff |
 | --- | --- |
 | `Sequel.sqlite("app.db")` | `Spinoff.sqlite("app.db")` |

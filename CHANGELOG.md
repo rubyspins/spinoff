@@ -8,6 +8,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `require "spinoff/sql"` defines `SQL`, a shorter name for `Spinoff` in query expressions:
+  `where(SQL[:price] > 100).order(SQL.desc(:price))`. `require "spinoff"` alone does not.
 - `Spinoff::LIST`: an Array of any length as one value of a reusable query,
   `Spinoff.from(:users).where(id: Spinoff::LIST).query`. See [docs/queries.md](docs/queries.md).
 - PostgreSQL ([docs/postgres.md](docs/postgres.md)): Arrays and Hashes bind as arrays and JSON;
