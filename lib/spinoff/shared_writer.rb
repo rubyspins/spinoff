@@ -145,11 +145,19 @@ module Spinoff
       end
     end
 
-    # Closes the connection. The next transaction opens it again. Not for use while one runs.
+    # Closes the connection once the transactions under way are committed. The next one opens
+    # it again. Not from within a transaction.
     def close
       state = current_state
+      raise Spinoff::SQLiteError, "close called within a transaction" if state.owner == Thread.current
+
       Thread.handle_interrupt(Object => :never) do
         wait_for_turn(state)
+        # The turn may come from a thread whose writes wait for this one to commit them.
+        while (group = state.group)
+          close_group(state, group, true)
+          wait_for_turn(state)
+        end
         begin
           state.db&.close
           state.db = nil

@@ -57,6 +57,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Fixed
 
+- `Spinoff::SharedWriter#close` commits what other threads are waiting for before it closes. Called while they
+  shared a transaction, it could take the turn with that transaction open, and they waited for ever.
 - PostgreSQL times read back as they were written, `2026-01-01 00:00:00.000000`, not without their
   trailing zeros.
 - In `insert_conflict(update:)`, a column in an expression is the table's own, which PostgreSQL
