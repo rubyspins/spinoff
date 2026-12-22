@@ -44,6 +44,7 @@ block), and the listed passing probes do not reach them.
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
+| sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 (Spinel 02ef1de782, 2026-12-22) |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
 | statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
 | models | `Spinoff::Model` | ✗ refused, 7 refusals, nothing written |
@@ -83,6 +84,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
 | `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
+| `SQL` (`require "spinoff/sql"`) | The same module as `Spinoff`, under a shorter name |
 
 ### Transactions: stable on all three runtimes
 

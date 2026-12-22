@@ -46,6 +46,14 @@ DB.transaction do                  # COMMIT, or ROLLBACK when the block raises
 end
 ```
 
+`require "spinoff/sql"` adds `SQL`, a shorter name for `Spinoff` in expressions:
+
+```ruby
+items.where((SQL[:price] > 100) & {status: "active"}).order(SQL.desc(:price)).all
+```
+
+Inside a class or module with an `SQL` constant of its own, that one wins: write `Spinoff` there.
+
 ## Joins
 
 `join(:owners, item_id: :id)` is `INNER JOIN owners ON owners.item_id = items.id`: each key is

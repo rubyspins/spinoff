@@ -91,6 +91,8 @@ items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 # [{"id" => 1, "name" => "Pen", "price" => 120}]
 ```
 
+`require "spinoff/sql"` adds `SQL` as a shorter name in expressions: `where(SQL[:price] > 100)`.
+
 ![Spinoff](docs/assets/spinoff-banner.png)
 
 ## Documentation

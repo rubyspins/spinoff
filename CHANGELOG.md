@@ -8,6 +8,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `require "spinoff/sql"` defines `SQL`, a shorter name for `Spinoff` in query expressions:
+  `where(SQL[:price] > 100).order(SQL.desc(:price))`. `require "spinoff"` alone does not.
 - `Database#checkpoint(truncate_above: 2048)` copies the write-ahead log back into the
   database and reclaims the file, away from requests: a PASSIVE pass, then a TRUNCATE under
   the connection's `write_lock` once the log is longer than that. Returns the log's length
