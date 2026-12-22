@@ -56,7 +56,15 @@ module Spinoff
 
     def lock_path = @lock_path
 
+    # Per thread, not per lock: with several threads one would overwrite another's slot.
+    # Keyed by object_id, so two locks on one thread (two database files) stay apart.
     def lock
+      Thread.current[held_key] = take
+      nil
+    end
+
+    # Takes the lock and returns what give needs to release it, from this thread or another.
+    def take
       # fork copies the Mutex as it stands: a child of a process that was holding the lock
       # would block on it for ever, and nothing in the child can unlock it. A new process
       # starts from a fresh Mutex, and its own file handle below. GUARD is only ever held
@@ -98,10 +106,7 @@ module Spinoff
         release(state)
         raise Spinoff::SQLiteError, "cannot take the write lock at #{@lock_path}: #{e.message}"
       end
-      # Per thread, not per lock: with several threads one would overwrite another's slot.
-      # Keyed by object_id, so two locks on one thread (two database files) stay apart.
-      Thread.current[held_key] = state
-      nil
+      state
     end
 
     # Releases what this thread took. Does nothing when this thread does not hold the lock,
@@ -111,6 +116,11 @@ module Spinoff
       return nil if state.nil?
 
       Thread.current[held_key] = nil
+      give(state)
+    end
+
+    # Releases what take returned.
+    def give(state)
       begin
         @file&.flock(File::LOCK_UN) # still this thread's turn: no other is at the file
       ensure

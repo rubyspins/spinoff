@@ -63,6 +63,7 @@ if RUBY_ENGINE == "spinel"
         const char *spinoff_db_errmsg(long db) { return db ? sqlite3_errmsg((sqlite3 *)(intptr_t)db) : "cannot open database"; }
         long spinoff_db_last_id(long db) { return (long)sqlite3_last_insert_rowid((sqlite3 *)(intptr_t)db); }
         int spinoff_db_changes(long db) { return sqlite3_changes((sqlite3 *)(intptr_t)db); }
+        int spinoff_db_autocommit(long db) { return sqlite3_get_autocommit((sqlite3 *)(intptr_t)db); }
         int spinoff_db_close(long db) { return sqlite3_close_v2((sqlite3 *)(intptr_t)db); }
         long spinoff_st_prepare(long db, const char *sql) {
           sqlite3_stmt *st = NULL;
@@ -116,6 +117,7 @@ if RUBY_ENGINE == "spinel"
       ffi_func :spinoff_db_errmsg, [:long], :str
       ffi_func :spinoff_db_last_id, [:long], :long
       ffi_func :spinoff_db_changes, [:long], :int
+      ffi_func :spinoff_db_autocommit, [:long], :int
       ffi_func :spinoff_db_close, [:long], :int
       ffi_func :spinoff_st_prepare, [:long, :str], :long
       ffi_func :spinoff_st_reset, [:long], :int
@@ -225,6 +227,9 @@ if RUBY_ENGINE == "spinel"
         def changes
           SpinoffSQL.spinoff_db_changes(@db)
         end
+
+        # Whether a transaction is open, as SQLite sees it.
+        def transaction_active? = SpinoffSQL.spinoff_db_autocommit(@db).zero?
 
         def close
           SpinoffSQL.spinoff_db_close(@db)
