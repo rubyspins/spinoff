@@ -68,10 +68,26 @@ class EntryPointTest < Minitest::Test
     refute_match(/already initialized|method redefined/, err)
   end
 
+  def test_sql_is_defined_only_by_its_own_require
+    script = "require \"spinoff\"; print defined?(SQL).inspect; " \
+             "require \"spinoff/sql\"; print SQL.equal?(Spinoff)"
+    out, err, status = run_ruby("-w", "-I", File.join(ROOT, "lib"), "-e", script)
+    assert status.success?, err
+    assert_equal "niltrue", out
+    refute_match(/already initialized|method redefined/, err)
+  end
+
+  def test_requiring_sql_alone_loads_the_library
+    out, err, status = run_ruby("-I", File.join(ROOT, "lib"), "-e", "require \"spinoff/sql\"; #{PROBE}")
+    assert status.success?, err
+    assert_equal require_version, out
+  end
+
   def test_the_package_ships_the_entry_point
     spec = Gem::Specification.load(File.join(ROOT, "spinoff.gemspec"))
     assert_includes spec.files, "lib/spin-off.rb"
     assert_includes spec.files, "lib/spinoff.rb"
+    assert_includes spec.files, "lib/spinoff/sql.rb"
   end
 
   def require_version
