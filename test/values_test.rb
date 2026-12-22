@@ -34,6 +34,38 @@ class ValuesTest < Minitest::Test
     assert_raises(ArgumentError) { Spinoff.array("{}", :other) }
   end
 
+  def test_portable_expressions
+    db = Spinoff.sqlite(":memory:")
+    db.create_table(:hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
+    hits = db[:hits]
+    add = hits.insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)},
+                               update_where: Spinoff[:n] < 100)
+    2.times { add.insert(name: "a", n: 2) }
+    assert_equal [4, 3], hits.select_rows(:n, :top).first
+    assert_equal [1], hits.select_map(Spinoff.function(:min, :n, Spinoff.qualify(:hits, :top)).then { |f| Spinoff.function(:count, f) })
+    assert_equal 0, hits.where(Spinoff.function(:least, Spinoff[:n], 1) => 2).count
+    assert_match(/max\("n", 1\)/, hits.where(Spinoff.function(:max, Spinoff[:n], 1) > 2).sql)
+
+    hits.insert(name: "b", n: 9)
+    counted = Spinoff.function(:count)
+    assert_equal [3], hits.group(:top).having(counted.filter(name: "a") => 1).select_map(:top)
+    assert_equal [nil], hits.group(:top).having(counted.filter(Spinoff[:n] > 5) > 0).select_map(:top)
+    assert_equal 2, hits.group(:top).having("count(*) = ?", 1).select(:top).all.size
+    query = Spinoff.from(:hits).group(:top).having(counted.filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
+    assert_equal [3], query.select_map(db, %w[a x], 1)
+    assert_equal :sqlite, db.database_type
+  end
+
+  def test_an_upsert_reads_its_own_table
+    db = Spinoff.sqlite(":memory:")
+    db.create_table(:t) { |t| t.integer :id, primary_key: true; t.text :"odd \"name"; t.integer :n }
+    rows = db[:t]
+    rows.insert(id: 1, "odd \"name": "x", n: 1)
+    change = {n: Spinoff.case({{"odd \"name": "x"} => Spinoff[Spinoff.qualify(:t, :n)] + 1}, Spinoff.lit("'\"n\"'"))}
+    rows.insert_conflict(target: [:id], update: change).insert(id: 1, n: 5)
+    assert_equal 2, rows.get(:n)
+  end
+
   def test_on_sqlite
     db = Spinoff.sqlite(":memory:")
     db.create_table(:items) do |t|

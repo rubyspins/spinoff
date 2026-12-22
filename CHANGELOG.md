@@ -15,6 +15,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   `skip_locked` and `nowait`; tables in another schema, `db[Spinoff.qualify(:auth, :users)]`;
   `db.listen` and `db.notify`; `jsonb`, `json`, `uuid`, `timestamptz` and `array` columns, any other
   type as `Spinoff.lit("mood")`, and `index(using: :gin)`; `:text_array` and `:integer_array` in models.
+- `having` takes what `where` does, and `Spinoff.function(:count).filter(status: "sold")` counts
+  some of the rows. A condition's Hash may have an expression as a key.
+- `Spinoff.function(:max, a, b)` is `greatest` on PostgreSQL, and `min` is `least`.
+- `db.database_type`, `:sqlite` or `:postgres`.
 - `db.data_version`, an Integer that changes when another connection commits, for caches, and
   `Spinoff::DataVersion` (`require "spinoff/data_version"`), which keeps one connection for it
   per process.
@@ -42,6 +46,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Fixed
 
+- In `insert_conflict(update:)`, a column in an expression is the table's own, which PostgreSQL
+  refused as ambiguous.
 - `Spinoff::FileWriteLock` hands out turns in the order they were asked for. `flock` lets go
   of the GVL, so with a plain Mutex a thread writing in a loop was back asking for the lock
   before a woken waiter ran, and a checkpointer could wait behind busy workers for ever.

@@ -26,6 +26,7 @@
 | `join(:users, id: :user_id)`, `left_join` | Same; a value is a column, `{other_table: :column}` or `Spinoff.lit` without binds |
 | `join(:users, {id: :author_id}, table_alias: :author)` | Same |
 | `max`, `min`, `sum`, `group`, `group_and_count`, `having { }` | Same, with `having("count(*) > ?", 1)` |
+| `Sequel.function(:count).*.filter(a: 1)` | `Spinoff.function(:count).filter(a: 1)` in `having` |
 | `Sequel.function(:min, :at)` in a select | `Spinoff.function(:min, :at)` |
 | `Sequel[:t][:c]`, `Sequel[:t].*`, `.as(:name)` | `{t: :c}`, `{t: :*}`, `{t: {c: :name}}` in `select` and `order`, `where(t: {c: 1})`; or `Spinoff.qualify(:t, :c)`, `Spinoff.all_columns(:t)`, `Spinoff.as(col, :name)` |
 | `insert_conflict(:ignore)`, `insert_ignore` | `insert_conflict` with no arguments |

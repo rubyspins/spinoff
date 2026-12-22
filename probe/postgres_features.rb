@@ -95,6 +95,15 @@ rescue ArgumentError => e
   show "refused", e.message
 end
 
+DB.run("DROP TABLE IF EXISTS probe_hits")
+DB.create_table(:probe_hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
+add = DB[:probe_hits].insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)})
+2.times { add.insert(name: "a", n: 2) }
+DB[:probe_hits].insert(name: "b", n: 9)
+GROUPS = Spinoff.from(:probe_hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
+show "portable", [DB[:probe_hits].order(:name).select_rows(:n, :top), GROUPS.select_map(DB, ["a", "x"], 1), DB.database_type]
+DB.drop_table(:probe_hits)
+
 DB.run("DROP TABLE probe_ft; DROP SCHEMA probe_ft_other CASCADE")
 OTHER.close
 DB.close

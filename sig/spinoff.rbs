@@ -55,6 +55,7 @@ module Spinoff
     def <=: (untyped other) -> Expression
     def &: (untyped other) -> Expression
     def |: (untyped other) -> Expression
+    def filter: (untyped conditions) -> Expression
   end
 
   # A column name already written as SQL: a qualified column, an alias or table.*.
@@ -64,6 +65,7 @@ module Spinoff
     def initialize: (String sql) -> void
     def as: (column name) -> Identifier
     def over: (?partition: untyped, ?order: untyped, ?frame: untyped) -> Identifier
+    def filter: (untyped conditions) -> Expression
   end
 
   # A value that binds as a BLOB. A plain String binds as TEXT.
@@ -142,6 +144,9 @@ module Spinoff
 
   def self.qualify: (column table, column column) -> Identifier
   def self.all_columns: (column table) -> Identifier
+
+  # An aggregate over the rows that meet conditions.
+  def self.filter: (untyped aggregate, untyped conditions) -> Expression
 
   # An SQL function: an Identifier over columns, an Expression over values.
   def self.function: (untyped name, *untyped args) -> (Identifier | Expression)
@@ -281,6 +286,8 @@ module Spinoff
     # How many prepared statements the connection holds in its cache now.
     def cached_statement_count: () -> Integer
 
+    # :sqlite or :postgres.
+    def database_type: () -> Symbol
     def in_transaction?: () -> bool
 
     # Runs the block after the outermost transaction commits, at once outside one. Raises
@@ -440,7 +447,7 @@ module Spinoff
     def avg: (column column) -> untyped
 
     def group: (*column columns) -> Dataset
-    def having: (String fragment, *untyped args) -> Dataset
+    def having: (untyped conditions, *untyped args) -> Dataset
     def group_and_count: (*column columns) -> Dataset
 
     def empty?: () -> bool

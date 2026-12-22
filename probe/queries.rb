@@ -221,5 +221,12 @@ end
 show "cast", items.order(:id).limit(2).select_map(Spinoff.cast(:price, :text))
 show "cast_value", [Spinoff.cast(1, :integer).sql, items.where(Spinoff.cast("7", :integer) > 6).any?]
 
+DB.create_table(:hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
+add = DB[:hits].insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)})
+2.times { add.insert(name: "a", n: 2) }
+DB[:hits].insert(name: "b", n: 9)
+GROUPS = Spinoff.from(:hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
+show "portable", [DB[:hits].order(:name).select_rows(:n, :top), GROUPS.sql, GROUPS.select_map(DB, ["a", "x"], 1), DB.database_type]
+
 DB.close
 

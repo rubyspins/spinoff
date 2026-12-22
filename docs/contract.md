@@ -83,6 +83,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
 | `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
+| `Spinoff.function(:count).filter(conditions)` | `FILTER (WHERE …)`, for `having`, which takes conditions as `where` does |
 | `Spinoff.cast(value, type)` | `CAST(value AS type)`, the type as the database spells it. Of a column it also works in `select`; a String is a value |
 | `Spinoff::ARG`, `Spinoff::LIST` | Values a [query](queries.md) is given when it runs. `LIST` takes an Array |
 | `db.data_version`, `Spinoff::DataVersion` (`require "spinoff/data_version"`) | An Integer that changes when another connection commits; the class keeps a connection for it per process |

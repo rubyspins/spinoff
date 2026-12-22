@@ -6,7 +6,13 @@ module Spinoff
   class SQLiteDialect
     def name = "sqlite"
     def error_class = SQLiteError
-    def translate_sql(sql) = sql
+
+    # SQLite calls the greatest and least of several values max and min.
+    def translate_sql(sql)
+      return sql unless sql.include?("GREATEST(") || sql.include?("LEAST(")
+      sql.gsub("GREATEST(", "max(").gsub("LEAST(", "min(")
+    end
+
     def literal(value) = Spinoff.literal(value)
     def column_type(type) = Spinoff.column_type(type)
     def primary_key_sql(column) = "#{Spinoff.quote(column)} integer NOT NULL PRIMARY KEY AUTOINCREMENT"

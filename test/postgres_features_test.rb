@@ -73,6 +73,21 @@ class PostgresFeaturesTest < Minitest::Test
     assert_equal 1, Spinoff.from(:pg_ft_items).exclude(name: Spinoff::LIST).query.count(@db, ["Pen"])
   end
 
+  def test_portable_expressions
+    @db.run("DROP TABLE IF EXISTS pg_ft_hits")
+    @db.create_table(:pg_ft_hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
+    hits = @db[:pg_ft_hits]
+    add = hits.insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)},
+                               update_where: Spinoff[:n] < 100)
+    2.times { add.insert(name: "a", n: 2) }
+    assert_equal [4, 3], hits.select_rows(:n, :top).first
+    hits.insert(name: "b", n: 9)
+    both = Spinoff.from(:pg_ft_hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
+    assert_equal [3], both.select_map(@db, %w[a x], 1)
+    assert_equal :postgres, @db.database_type
+    @db.drop_table(:pg_ft_hits)
+  end
+
   def test_row_locks
     2.times { |n| @items.insert(name: "job#{n}") }
     other = Spinoff.postgres(@url)

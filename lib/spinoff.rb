@@ -72,6 +72,7 @@ module Spinoff
     def <=(other) = operation("<=", other)
     def &(other) = operation("AND", other)
     def |(other) = operation("OR", other)
+    def filter(conditions) = Spinoff.filter(self, conditions)
 
     private
 
@@ -180,6 +181,10 @@ module Spinoff
     end
     parts = condition.map do |column, value|
       next condition_sql(table_conditions(column, value), binds) if value.is_a?(Hash)
+      if column.is_a?(Literal)
+        binds.concat(column.binds)
+        next comparison_sql(column.sql, value, binds)
+      end
       comparison_sql(quote(column), value, binds)
     end
     parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
@@ -420,6 +425,7 @@ module Spinoff
     end
 
     def as(name) = Spinoff.as(self, name)
+    def filter(conditions) = Spinoff.filter(self, conditions)
     def to_s = @sql
 
     def over(partition: nil, order: nil, frame: nil)
@@ -427,10 +433,10 @@ module Spinoff
     end
   end
 
-  # "table"."column"
   # A table as a Dataset keeps it: its name, or an Identifier such as qualify(:auth, :users).
   def self.table_name(table) = table.is_a?(Identifier) ? table : table.to_s
 
+  # "table"."column"
   def self.qualify(table, column) = Identifier.new("#{quote(table)}.#{quote(column)}")
 
   # "table".*
@@ -442,7 +448,13 @@ module Spinoff
   # With an argument that isn't a column it is an Expression, a value for where and update:
   #   Spinoff.function(:max, Spinoff[:stock] - 1, 0)
   # A String argument names a column; a text value is Spinoff.lit("?", text).
+  # max and min of several arguments are the greatest and least of them, on both databases (where
+  # one is NULL, SQLite answers NULL and PostgreSQL passes over it).
   def self.function(name, *args)
+    if args.size > 1
+      name = "GREATEST" if name.to_s == "max" || name.to_s == "greatest"
+      name = "LEAST" if name.to_s == "min" || name.to_s == "least"
+    end
     return Identifier.new("#{name}(*)") if args.empty?
     if args.all? { |arg| arg.is_a?(Symbol) || arg.is_a?(String) || arg.is_a?(Identifier) }
       return Identifier.new("#{name}(#{args.map { |arg| quote(arg) }.join(", ")})")
@@ -450,6 +462,13 @@ module Spinoff
     binds = []
     list = args.map { |arg| arg.is_a?(String) ? quote(arg) : term_sql(arg, binds) }
     Expression.new("#{name}(#{list.join(", ")})", binds)
+  end
+
+  # An aggregate over the rows that meet conditions, for having and order:
+  #   Spinoff.function(:count).filter(status: "sold")
+  def self.filter(aggregate, conditions)
+    binds = aggregate.is_a?(Literal) ? aggregate.binds.dup : []
+    Expression.new("#{aggregate.sql} FILTER (WHERE #{condition_sql(conditions, binds)})", binds)
   end
 
   # column AS "name", for select.
@@ -600,6 +619,9 @@ module Spinoff
       @statement_ops = {}
       @next_statement_id = 0
     end
+
+    # :sqlite or :postgres.
+    def database_type = @dialect.name.to_sym
 
     def in_transaction? = @depth > 0
 
@@ -1678,11 +1700,15 @@ module Spinoff
     def sum(column) = aggregate("sum", column)
     def avg(column) = aggregate("avg", column)
 
-    # group(:day) is GROUP BY "day"; having("count(*) > ?", 1) filters the groups.
+    # group(:day) is GROUP BY "day". having filters the groups, and takes what where does:
+    #   having("count(*) > ?", 1), having(Spinoff.function(:count) => 2)
     def group(*columns) = copy(groups: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
 
-    def having(fragment, *args)
-      copy(having: @having + ["(#{fragment})"], having_binds: @having_binds + args)
+    def having(conditions, *args)
+      return copy(having: @having + ["(#{conditions})"], having_binds: @having_binds + args) if conditions.is_a?(String)
+      binds = []
+      clause = Spinoff.condition_sql(conditions, binds)
+      copy(having: @having + [clause], having_binds: @having_binds + binds)
     end
 
     # group_and_count(:day) selects each day and its row count as "count".
@@ -1916,7 +1942,7 @@ module Spinoff
     def sql
       i = -1
       binds = query_binds
-      select_sql.gsub("?") { db.dialect.literal(binds[i += 1]) }
+      db.dialect.translate_sql(select_sql.gsub("?") { db.dialect.literal(binds[i += 1]) })
     end
 
     private
@@ -1955,14 +1981,25 @@ module Spinoff
       conflict = @conflict
       target = conflict.target.empty? ? "" : " (#{conflict.target.map { |c| Spinoff.quote(c) }.join(", ")})"
       return " ON CONFLICT#{target} DO NOTHING" if conflict.update.empty?
-      sets = conflict.update.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(v, binds)}" }
+      sets = conflict.update.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(own_columns(v), binds)}" }
       sql = +" ON CONFLICT#{target} DO UPDATE SET #{sets.join(", ")}"
-      guard = conflict.update_where
+      guard = own_columns(conflict.update_where)
       if guard
         sql << " WHERE (#{guard.sql})"
         binds.concat(guard.binds)
       end
       sql
+    end
+
+    # An upsert's update sees two rows, the table's and excluded, and PostgreSQL asks which one a
+    # column is of. In an expression it is the table's, as in any update.
+    def own_columns(value)
+      return value unless value.is_a?(Expression) && !value.sql.include?("SELECT ")
+      table = Spinoff.quote(@table)
+      sql = value.sql.gsub(/'(?:[^']|'')*'|(?:excluded\.)?(?:"(?:[^"]|"")*"\.)*"(?:[^"]|"")*"/) do |token|
+        token.start_with?("'", "excluded.") || token.include?("\".\"") ? token : "#{table}.#{token}"
+      end
+      Expression.new(sql, value.binds)
     end
 
     def joined(kind, table, conditions, options)
