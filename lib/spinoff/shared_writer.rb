@@ -240,8 +240,16 @@ module Spinoff
       end
     end
 
+    # Every transaction after the first in a group is a savepoint, and SQLite keeps the old copy
+    # of each page one changes. Past 64 KB it would write those copies to a temporary file.
+    def connect
+      db = @open.call
+      db.run("PRAGMA temp_store = MEMORY")
+      db
+    end
+
     def start_group(state)
-      state.db = @open.call if state.db.nil?
+      state.db = connect if state.db.nil?
       held = @lock.take
       begin
         state.db.begin_shared

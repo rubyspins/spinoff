@@ -57,6 +57,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Fixed
 
+- `Spinoff::SharedWriter` keeps the pages its savepoints may restore in memory. SQLite wrote them to a
+  temporary file, dozens of small writes for each shared commit, while every other writer waited.
 - `Spinoff::SharedWriter#close` commits what other threads are waiting for before it closes. Called while they
   shared a transaction, it could take the turn with that transaction open, and they waited for ever.
 - PostgreSQL times read back as they were written, `2026-01-01 00:00:00.000000`, not without their

@@ -120,6 +120,8 @@ serves them all. A thread that writes alone commits at once.
 - Keep blocks short: they run one at a time, and the lock is held until the commit.
 - Processes take turns as with `write_lock: :file`, whose lock it uses. After a `fork` each
   process opens its own connection; close the parent's first.
+- Its connection has `temp_store` set to memory: undoing one block needs the old copy of each
+  page it changed, and SQLite would write those to a temporary file.
 
 It helps when threads really do wait for each other. A process with one thread gains nothing.
 
