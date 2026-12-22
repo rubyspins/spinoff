@@ -64,6 +64,10 @@ class SharedWriterTest < Minitest::Test
     Timeout.timeout(5) { sleep 0.001 until yield }
   end
 
+  def test_keeps_the_pages_savepoints_may_restore_in_memory
+    assert_equal 2, @writer.transaction { |db| db.single_value("PRAGMA temp_store", []) }
+  end
+
   def test_a_lone_write_returns_its_value_once_committed
     assert_equal 1, @writer.transaction { |db| add(db, "a") }
     assert_equal ["a"], names
