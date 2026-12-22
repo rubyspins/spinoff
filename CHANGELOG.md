@@ -15,6 +15,9 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   `skip_locked` and `nowait`; tables in another schema, `db[Spinoff.qualify(:auth, :users)]`;
   `db.listen` and `db.notify`; `jsonb`, `json`, `uuid`, `timestamptz` and `array` columns, any other
   type as `Spinoff.lit("mood")`, and `index(using: :gin)`; `:text_array` and `:integer_array` in models.
+- `db.data_version`, an Integer that changes when another connection commits, for caches, and
+  `Spinoff::DataVersion` (`require "spinoff/data_version"`), which keeps one connection for it
+  per process.
 - `db.advisory_lock(name)` in a transaction: one at a time for code that looks and then
   writes. Nothing on SQLite, where `immediate: true` does that.
 - `db.reset_primary_key_sequence(table)` after rows are inserted with ids of their own, and

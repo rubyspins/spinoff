@@ -673,6 +673,12 @@ module Spinoff
       Schema.new(self).add_index(table, columns, unique: unique, name: name, using: using)
     end
 
+    # An Integer that changes when another connection commits, so what was read while it stays the
+    # same is still current. Compare it, don't order it. Read it outside a transaction, and only
+    # against the same connection's: Spinoff::DataVersion (require "spinoff/data_version") keeps one.
+    # On PostgreSQL, commits elsewhere on the server and this connection's own change it too.
+    def data_version = @dialect.data_version(self).to_i
+
     # Waits until no other transaction holds the lock called key, a name or an Integer, then
     # holds it until this one ends. For code that looks and then writes:
     #   db.transaction(immediate: true) { db.advisory_lock("signup"); ... }

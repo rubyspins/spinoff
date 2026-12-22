@@ -78,3 +78,20 @@ belong to the process, and its bookkeeping of them does not survive `fork`. On a
 build, a child that opens the same WAL database while the parent still holds
 connections gets `locking protocol` on its first query. The sqlite3 gem on CRuby hides
 this: it warns, then closes the inherited connections in the child. Do not rely on it.
+
+## A cache that follows the data
+
+`db.data_version` is an Integer that changes when another connection commits, on SQLite and
+PostgreSQL. A cache may keep what it read for as long as it stays the same:
+
+```ruby
+require "spinoff/data_version"
+
+DATA = Spinoff::DataVersion.new { Spinoff.sqlite("app.sqlite3", readonly: true) }
+DATA.version
+```
+
+`DataVersion` keeps a connection of its own in each process, for all its threads. It opens on
+the first call, which with SQLite has to come after forking, as for any connection. Compare
+versions only within a process. PostgreSQL's also changes with commits to the server's other
+databases, which empties a cache more often than needed but never too late.

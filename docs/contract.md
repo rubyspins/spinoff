@@ -85,6 +85,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
 | `Spinoff.cast(value, type)` | `CAST(value AS type)`, the type as the database spells it. Of a column it also works in `select`; a String is a value |
 | `Spinoff::ARG`, `Spinoff::LIST` | Values a [query](queries.md) is given when it runs. `LIST` takes an Array |
+| `db.data_version`, `Spinoff::DataVersion` (`require "spinoff/data_version"`) | An Integer that changes when another connection commits; the class keeps a connection for it per process |
 | `Spinoff.ilike(column, pattern)`, `Spinoff.json_at(column, *path)`, `Spinoff.json(value)` | Any-case `like`; a value inside a JSON column, which is text on PostgreSQL and keeps its type on SQLite; a value that binds as JSON |
 
 ### Transactions: stable on all three runtimes

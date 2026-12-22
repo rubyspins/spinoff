@@ -102,6 +102,7 @@ module Spinoff
     def list_sql(sql) = sql
     def lock_sql(_lock) = ""
     def advisory_lock(_db, _key) = nil
+    def data_version(db) = db.single_value("PRAGMA data_version", [])
     def last_insert_id(db) = db.connection.last_insert_id
     def reset_primary_key_sequence(_db, _table) = nil
 

@@ -274,6 +274,9 @@ module Spinoff
       nil
     end
 
+    # The snapshot names the transactions a new query would see, so two equal ones see the same rows.
+    def data_version(db) = db.single_value("SELECT hashtextextended(pg_current_snapshot()::text, 0)", [])
+
     # The last id any sequence gave this connection, a trigger's included.
     def last_insert_id(db) = db.single_value("SELECT lastval()", [])
 
