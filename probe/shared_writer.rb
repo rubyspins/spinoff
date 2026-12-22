@@ -22,6 +22,7 @@ WRITER.transaction { |db| add(db, "lone") }
 
 # A child starts afresh and shares the file with its parent. Forked before any thread starts,
 # as a server forks its workers.
+WRITER.close
 pid = fork do
   4.times.map { |t| Thread.new { 25.times { |i| WRITER.transaction { |db| add(db, "child-#{t}-#{i}") } } } }.each(&:join)
   exit!(0)

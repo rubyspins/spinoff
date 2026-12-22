@@ -97,6 +97,19 @@ module Spinoff
                     ?journal_mode: untyped, ?synchronous: untyped,
                     ?statement_cache_size: Integer, ?write_lock: untyped) -> Database
 
+  # One writing connection for a process, whose waiting threads share a commit. The block
+  # opens the connection, once in each process.
+  class SharedWriter
+    attr_reader path: String
+
+    def initialize: (String path) { () -> Database } -> void
+
+    # Runs the block in a transaction and returns its value once that is committed.
+    def transaction: [T] () { (Database db) -> T } -> T
+
+    def close: () -> nil
+  end
+
   # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000".
   def self.timestamp: (Time time) -> String
 

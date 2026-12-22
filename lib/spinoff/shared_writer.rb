@@ -78,11 +78,14 @@ module Spinoff
 
     GUARD = Mutex.new # held only while a new process swaps in its own State
 
+    attr_reader :path
+
     # path is the database file. The block opens the connection, once in each process, on its
     # first write; leave write_lock: out of it.
     def initialize(path, &open)
       raise ArgumentError, "SharedWriter needs a block that opens its connection" if open.nil?
 
+      @path = path.to_s
       @open = open
       @lock = Spinoff.file_write_lock(path)
       @state = State.new(Process.pid)

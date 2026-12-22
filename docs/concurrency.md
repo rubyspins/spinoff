@@ -67,6 +67,36 @@ the global interpreter lock while it sleeps, so every other thread of that proce
 - Writers that do not share it (another app, the `sqlite3` command, a Rails app on the same
   file) are unaffected, so keep a busy timeout for them.
 
+## Threads that share a commit
+
+A small write spends most of its time around the write: taking the lock, reading pages that
+another connection changed, committing. When several threads of a process write at once,
+give the process one writing connection and let them share it:
+
+```ruby
+WRITER = Spinoff::SharedWriter.new(path) do
+  Spinoff.sqlite(path, journal_mode: "wal", synchronous: "normal", busy_timeout: 5000)
+end
+
+WRITER.transaction do |db|
+  db[:messages].insert(body: "hi")
+end                                # returns once it is committed
+```
+
+Threads that are already waiting write one after another in one transaction, and one commit
+serves them all. A thread that writes alone commits at once.
+
+- Each block runs on the thread that called. An error undoes only that block's writes.
+- If the shared commit fails, every `transaction` in it raises: none of them was saved.
+- `after_commit` blocks run on their own thread, after the commit.
+- Use the `db` the block is given. Another connection cannot see its writes yet, and a write
+  there would wait for this one.
+- Keep blocks short: they run one at a time, and the lock is held until the commit.
+- Processes take turns as with `write_lock: :file`, whose lock it uses. After a `fork` each
+  process opens its own connection; close the parent's first.
+
+It helps when threads really do wait for each other. A process with one thread gains nothing.
+
 ## Keeping the write-ahead log out of requests
 
 In WAL mode SQLite copies the log back into the database inside whichever COMMIT crosses
