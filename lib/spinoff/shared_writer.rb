@@ -169,23 +169,40 @@ module Spinoff
     end
 
     def wait_for_turn(state)
-      state.mutex.synchronize do
-        if state.busy
-          waiter = Waiter.new
-          state.waiting << waiter
-          taken = false
-          begin
-            waiter.ready.wait(state.mutex) until waiter.turn
-            taken = true
-          ensure
-            # Killed or timed out while waiting: the turn must not go to a thread that left.
-            unless taken
-              waiter.turn ? wake_next(state) : state.waiting.delete(waiter)
+      orphans = nil
+      begin
+        state.mutex.synchronize do
+          if state.busy
+            waiter = Waiter.new
+            state.waiting << waiter
+            taken = false
+            begin
+              waiter.ready.wait(state.mutex) until waiter.turn
+              taken = true
+            ensure
+              # Killed or timed out while waiting: the turn must not go to a thread that left.
+              orphans = leave(state, waiter) unless taken
             end
           end
+          state.busy = true
         end
-        state.busy = true
+      ensure
+        close_group(state, orphans, true) unless orphans.nil?
       end
+    end
+
+    # With the mutex held: takes a waiting thread out. If it had just been given the turn, that
+    # goes to the next one. With no one next, returns the group whose threads counted on this one
+    # to commit, for it to do so.
+    def leave(state, waiter)
+      unless waiter.turn
+        state.waiting.delete(waiter)
+        return nil
+      end
+      return state.group if state.waiting.empty? && !state.group.nil?
+
+      wake_next(state)
+      nil
     end
 
     def pass_turn(state)

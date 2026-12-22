@@ -149,6 +149,31 @@ class SharedWriterTest < Minitest::Test
     assert_equal %w[a b], names
   end
 
+  # The kill lands after the turn was handed over and before the thread runs, as a timeout can.
+  def test_a_thread_killed_as_it_gets_the_turn_leaves_no_one_waiting
+    [0, 1].each do |others|
+      entered = Queue.new
+      go = Queue.new
+      first = Thread.new { @writer.transaction { |db| entered << 1; go.pop; add(db, "a#{others}") } }
+      entered.pop
+      doomed = Thread.new { @writer.transaction { |db| add(db, "never") } }
+      wait_for { waiting == 1 }
+      rest = Array.new(others) { Thread.new { @writer.transaction { |db| add(db, "b") } } }
+      wait_for { waiting == 1 + others }
+      @writer.define_singleton_method(:wake_next) do |state|
+        super(state)
+        doomed.kill if Thread.current == first
+      end
+      @writer.singleton_class.send(:private, :wake_next)
+      go << 1
+      Timeout.timeout(5) { [first, *rest].each(&:join) }
+      doomed.join
+      @writer.singleton_class.send(:remove_method, :wake_next)
+      Timeout.timeout(5) { @writer.transaction { |db| add(db, "after#{others}") } }
+    end
+    assert_equal %w[a0 a1 after0 after1 b], names
+  end
+
   def test_a_failure_to_open_or_begin_leaves_the_next_writer_free
     broken = true
     writer = Spinoff::SharedWriter.new(@path) { broken ? raise(Spinoff::SQLiteError, "cannot open") : connect }
