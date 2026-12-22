@@ -165,6 +165,24 @@ finished = threads.map { |t| !t.join(LIMIT).nil? }
 puts "threads of one process take turns: #{finished.all?}"
 puts "never two at once: #{overlaps.zero?}"
 
+# A thread taking the lock in a loop must not starve another: flock lets go of the GVL, so
+# with an unfair lock the looping thread is back in before a woken waiter runs.
+looping = true
+rounds = 0
+loop_thread = Thread.new do
+  while looping
+    lock.lock
+    rounds += 1
+    lock.unlock
+  end
+end
+sleep 0.05 until rounds > 100
+waiter = Thread.new { lock.lock; lock.unlock; true }
+fair = !waiter.join(LIMIT).nil?
+looping = false
+loop_thread.join(LIMIT)
+puts "a looping thread does not starve a waiter: #{fair}"
+
 db = Spinoff.sqlite(path)
 puts "rows: #{db[:rows].count}"           # a, b and a; c's killed transaction is gone
 puts "writers: #{db[:rows].select_map(:who).sort.join(",")}"

@@ -67,6 +67,37 @@ the global interpreter lock while it sleeps, so every other thread of that proce
 - Writers that do not share it (another app, the `sqlite3` command, a Rails app on the same
   file) are unaffected, so keep a busy timeout for them.
 
+## Keeping the write-ahead log out of requests
+
+In WAL mode SQLite copies the log back into the database inside whichever COMMIT crosses
+`wal_autocheckpoint` pages (1,000 by default), so one unlucky writer pays for everyone's
+cleanup. Open the connections that serve requests with a high `autocheckpoint`, or 0, and
+call `Database#checkpoint` from somewhere that is not answering a request:
+
+```ruby
+# in each request connection
+db = Spinoff.sqlite(path, journal_mode: "wal", autocheckpoint: 0, write_lock: :file)
+
+# once, in a jobs process or a plain Thread, on its own connection
+keeper = Spinoff.sqlite(path, write_lock: :file)
+loop { keeper.checkpoint; sleep 0.25 }
+```
+
+`checkpoint` runs a PASSIVE pass, which copies what it can while reads and writes go on.
+That alone never shortens the file, and a copied log is only reused from its start once a
+writer finds it fully copied, which under steady writes it never does. So past
+`truncate_above:` pages (2,048 by default) it follows with a TRUNCATE, which empties the
+file. TRUNCATE needs a moment with no other writer, so it runs holding the connection's
+`write_lock` and writers queue for it; without one it gives up when a writer is in the way
+and leaves the log for the next call. It returns the log's length in pages.
+
+- Use its own connection, not one serving requests: a statement left mid-row holds a read
+  snapshot, and no checkpoint can pass it.
+- One process should do this for a database file.
+- `autocheckpoint: 0` means nothing bounds the log if your checkpointer stops. A high value,
+  say 50,000 pages, keeps SQLite's own as a backstop at a size no ordinary request reaches.
+- Durability does not change: `synchronous` still decides that.
+
 ## The error
 
 `Spinoff::DatabaseBusy` (a `Spinoff::SQLiteError`, message `database is locked`) means

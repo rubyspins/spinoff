@@ -19,7 +19,22 @@ require_relative "errors"
 module Spinoff
   class FileWriteLock
     SUFFIX = "-writer"
-    GUARD = Mutex.new # held only while a new process swaps in its own Mutex
+    GUARD = Mutex.new # held only while a new process swaps in its own State
+
+    # Whose turn it is. Tickets are handed out in order, so no thread can take the lock
+    # again while another is waiting for it.
+    class State
+      attr_reader :mutex, :waiting
+      attr_accessor :next_ticket, :serving, :held
+
+      def initialize
+        @mutex = Mutex.new
+        @waiting = ConditionVariable.new
+        @next_ticket = 0
+        @serving = 0
+        @held = false
+      end
+    end
 
     attr_reader :path
 
@@ -30,7 +45,7 @@ module Spinoff
       raise ArgumentError, "FileWriteLock needs a database path" if @path.empty?
 
       @lock_path = (lock_path || "#{@path}#{SUFFIX}").to_s
-      @mutex = Mutex.new
+      @state = State.new
       @held_key = :"spinoff_write_lock_#{object_id}"
       @file = nil
       # The creating process, so a new Mutex is made only after a real fork. nil here would
@@ -46,20 +61,29 @@ module Spinoff
       # would block on it for ever, and nothing in the child can unlock it. A new process
       # starts from a fresh Mutex, and its own file handle below. GUARD is only ever held
       # for these few lines, so it is never the thing a writer waits on.
-      mutex = @mutex
+      state = @state
       if @pid != Process.pid
         GUARD.synchronize do
           if @pid != Process.pid
-            mutex = @mutex = Mutex.new
+            state = @state = State.new
             @opened = false
             @pid = Process.pid
           end
         end
       end
-      # The Mutex keeps this process's threads apart, so only its holder touches the file
-      # below: an flock belongs to the open file, and threads sharing one handle do not
-      # exclude each other. The flock then keeps the processes apart.
-      mutex.lock
+
+      # Take a ticket and wait for it. A plain Mutex here starves a waiter: the flock below
+      # lets go of the GVL, so a thread writing in a loop is back asking for the lock before
+      # the woken waiter runs, and a checkpointer could wait for ever behind busy workers.
+      # Turns are handed out in the order they were asked for.
+      ticket = nil
+      state.mutex.synchronize do
+        ticket = state.next_ticket
+        state.next_ticket += 1
+        state.waiting.wait(state.mutex) while state.held || ticket != state.serving
+        state.held = true
+      end
+
       begin
         unless @opened
           close_file # fork duplicates the handle, and with it the parent's lock
@@ -67,37 +91,37 @@ module Spinoff
           @file.close_on_exec = true
           @opened = true
         end
-        @file.flock(File::LOCK_EX)
+        @file.flock(File::LOCK_EX) # keeps the other processes out
       rescue StandardError => e
         close_file
         @opened = false
-        mutex.unlock
+        release(state)
         raise Spinoff::SQLiteError, "cannot take the write lock at #{@lock_path}: #{e.message}"
       end
       # Per thread, not per lock: with several threads one would overwrite another's slot.
       # Keyed by object_id, so two locks on one thread (two database files) stay apart.
-      Thread.current[held_key] = mutex
+      Thread.current[held_key] = state
       nil
     end
 
     # Releases what this thread took. Does nothing when this thread does not hold the lock,
     # so a stray unlock cannot free another thread's write.
     def unlock
-      mutex = Thread.current[held_key]
-      return nil if mutex.nil?
+      state = Thread.current[held_key]
+      return nil if state.nil?
 
       Thread.current[held_key] = nil
       begin
-        @file&.flock(File::LOCK_UN) # still under the Mutex: no other thread is at the file
+        @file&.flock(File::LOCK_UN) # still this thread's turn: no other is at the file
       ensure
-        mutex.unlock
+        release(state)
       end
       nil
     end
 
     # Closes the lock file. The next lock reopens it. Not for use while a write runs.
     def close
-      @mutex.synchronize do
+      @state.mutex.synchronize do
         close_file
         @opened = false
       end
@@ -107,6 +131,15 @@ module Spinoff
     private
 
     def held_key = @held_key ||= :"spinoff_write_lock_#{object_id}"
+
+    # This thread's turn is over: wake whoever is next.
+    def release(state)
+      state.mutex.synchronize do
+        state.held = false
+        state.serving += 1
+        state.waiting.broadcast
+      end
+    end
 
     def close_file
       @file&.close
