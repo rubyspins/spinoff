@@ -973,7 +973,11 @@ module Spinoff
       end
     end
 
-    def last_insert_id = @connection.last_insert_id
+    def last_insert_id = @dialect.last_insert_id(self).to_i
+
+    # Makes the next generated id follow the highest one in table, after rows were inserted with
+    # ids of their own. SQLite does this itself; PostgreSQL's sequence does not see them.
+    def reset_primary_key_sequence(table) = @dialect.reset_primary_key_sequence(self, table)
 
     private
 

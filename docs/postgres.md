@@ -72,3 +72,16 @@ Without `loop:`, `listen` returns after one notification, or `nil` after `timeou
 `loop:` that responds to `call` is called after each notification and timeout, and ends the wait
 by returning `:stop`. A notification sent while nobody listens is lost, so keep the work in a
 table and read it when you start. A dropped connection raises `ConnectionLost`: listen again.
+
+## Moving an app from SQLite
+
+- **Writers:** SQLite lets one in at a time, so code there may look and then write. PostgreSQL
+  lets many in: use a unique index with `insert_conflict`, `for_update`, or a lock of your own at the
+  start of the transaction, `db.single_value("SELECT pg_advisory_xact_lock(?)", [id])`.
+- **Rows inserted with their ids**, by a seed or an import, are not seen by the sequence. Call
+  `db.reset_primary_key_sequence(:users)` afterwards, or the next insert repeats an id.
+- **Upserts:** in `insert_conflict(update:)` name the table of a column you add to, as PostgreSQL
+  can't tell it from the new row's: `Spinoff[Spinoff.qualify(:hits, :count)] + 1`.
+- **Times** come back without trailing zeros, `2026-01-01 00:00:00`: parse them with `Spinoff.time`,
+  don't compare the text.
+- **Functions** differ: `greatest` for a `max` of several values, `strpos` for `instr`.

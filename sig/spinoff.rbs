@@ -332,6 +332,7 @@ module Spinoff
     def write: (String sql, binds binds) -> Integer
 
     def last_insert_id: () -> Integer
+    def reset_primary_key_sequence: (untyped table) -> nil
   end
 
   # The class of ARG, which stands for a value a Query is given when it runs.

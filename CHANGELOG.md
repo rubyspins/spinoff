@@ -15,6 +15,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   `skip_locked` and `nowait`; tables in another schema, `db[Spinoff.qualify(:auth, :users)]`;
   `db.listen` and `db.notify`; `jsonb`, `json`, `uuid`, `timestamptz` and `array` columns, any other
   type as `Spinoff.lit("mood")`, and `index(using: :gin)`; `:text_array` and `:integer_array` in models.
+- `db.reset_primary_key_sequence(table)` after rows are inserted with ids of their own, and
+  `db.last_insert_id` on PostgreSQL.
 - `Spinoff.ilike`, a `like` that matches any case, and `Spinoff.json_at`, a value inside a JSON
   column, on both databases.
 - `Spinoff.cast(value, type)`: `CAST(value AS type)`.

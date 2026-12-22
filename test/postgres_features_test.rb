@@ -140,6 +140,24 @@ class PostgresFeaturesTest < Minitest::Test
   end
   Spinoff::Model.subclasses_seen.delete(Item) # Model.problems in the SQLite tests reads the list
 
+  def test_ids_of_their_own
+    @db.run("CREATE SCHEMA spinoff_ft; DROP TABLE IF EXISTS pg_ft_seq")
+    [:pg_ft_seq, Spinoff.qualify(:spinoff_ft, :seq)].each do |table|
+      @db.create_table(table) { |t| t.primary_key :id; t.integer :n }
+      rows = @db[table]
+      rows.insert(id: 7, n: 1)
+      assert_nil @db.reset_primary_key_sequence(table)
+      assert_equal 8, rows.insert(n: 2)
+      @db.write("INSERT INTO #{Spinoff.quote(table)} (n) VALUES (?)", [3])
+      assert_equal 9, @db.last_insert_id
+      rows.delete
+      @db.reset_primary_key_sequence(table)
+      assert_equal 1, rows.insert(n: 4)
+    end
+    assert_nil @db.reset_primary_key_sequence(:pg_ft_items)
+    @db.drop_table(:pg_ft_seq)
+  end
+
   def test_a_model
     Item.db = @db
     id = @items.insert(name: "Pen", tags: ["a b"], scores: [3])

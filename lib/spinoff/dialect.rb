@@ -101,6 +101,8 @@ module Spinoff
     def list_value(values) = Spinoff.json_text_of(Spinoff.check_list(values))
     def list_sql(sql) = sql
     def lock_sql(_lock) = ""
+    def last_insert_id(db) = db.connection.last_insert_id
+    def reset_primary_key_sequence(_db, _table) = nil
 
     def notify(_db, _channel, _payload) = raise(ArgumentError, "notify needs PostgreSQL")
     def listen(_db, _channels, _timeout, _loop, _block) = raise(ArgumentError, "listen needs PostgreSQL")

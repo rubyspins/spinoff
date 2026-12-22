@@ -268,6 +268,18 @@ module Spinoff
     def list_sql(sql) = sql.gsub(LIST_SQL, "= ANY(?)")
     def lock_sql(lock) = " #{lock}"
 
+    # The last id any sequence gave this connection, a trigger's included.
+    def last_insert_id(db) = db.single_value("SELECT lastval()", [])
+
+    def reset_primary_key_sequence(db, table)
+      pk = primary_key_column(db, table) or return nil
+      name = Spinoff.quote(table)
+      sequence = db.single_value("SELECT pg_get_serial_sequence(?, ?)", [name, pk]) or return nil
+      column = Spinoff.quote(pk)
+      db.single_value("SELECT setval(?::regclass, COALESCE((SELECT max(#{column}) FROM #{name}), 0) + 1, false)", [sequence])
+      nil
+    end
+
     def notify(db, channel, payload)
       db.single_value("SELECT pg_notify(?, ?)", [channel.to_s, payload.to_s])
       nil
