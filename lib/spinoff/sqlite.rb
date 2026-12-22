@@ -49,9 +49,10 @@ if RUBY_ENGINE == "spinel"
   else
     module SpinoffSQL
       ffi_lib "sqlite3"
+      # Only what a declaration can't say: handles SQLite returns through a pointer, and
+      # values that come with a length. They cross into Ruby as integers: 0 is "none".
       ffi_source <<~C
         #include <sqlite3.h>
-        /* Handles cross into Ruby as integers: 0 is "none". */
         long spinoff_db_open(const char *path, int readonly) {
           sqlite3 *db = NULL;
           int mode = readonly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
@@ -59,82 +60,55 @@ if RUBY_ENGINE == "spinel"
           if (rc != SQLITE_OK) { sqlite3_close(db); return 0; }
           return (long)(intptr_t)db;
         }
-        int spinoff_db_exec(long db, const char *sql) { return sqlite3_exec((sqlite3 *)(intptr_t)db, sql, NULL, NULL, NULL); }
-        const char *spinoff_db_errmsg(long db) { return db ? sqlite3_errmsg((sqlite3 *)(intptr_t)db) : "cannot open database"; }
-        long spinoff_db_last_id(long db) { return (long)sqlite3_last_insert_rowid((sqlite3 *)(intptr_t)db); }
-        int spinoff_db_changes(long db) { return sqlite3_changes((sqlite3 *)(intptr_t)db); }
-        int spinoff_db_autocommit(long db) { return sqlite3_get_autocommit((sqlite3 *)(intptr_t)db); }
-        int spinoff_db_close(long db) { return sqlite3_close_v2((sqlite3 *)(intptr_t)db); }
         long spinoff_st_prepare(long db, const char *sql) {
           sqlite3_stmt *st = NULL;
-          if (sqlite3_prepare_v3((sqlite3 *)(intptr_t)db, sql, -1, SQLITE_PREPARE_PERSISTENT, &st, NULL) != SQLITE_OK) return 0;
+          sqlite3_prepare_v3((sqlite3 *)(intptr_t)db, sql, -1, SQLITE_PREPARE_PERSISTENT, &st, NULL);
           return (long)(intptr_t)st;
         }
-        int spinoff_st_reset(long st) {
-          sqlite3_stmt *s = (sqlite3_stmt *)(intptr_t)st;
-          sqlite3_clear_bindings(s);
-          return sqlite3_reset(s);
-        }
-        int spinoff_st_bind_int(long st, int i, long v) { return sqlite3_bind_int64((sqlite3_stmt *)(intptr_t)st, i, (sqlite3_int64)v); }
-        int spinoff_st_bind_text(long st, int i, const char *s, long len) {
-          return sqlite3_bind_text((sqlite3_stmt *)(intptr_t)st, i, s, (int)len, SQLITE_TRANSIENT);
-        }
-        int spinoff_st_bind_blob(long st, int i, const char *s, long len) {
-          if (len == 0) return sqlite3_bind_zeroblob((sqlite3_stmt *)(intptr_t)st, i, 0);
-          return sqlite3_bind_blob64((sqlite3_stmt *)(intptr_t)st, i, s, (sqlite3_uint64)len, SQLITE_TRANSIENT);
-        }
-        /* 1 row ready, 0 done, -1 error (the database's errmsg says why). */
-        int spinoff_st_step(long st) {
-          int rc = sqlite3_step((sqlite3_stmt *)(intptr_t)st);
-          return rc == SQLITE_ROW ? 1 : rc == SQLITE_DONE ? 0 : -1;
-        }
-        long spinoff_st_int(long st, int i) { return (long)sqlite3_column_int64((sqlite3_stmt *)(intptr_t)st, i); }
         const char *spinoff_st_text(long st, int i) {
-          sqlite3_stmt *s = (sqlite3_stmt *)(intptr_t)st;
-          const unsigned char *t = sqlite3_column_text(s, i);
-          sp_ffi_bin_len = sqlite3_column_bytes(s, i);
+          const unsigned char *t = sqlite3_column_text((sqlite3_stmt *)(intptr_t)st, i);
+          sp_ffi_bin_len = sqlite3_column_bytes((sqlite3_stmt *)(intptr_t)st, i);
           return t ? (const char *)t : "";
         }
         const char *spinoff_st_blob(long st, int i) {
-          sqlite3_stmt *s = (sqlite3_stmt *)(intptr_t)st;
-          const void *bytes = sqlite3_column_blob(s, i);
-          sp_ffi_bin_len = sqlite3_column_bytes(s, i);
+          const void *bytes = sqlite3_column_blob((sqlite3_stmt *)(intptr_t)st, i);
+          sp_ffi_bin_len = sqlite3_column_bytes((sqlite3_stmt *)(intptr_t)st, i);
           return bytes ? (const char *)bytes : "";
         }
-        double spinoff_st_float(long st, int i) { return sqlite3_column_double((sqlite3_stmt *)(intptr_t)st, i); }
-        int spinoff_st_type(long st, int i) { return sqlite3_column_type((sqlite3_stmt *)(intptr_t)st, i); }
-        int spinoff_st_count(long st) { return sqlite3_column_count((sqlite3_stmt *)(intptr_t)st); }
-        const char *spinoff_st_name(long st, int i) {
-          const char *n = sqlite3_column_name((sqlite3_stmt *)(intptr_t)st, i);
-          return n ? n : "";
-        }
-        int spinoff_st_bind_float(long st, int i, double v) { return sqlite3_bind_double((sqlite3_stmt *)(intptr_t)st, i, v); }
-        int spinoff_st_bind_null(long st, int i) { return sqlite3_bind_null((sqlite3_stmt *)(intptr_t)st, i); }
-        int spinoff_st_finalize(long st) { return sqlite3_finalize((sqlite3_stmt *)(intptr_t)st); }
       C
       ffi_func :spinoff_db_open, [:str, :int], :long
-      ffi_func :spinoff_db_exec, [:long, :str], :int, blocking: true
-      ffi_func :spinoff_db_errmsg, [:long], :str
-      ffi_func :spinoff_db_last_id, [:long], :long
-      ffi_func :spinoff_db_changes, [:long], :int
-      ffi_func :spinoff_db_autocommit, [:long], :int
-      ffi_func :spinoff_db_close, [:long], :int
       ffi_func :spinoff_st_prepare, [:long, :str], :long
-      ffi_func :spinoff_st_reset, [:long], :int
-      ffi_func :spinoff_st_bind_int, [:long, :int, :long], :int
-      ffi_func :spinoff_st_bind_text, [:long, :int, :binstr, :long], :int
-      ffi_func :spinoff_st_bind_blob, [:long, :int, :binstr, :long], :int
-      ffi_func :spinoff_st_blob, [:long, :int], :binstr
-      ffi_func :spinoff_st_step, [:long], :int, blocking: true
-      ffi_func :spinoff_st_int, [:long, :int], :long
       ffi_func :spinoff_st_text, [:long, :int], :binstr
-      ffi_func :spinoff_st_float, [:long, :int], :double
-      ffi_func :spinoff_st_type, [:long, :int], :int
-      ffi_func :spinoff_st_count, [:long], :int
-      ffi_func :spinoff_st_name, [:long, :int], :str
-      ffi_func :spinoff_st_bind_float, [:long, :int, :double], :int
-      ffi_func :spinoff_st_bind_null, [:long, :int], :int
-      ffi_func :spinoff_st_finalize, [:long], :int
+      ffi_func :spinoff_st_blob, [:long, :int], :binstr
+
+      # The rest is SQLite's own functions. :long is a handle, or a 64-bit value.
+      ffi_func :sqlite3_exec, [:long, :str, :long, :long, :long], :int, blocking: true
+      ffi_func :sqlite3_errmsg, [:long], :str
+      ffi_func :sqlite3_last_insert_rowid, [:long], :long
+      ffi_func :sqlite3_changes, [:long], :int
+      ffi_func :sqlite3_get_autocommit, [:long], :int
+      ffi_func :sqlite3_close_v2, [:long], :int
+      ffi_func :sqlite3_step, [:long], :int, blocking: true
+      ffi_func :sqlite3_reset, [:long], :int
+      ffi_func :sqlite3_clear_bindings, [:long], :int
+      ffi_func :sqlite3_finalize, [:long], :int
+      ffi_func :sqlite3_bind_int64, [:long, :int, :long], :int
+      ffi_func :sqlite3_bind_double, [:long, :int, :double], :int
+      ffi_func :sqlite3_bind_null, [:long, :int], :int
+      ffi_func :sqlite3_bind_zeroblob, [:long, :int, :int], :int
+      ffi_func :sqlite3_bind_text, [:long, :int, :binstr, :int, :long], :int
+      ffi_func :sqlite3_bind_blob64, [:long, :int, :binstr, :long, :long], :int
+      ffi_func :sqlite3_column_count, [:long], :int
+      ffi_func :sqlite3_column_name, [:long, :int], :str
+      ffi_func :sqlite3_column_type, [:long, :int], :int
+      ffi_func :sqlite3_column_int64, [:long, :int], :long
+      ffi_func :sqlite3_column_double, [:long, :int], :double
+
+      ROW = 100
+      DONE = 101
+      TRANSIENT = -1 # SQLite copies the bytes before the call returns
+
+      def self.error(db) = db == 0 ? "cannot open database" : SpinoffSQL.sqlite3_errmsg(db)
     end
 
     module Spinoff
@@ -146,52 +120,54 @@ if RUBY_ENGINE == "spinel"
           end
 
           def reset
-            SpinoffSQL.spinoff_st_reset(@st)
+            SpinoffSQL.sqlite3_clear_bindings(@st)
+            SpinoffSQL.sqlite3_reset(@st)
             self
           end
 
           def bind_int(i, value)
-            bound(SpinoffSQL.spinoff_st_bind_int(@st, i, value))
+            bound(SpinoffSQL.sqlite3_bind_int64(@st, i, value))
           end
 
           def bind_text(i, value)
-            bound(SpinoffSQL.spinoff_st_bind_text(@st, i, value, value.bytesize))
+            bound(SpinoffSQL.sqlite3_bind_text(@st, i, value, value.bytesize, SpinoffSQL::TRANSIENT))
           end
 
           def bind_float(i, value)
-            bound(SpinoffSQL.spinoff_st_bind_float(@st, i, value))
+            bound(SpinoffSQL.sqlite3_bind_double(@st, i, value))
           end
 
           def bind_null(i)
-            bound(SpinoffSQL.spinoff_st_bind_null(@st, i))
+            bound(SpinoffSQL.sqlite3_bind_null(@st, i))
           end
 
           def bind_blob(i, value)
-            bound(SpinoffSQL.spinoff_st_bind_blob(@st, i, value, value.bytesize))
+            return bound(SpinoffSQL.sqlite3_bind_zeroblob(@st, i, 0)) if value.empty?
+            bound(SpinoffSQL.sqlite3_bind_blob64(@st, i, value, value.bytesize, SpinoffSQL::TRANSIENT))
           end
 
           # A bind SQLite refused (an index past the statement's last ?) raises, as the
           # sqlite3 gem's driver does, instead of running the statement without it.
           def bound(rc)
-            raise Spinoff::SQLiteError.for(SpinoffSQL.spinoff_db_errmsg(@db)) unless rc.zero?
+            raise Spinoff::SQLiteError.for(SpinoffSQL.error(@db)) unless rc.zero?
             self
           end
 
           def blob(i) = SpinoffSQL.spinoff_st_blob(@st, i).b
 
-          def column_count = SpinoffSQL.spinoff_st_count(@st)
-          def column_name(i) = SpinoffSQL.spinoff_st_name(@st, i)
-          def column_type(i) = SpinoffSQL.spinoff_st_type(@st, i)
-          def float(i) = SpinoffSQL.spinoff_st_float(@st, i)
+          def column_count = SpinoffSQL.sqlite3_column_count(@st)
+          def column_name(i) = SpinoffSQL.sqlite3_column_name(@st, i)
+          def column_type(i) = SpinoffSQL.sqlite3_column_type(@st, i)
+          def float(i) = SpinoffSQL.sqlite3_column_double(@st, i)
 
           def step
-            rc = SpinoffSQL.spinoff_st_step(@st)
-            raise Spinoff::SQLiteError.for(SpinoffSQL.spinoff_db_errmsg(@db)) if rc < 0
-            rc == 1
+            rc = SpinoffSQL.sqlite3_step(@st)
+            raise Spinoff::SQLiteError.for(SpinoffSQL.error(@db)) unless rc == SpinoffSQL::ROW || rc == SpinoffSQL::DONE
+            rc == SpinoffSQL::ROW
           end
 
           def int(i)
-            SpinoffSQL.spinoff_st_int(@st, i)
+            SpinoffSQL.sqlite3_column_int64(@st, i)
           end
 
           def text(i)
@@ -199,7 +175,7 @@ if RUBY_ENGINE == "spinel"
           end
 
           def close
-            SpinoffSQL.spinoff_st_finalize(@st)
+            SpinoffSQL.sqlite3_finalize(@st)
             @st = 0
           end
         end
@@ -210,29 +186,29 @@ if RUBY_ENGINE == "spinel"
         end
 
         def exec(sql)
-          raise Spinoff::SQLiteError.for(SpinoffSQL.spinoff_db_errmsg(@db)) if SpinoffSQL.spinoff_db_exec(@db, sql) != 0
+          raise Spinoff::SQLiteError.for(SpinoffSQL.error(@db)) if SpinoffSQL.sqlite3_exec(@db, sql, 0, 0, 0) != 0
           self
         end
 
         def prepare(sql)
           st = SpinoffSQL.spinoff_st_prepare(@db, sql)
-          raise Spinoff::SQLiteError, SpinoffSQL.spinoff_db_errmsg(@db) if st == 0
+          raise Spinoff::SQLiteError, SpinoffSQL.error(@db) if st == 0
           Statement.new(@db, st)
         end
 
         def last_insert_id
-          SpinoffSQL.spinoff_db_last_id(@db)
+          SpinoffSQL.sqlite3_last_insert_rowid(@db)
         end
 
         def changes
-          SpinoffSQL.spinoff_db_changes(@db)
+          SpinoffSQL.sqlite3_changes(@db)
         end
 
         # Whether a transaction is open, as SQLite sees it.
-        def transaction_active? = SpinoffSQL.spinoff_db_autocommit(@db).zero?
+        def transaction_active? = SpinoffSQL.sqlite3_get_autocommit(@db).zero?
 
         def close
-          SpinoffSQL.spinoff_db_close(@db)
+          SpinoffSQL.sqlite3_close_v2(@db)
           @db = 0
         end
       end
