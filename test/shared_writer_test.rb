@@ -185,6 +185,32 @@ class SharedWriterTest < Minitest::Test
     Timeout.timeout(5) { @writer.transaction { |db| add(db, "last") } }
   end
 
+  # The closing thread is next in line, so it gets its turn with their transaction still open.
+  def test_closing_commits_what_others_are_waiting_for
+    entered = Queue.new
+    go = Queue.new
+    writer = Thread.new { @writer.transaction { |db| entered << true; go.pop; add(db, "a") } }
+    entered.pop
+    closer = Thread.new { @writer.close }
+    wait_for { waiting == 1 }
+    go << true
+    Timeout.timeout(5) { [writer, closer].each(&:join) }
+    assert_equal ["a"], names
+    @writer.transaction { |db| add(db, "b") }
+    assert_equal %w[a b], names
+  end
+
+  def test_threads_that_write_and_close_do_not_wait_for_ever
+    threads = Array.new(6) { |t| Thread.new { 30.times { |i| @writer.transaction { |db| add(db, "#{t}-#{i}") }; @writer.close if i % 3 == t % 3 } } }
+    Timeout.timeout(30) { threads.each(&:join) }
+    assert_equal 180, names.length
+  end
+
+  def test_closing_within_a_transaction_is_refused
+    @writer.transaction { |db| add(db, "a"); assert_raises(Spinoff::SQLiteError) { @writer.close } }
+    assert_equal ["a"], names
+  end
+
   def test_a_failure_to_open_or_begin_leaves_the_next_writer_free
     broken = true
     writer = Spinoff::SharedWriter.new(@path) { broken ? raise(Spinoff::SQLiteError, "cannot open") : connect }

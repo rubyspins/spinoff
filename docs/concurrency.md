@@ -67,6 +67,32 @@ the global interpreter lock while it sleeps, so every other thread of that proce
 - Writers that do not share it (another app, the `sqlite3` command, a Rails app on the same
   file) are unaffected, so keep a busy timeout for them.
 
+## The connections of an app with threads
+
+A server with threads needs a connection for each, one to write on, and a way to know which
+is which. `Spinoff::Connections` keeps them:
+
+```ruby
+require "spinoff/connections"
+
+STORE = Spinoff::Connections.new("app.sqlite3") do |path, write_lock|
+  Spinoff.sqlite(path, journal_mode: "wal", busy_timeout: 5000, write_lock: write_lock)
+end
+
+STORE.db[:users].where(id: 1).first       # this thread's connection
+STORE.write do                            # a transaction; db is its connection meanwhile
+  STORE.db[:messages].insert(body: "hi")
+end
+```
+
+- With SQLite, `write` uses the process's one writing connection, a `SharedWriter` (below).
+- With a `postgres://` URL, a thread writes on its own connection, and writers side by side.
+  `write("name")` makes those that give the same name take turns.
+- A `write` inside another joins it as a savepoint.
+- Connections open on first use, in each process. Those of threads that have ended are closed
+  when another thread opens one. `close` closes this thread's and the writing one: call it
+  before a `fork`.
+
 ## Threads that share a commit
 
 A small write spends most of its time around the write: taking the lock, reading pages that

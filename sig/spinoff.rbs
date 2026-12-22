@@ -139,6 +139,22 @@ module Spinoff
     def close: () -> nil
   end
 
+  # The connections of an app with threads (require "spinoff/connections").
+  class Connections
+    attr_reader path: String
+
+    def initialize: (untyped path) { (String path, untyped write_lock) -> Database } -> void
+    def postgres?: () -> bool
+
+    # This thread's connection, or within write the one being written on.
+    def db: () -> Database
+
+    # Runs the block in a transaction and returns its value once that is committed.
+    def write: [T] (?String name) { () -> T } -> T
+
+    def close: () -> nil
+  end
+
   # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000".
   def self.timestamp: (Time time) -> String
 

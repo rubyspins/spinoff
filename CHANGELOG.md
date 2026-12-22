@@ -8,6 +8,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `Spinoff::Connections` (`require "spinoff/connections"`): the connections of an app with
+  threads. `db` is this thread's; `write { }` runs a transaction, and `db` is its connection
+  meanwhile: with SQLite the process's one writing connection, whose waiting threads share a
+  commit, and with PostgreSQL the thread's own, where writers that give the same name take
+  turns. See [docs/concurrency.md](docs/concurrency.md).
 - `require "spinoff/sql"` defines `SQL`, a shorter name for `Spinoff` in query expressions:
   `where(SQL[:price] > 100).order(SQL.desc(:price))`. `require "spinoff"` alone does not.
 - `Spinoff::LIST`: an Array of any length as one value of a reusable query,
@@ -52,6 +57,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Fixed
 
+- `Spinoff::SharedWriter#close` commits what other threads are waiting for before it closes. Called while they
+  shared a transaction, it could take the turn with that transaction open, and they waited for ever.
 - PostgreSQL times read back as they were written, `2026-01-01 00:00:00.000000`, not without their
   trailing zeros.
 - In `insert_conflict(update:)`, a column in an expression is the table's own, which PostgreSQL
