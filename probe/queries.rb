@@ -209,5 +209,17 @@ OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).
                .select(items: :*).query
 show "join_query", [OWNED.first(DB, "Aya"), OWNED.any?(DB, "Aya"), OWNED.any?(DB, "Bo")]
 
+BY_NAMES = Spinoff.from(:items).where(name: Spinoff::LIST, kind: Spinoff::ARG).order(:id).select(:name).query
+show "list", [BY_NAMES.sql, BY_NAMES.select_map(DB, ["Pen", "Ink", "a\"\\\n山"], "write"), BY_NAMES.any?(DB, [], "write")]
+IDS = Spinoff.from(:items).where(id: Spinoff::LIST).query
+show "list_ids", [IDS.count(DB, [1, 2, nil, 2.5]), IDS.count(DB, (1..2000).to_a) == items.count]
+begin
+  IDS.all(DB, 1)
+rescue ArgumentError => e
+  show "list_refused", e.message
+end
+show "cast", items.order(:id).limit(2).select_map(Spinoff.cast(:price, :text))
+show "cast_value", [Spinoff.cast(1, :integer).sql, items.where(Spinoff.cast("7", :integer) > 6).any?]
+
 DB.close
 

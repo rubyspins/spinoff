@@ -65,6 +65,42 @@ class QueryTest < Minitest::Test
     assert_equal "Ink", query.first(@db, 2)["name"]
   end
 
+  def test_a_list_is_one_value_of_any_length
+    named = ITEMS.where(name: Spinoff::LIST, kind: Spinoff::ARG).order(:id).query
+    assert_equal %(SELECT * FROM "items" WHERE ("name" IN (SELECT value FROM json_each(?)) AND "kind" = ?) ORDER BY "id"), named.sql
+    assert_equal [1, 2], named.select_map(@db, %w[Pen Ink Pad], "write")
+    assert_equal 1, named.count(@db, ["Pen"], "write")
+    assert named.empty?(@db, [], "write")
+    assert named.any?(@db, ["Ink"], "write")
+
+    ids = ITEMS.where(id: Spinoff::LIST).query
+    assert_equal [1, 3], ids.select_map(@db, [1, 3, nil])
+    assert_equal [1, 2, 3], ids.select_map(@db, (1..5000).to_a), "past the bind limit"
+    assert_equal [2], ITEMS.exclude(id: Spinoff::LIST).query.select_map(@db, [1, 3])
+  end
+
+  def test_a_list_keeps_its_values_as_they_are
+    db = Spinoff.sqlite(":memory:")
+    db.create_table(:notes) { |t| t.text :body; t.float :score }
+    texts = ["a\"b", "c\\d", "e\nf\u0001", "山田", "[1]", "O'Neil"]
+    texts.each { |text| db[:notes].insert(body: text, score: 1.5) }
+    query = Spinoff.from(:notes).where(body: Spinoff::LIST).query
+    texts.each { |text| assert_equal [text], query.select_map(db, [text]) }
+    assert_equal texts.size, Spinoff.from(:notes).where(score: Spinoff::LIST).query.count(db, [1.5])
+
+    at = Time.utc(2026, 12, 22, 10)
+    db[:notes].insert(body: at)
+    assert_equal 1, query.count(db, [at])
+  end
+
+  def test_a_list_refuses_what_it_cannot_hold
+    query = ITEMS.where(id: Spinoff::LIST).query
+    ["1", 1, nil, [Spinoff.blob("x")], [[1]], [Float::NAN]].each do |bad|
+      assert_raises(ArgumentError, bad.inspect) { query.all(@db, bad) }
+    end
+    assert_raises(ArgumentError) { @db[:items].where(id: Spinoff::LIST).all }
+  end
+
   def test_an_argument_needs_a_query
     assert_raises(ArgumentError) { @db[:items].where(id: Spinoff::ARG).all }
     assert_raises(ArgumentError) { ITEMS.limit(Spinoff::ARG).query }

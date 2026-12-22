@@ -26,11 +26,18 @@ shared by threads that each hold their own connection, and each connection prepa
 `ARG` stands where a value is bound: in a `where` Hash, a `where` or `Spinoff.lit` fragment, an
 expression, an array. `limit` and `offset` are part of the SQL, so they take Integers. A
 query's `where(name: Spinoff::ARG)` is `name = ?`, so giving it `nil` matches nothing: ask
-for `IS NULL` with `where(name: nil)`. For a list of any length, bind it as one value:
+for `IS NULL` with `where(name: nil)`.
+
+`LIST` takes an Array of any length, bound as one value, so the SQL stays the same:
 
 ```ruby
-Spinoff.from(:users).where(Spinoff.lit("\"id\" IN (SELECT value FROM json_each(?))", Spinoff::ARG)).query
+NAMED = Spinoff.from(:users).where(id: Spinoff::LIST).query
+
+NAMED.all(db, [1, 2, 3])
 ```
+
+It holds numbers, text, times, booleans and `nil`, and an empty one matches nothing. SQLite
+reads it with `json_each`, PostgreSQL as an array.
 
 ## Why it looks like this
 

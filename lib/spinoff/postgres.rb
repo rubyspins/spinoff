@@ -87,6 +87,17 @@ module Spinoff
       end
     end
 
+    # What wait_for_notification returns.
+    class Notification
+      attr_reader :channel, :pid, :payload
+
+      def initialize(channel, pid, payload)
+        @channel = channel
+        @pid = pid
+        @payload = payload
+      end
+    end
+
     def self.check_text!(value)
       raise Spinoff::PostgresError, "string contains null byte" if value.include?("\0")
       value
@@ -106,6 +117,7 @@ if RUBY_ENGINE == "spinel"
       #include <stdint.h>
       #include <string.h>
       #include <poll.h>
+      #include <errno.h>
 
       typedef unsigned int Oid;
       typedef struct pg_conn PGconn;
@@ -135,6 +147,13 @@ if RUBY_ENGINE == "spinel"
       extern int PQtransactionStatus(const PGconn *conn);
       extern int PQsocket(const PGconn *conn);
       extern int PQconsumeInput(PGconn *conn);
+      typedef struct pgNotify {
+        char *relname;
+        int be_pid;
+        char *extra;
+        struct pgNotify *next;
+      } PGnotify;
+      extern PGnotify *PQnotifies(PGconn *conn);
       extern char *PQerrorMessage(const PGconn *conn);
       extern PGresult *PQexec(PGconn *conn, const char *query);
       extern PGresult *PQexecParams(PGconn *conn, const char *command, int nParams,
@@ -219,6 +238,33 @@ if RUBY_ENGINE == "spinel"
         }
         return PQstatus(c) == SP_CONNECTION_OK ? 1 : 0;
       }
+
+      /* The next notification, waiting up to timeout_ms for it: 0 for none yet, -1 when the
+         connection is lost. */
+      long spinoff_pg_wait_notify(long conn, int timeout_ms) {
+        PGconn *c = (PGconn *)(intptr_t)conn;
+        if (!c) return -1;
+        for (int pass = 0; pass < 2; pass++) {
+          if (!PQconsumeInput(c) || PQstatus(c) != SP_CONNECTION_OK) return -1;
+          PGnotify *n = PQnotifies(c);
+          if (n) return (long)(intptr_t)n;
+          if (pass == 1) break;
+          struct pollfd pfd;
+          pfd.fd = PQsocket(c);
+          pfd.events = POLLIN;
+          pfd.revents = 0;
+          if (pfd.fd < 0) return -1;
+          int rc = poll(&pfd, 1, timeout_ms);
+          if (rc < 0 && errno != EINTR) return -1;
+          if (rc <= 0) return 0;
+        }
+        return 0;
+      }
+
+      const char *spinoff_pg_notify_channel(long n) { return ((PGnotify *)(intptr_t)n)->relname; }
+      const char *spinoff_pg_notify_payload(long n) { return ((PGnotify *)(intptr_t)n)->extra; }
+      int spinoff_pg_notify_pid(long n) { return ((PGnotify *)(intptr_t)n)->be_pid; }
+      void spinoff_pg_notify_free(long n) { PQfreemem((void *)(intptr_t)n); }
 
       const char *spinoff_pg_errmsg(long conn) {
         if (!conn) return "connection closed";
@@ -479,6 +525,11 @@ if RUBY_ENGINE == "spinel"
     ffi_func :spinoff_pg_status, [:long], :int
     ffi_func :spinoff_pg_tx_status, [:long], :int
     ffi_func :spinoff_pg_alive, [:long], :int
+    ffi_func :spinoff_pg_wait_notify, [:long, :int], :long, blocking: true
+    ffi_func :spinoff_pg_notify_channel, [:long], :str
+    ffi_func :spinoff_pg_notify_payload, [:long], :str
+    ffi_func :spinoff_pg_notify_pid, [:long], :int
+    ffi_func :spinoff_pg_notify_free, [:long], :void
     ffi_func :spinoff_pg_errmsg, [:long], :str
     ffi_func :spinoff_pg_reset, [:long], :void, blocking: true
     ffi_func :spinoff_pg_close, [:long], :void, blocking: true
@@ -766,6 +817,23 @@ if RUBY_ENGINE == "spinel"
         nil
       end
 
+      # The next notification on a channel this connection listens on, or nil after timeout
+      # seconds (nil waits for ever). It waits a second at a time, so signals are seen.
+      def wait_for_notification(timeout)
+        raise Spinoff::PostgresError, CLOSED if @closed
+        ends = timeout ? Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout : 0.0
+        while true
+          left = timeout ? ends - Process.clock_gettime(Process::CLOCK_MONOTONIC) : 1.0
+          left = 0.0 if left < 0
+          note = SpinoffPG.spinoff_pg_wait_notify(@conn, left > 1 ? 1000 : (left * 1000).ceil)
+          if note == -1
+            raise Spinoff::PostgresError.for("", SpinoffPG.spinoff_pg_errmsg(@conn), bad_connection: true)
+          end
+          return take_notification(note) unless note == 0
+          return nil if timeout && left <= 1 && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= ends
+        end
+      end
+
       def close
         @closed = true
         if @conn != 0
@@ -789,6 +857,14 @@ if RUBY_ENGINE == "spinel"
       end
 
       private
+
+      def take_notification(note)
+        channel = SpinoffPG.spinoff_pg_notify_channel(note).dup.force_encoding(Encoding::UTF_8)
+        payload = SpinoffPG.spinoff_pg_notify_payload(note).dup.force_encoding(Encoding::UTF_8)
+        Notification.new(channel, SpinoffPG.spinoff_pg_notify_pid(note), payload)
+      ensure
+        SpinoffPG.spinoff_pg_notify_free(note)
+      end
 
       def bind_param(params, i, value)
         case value

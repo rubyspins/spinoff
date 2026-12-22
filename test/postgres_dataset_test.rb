@@ -154,10 +154,21 @@ class PostgresDatasetTest < Minitest::Test
     price = Spinoff[:price]
     row.update(price: Spinoff.case({(price >= 5) & {name: "Pen"} => Spinoff.function(:greatest, price - 4, 1)}, 0))
     assert_equal 6, row.get(:price)
-    row.update(price: Spinoff.case({(price > 100) | {name: nil} => Spinoff.lit("?::integer", 1)}, nil))
+    row.update(price: Spinoff.case({(price > 100) | {name: nil} => Spinoff.cast(1, :integer)}, nil))
     assert_nil row.get(:price)
     row.update(price: Spinoff.function(:coalesce, :price, 7) * 2)
     assert_equal [@id1], @items.where(price > 13).where(id: @id1).select_map(:id)
+    assert_equal "14", row.get(Spinoff.cast(:price, :text))
+  end
+
+  def test_a_list_is_one_array
+    query = Spinoff.from(:pg_ds_items).where(id: Spinoff::LIST).query
+    assert_equal [@id1], query.select_map(@db, [@id1, nil, 0])
+    assert_equal [], query.all(@db, [])
+    assert_equal @items.count, query.count(@db, (1..70_000).to_a), "past the bind limit"
+    names = Spinoff.from(:pg_ds_items).where(name: Spinoff::LIST, active: Spinoff::ARG).query
+    assert names.any?(@db, ["Pen", "a\"b\\c,{}"], true)
+    assert_raises(ArgumentError) { query.all(@db, 1) }
   end
 
   def test_returning_on_insert_upsert_update_and_delete

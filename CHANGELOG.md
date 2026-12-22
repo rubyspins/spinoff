@@ -8,6 +8,16 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `Spinoff::LIST`: an Array of any length as one value of a reusable query,
+  `Spinoff.from(:users).where(id: Spinoff::LIST).query`. See [docs/queries.md](docs/queries.md).
+- PostgreSQL ([docs/postgres.md](docs/postgres.md)): Arrays and Hashes bind as arrays and JSON;
+  `Spinoff.array`, `Spinoff.json`, `Spinoff.contains`; row locks with `for_update`, `for_share`,
+  `skip_locked` and `nowait`; tables in another schema, `db[Spinoff.qualify(:auth, :users)]`;
+  `db.listen` and `db.notify`; `jsonb`, `json`, `uuid`, `timestamptz` and `array` columns, any other
+  type as `Spinoff.lit("mood")`, and `index(using: :gin)`; `:text_array` and `:integer_array` in models.
+- `Spinoff.ilike`, a `like` that matches any case, and `Spinoff.json_at`, a value inside a JSON
+  column, on both databases.
+- `Spinoff.cast(value, type)`: `CAST(value AS type)`.
 - `Database#checkpoint(truncate_above: 2048)` copies the write-ahead log back into the
   database and reclaims the file, away from requests: a PASSIVE pass, then a TRUNCATE under
   the connection's `write_lock` once the log is longer than that. Returns the log's length

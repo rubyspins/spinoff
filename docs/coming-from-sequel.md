@@ -11,6 +11,7 @@
 | `Sequel[:stock] - 1`, `(a > 1) & (b < 2)`, `Sequel.case({cond => value}, default)` | `Spinoff[:stock] - 1`, the same `&` and `\|`, `Spinoff.case({cond => value}, default)`; `{a: 1}` instead of `Sequel[:a] =~ 1` |
 | `DB.fetch("SELECT … ?", x).all`, `DB.fetch(…).each` (raw SQL) | `DB.fetch_all("SELECT … ?", [x])` returns the rows (an Array, not a dataset: nothing chains); `DB.each_row(sql, [x]) { \|row\| }` streams them |
 | `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit`, `Spinoff.function(:coalesce, :stock, 0)`. A String argument names a column: pass text as `Spinoff.lit("?", text)` |
+| `Sequel.cast(:price, String)` | `Spinoff.cast(:price, :text)`, with the SQL type's name |
 | `insert_conflict(target:, update:, update_where:)` | Same; `Spinoff.excluded(:col)` for `Sequel[:excluded][:col]`, and `update_where:` takes `Spinoff.lit` |
 | `returning` / `returning(:id, :name)` on `insert`, `update`, `delete` | Same; returns row Hashes (or streams rows and returns `nil` with a block). Requires SQLite 3.35+ or PostgreSQL |
 | `multi_insert(hashes)` / `import(cols, rows)` | Same; splits at the dialect bind limit inside one transaction, works with `insert_conflict` and `returning` |
@@ -35,6 +36,12 @@
 | `Sequel::Model`, `auto_validations`, `timestamps`, `serialization`, `dirty` | `Spinoff::Model` (`require "spinoff/model"`), [docs/models.md](models.md) |
 | `Sequel.\|({a: 1}, {b: 2})` | `Spinoff.or({a: 1}, {b: 2})` |
 | `Sequel.like(:name, "a%")`, `escape_like` | Same |
+| `Sequel.ilike(:name, "a%")` | `Spinoff.ilike(:name, "a%")` |
+| `for_update`, `for_share`, `skip_locked`, `nowait` | Same |
+| `Sequel[:auth][:users]` as a table | `Spinoff.qualify(:auth, :users)` |
+| `Sequel.pg_array(list)`, `Sequel.pg_jsonb(hash)` | The Array or Hash itself; `Spinoff.json(list)` for a JSON array |
+| `Sequel.pg_jsonb_op(:data).get_text("kind")`, `.contains(…)` | `Spinoff.json_at(:data, :kind)`, `Spinoff.contains(:data, …)` |
+| `DB.listen(:jobs, loop: true) { \|channel, pid, payload\| }`, `DB.notify(:jobs, payload: "x")` | The same `listen`; `DB.notify(:jobs, "x")` |
 | `select(:kind).distinct`, `select_hash`, `select_hash_groups`, `any?`, `table_exists?` | Same |
 | `select_map([:id, :name])` | `select_rows(:id, :name)` |
 | `order(Sequel.function(:length, :ja))` | `order(Spinoff.function(:length, :ja))` |

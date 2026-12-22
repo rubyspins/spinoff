@@ -1,0 +1,202 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "json"
+require_relative "../lib/spinoff"
+require_relative "../lib/spinoff/postgres"
+require_relative "../lib/spinoff/model"
+
+# What PostgreSQL has and SQLite doesn't: arrays, jsonb, row locks, schemas, notifications.
+class PostgresFeaturesTest < Minitest::Test
+  def setup
+    @url = ENV["SPINOFF_PG_URL"].to_s
+    skip "set SPINOFF_PG_URL to run PostgreSQL tests" if @url.empty?
+    @db = Spinoff.postgres(@url)
+    clean
+    @db.create_table(:pg_ft_items) do |t|
+      t.uuid :id, primary_key: true, default: Spinoff.lit("gen_random_uuid()")
+      t.string :name
+      t.array :tags, :text, null: false, default: []
+      t.array :scores, :integer
+      t.jsonb :data, default: {}
+      t.timestamptz :at
+      t.column :address, Spinoff.lit("inet")
+      t.index :tags, using: :gin
+    end
+    @items = @db[:pg_ft_items]
+  end
+
+  def teardown
+    return if @db.nil?
+    clean
+    @db.close
+  end
+
+  def clean
+    @db.run("SET client_min_messages TO warning; DROP TABLE IF EXISTS pg_ft_items; DROP SCHEMA IF EXISTS spinoff_ft CASCADE")
+  end
+
+  def test_values_go_in_and_come_back
+    tags = ["a b", "q\"\\", "", nil, "NULL"]
+    at = Time.utc(2026, 12, 22, 10, 30)
+    id = @items.insert(name: "Pen", tags: tags, scores: [1, nil, 3], data: {kind: "pen", sizes: [1, 2]}, at: at, address: "10.0.0.1")
+    row = @items.where(id: id).first
+    assert_equal tags, Spinoff.array(row["tags"])
+    assert_equal [1, nil, 3], Spinoff.array(row["scores"], :integer)
+    assert_equal({"kind" => "pen", "sizes" => [1, 2]}, JSON.parse(row["data"]))
+    assert_equal at, Spinoff.time(row["at"])
+    assert_equal "10.0.0.1", row["address"]
+
+    @items.where(id: id).update(tags: [], data: Spinoff.json([1, "x"]))
+    row = @items.where(id: id).first
+    assert_equal ["{}", '[1, "x"]'], [row["tags"], row["data"]]
+  end
+
+  def test_defaults
+    @items.insert(name: "Pen")
+    assert_equal ["{}", "{}"], @items.select_rows(:tags, :data).first
+  end
+
+  def test_conditions
+    @items.insert(name: "Pen", tags: %w[new red], data: {kind: "pen", at: {city: "Kyiv"}, list: ["x"]})
+    @items.insert(name: "ink", tags: %w[red], data: {kind: "ink"})
+    assert_equal ["Pen"], @items.where(Spinoff.contains(:tags, ["new"])).select_map(:name)
+    assert_equal ["ink"], @items.where(Spinoff.contains(:data, {kind: "ink"})).select_map(:name)
+    assert_equal ["Pen"], @items.where(Spinoff.contains(:data, {list: ["x"]})).select_map(:name)
+    city = Spinoff.json_at(:data, :at, :city)
+    assert_equal ["Pen"], @items.where(city => "Kyiv").select_map(:name)
+    assert_equal ["x"], @items.where(name: "Pen").select_map(Spinoff.json_at(:data, :list, 0))
+    assert_equal ["Pen"], @items.where(Spinoff.ilike(:name, "pE%")).select_map(:name)
+    assert_equal 0, @items.where(Spinoff.like(:name, "pE%")).count
+    ids = @items.select_map(:id)
+    assert_equal 2, Spinoff.from(:pg_ft_items).where(id: Spinoff::LIST).query.count(@db, ids)
+    assert_equal 1, Spinoff.from(:pg_ft_items).exclude(name: Spinoff::LIST).query.count(@db, ["Pen"])
+  end
+
+  def test_row_locks
+    2.times { |n| @items.insert(name: "job#{n}") }
+    other = Spinoff.postgres(@url)
+    jobs = other[:pg_ft_items].order(:name)
+    @db.transaction do
+      assert_equal "job0", @items.order(:name).for_update.first["name"]
+      assert_equal "job1", other.transaction { jobs.for_update.skip_locked.first["name"] }
+      assert_raises(Spinoff::DatabaseBusy) { other.transaction { jobs.for_update.nowait.first } }
+      assert_equal 1, other.transaction { jobs.for_share.skip_locked.count }
+    end
+    assert_equal "job0", other.transaction { jobs.for_update.nowait.first["name"] }
+    assert_match(/ORDER BY "name" LIMIT 1 FOR UPDATE SKIP LOCKED\z/, jobs.limit(1).for_update.skip_locked.sql)
+    assert_raises(ArgumentError) { Spinoff.from(:pg_ft_items).for_update.query }
+  ensure
+    other&.close
+  end
+
+  def test_a_table_in_another_schema
+    @db.run("CREATE SCHEMA spinoff_ft")
+    users = Spinoff.qualify(:spinoff_ft, :users)
+    refute @db.table_exists?(users)
+    @db.create_table(users) do |t|
+      t.primary_key :id
+      t.string :name
+      t.index :name
+    end
+    assert @db.table_exists?(users)
+    ds = @db[users]
+    assert_equal 1, ds.insert(name: "Aya")
+    assert_equal 1, ds.where(name: "Aya").update(name: "Bo")
+    assert ds.any?
+    assert_equal ["Bo"], Spinoff.from(users).where(id: Spinoff::ARG).select(:name).query.select_map(@db, 1)
+
+    @items.insert(name: "Bo")
+    assert_equal ["Bo"], @items.join(users, name: :name).select_map(Spinoff.qualify(users, :name))
+    assert_equal ["Bo"], ds.join(:pg_ft_items, {name: :name}, table_alias: :i).select_map(i: :name)
+
+    schema = Spinoff::Schema.new(@db)
+    schema.add_column(users, :age, :integer)
+    schema.drop_index(users, :name)
+    schema.add_index(users, [:name, :age])
+    assert_equal ["users_name_age_index", "users_pkey"], @db[:pg_indexes].where(schemaname: "spinoff_ft").order(:indexname).select_map(:indexname)
+    @db.drop_table(users)
+    refute @db.table_exists?(users)
+  end
+
+  def test_the_dump_keeps_these_types
+    code = Spinoff::Schema.dump(@db)
+    ['t.uuid :id, null: false, default: Spinoff.lit("gen_random_uuid()"), primary_key: true', "t.array :tags, :text, null: false, default: \"{}\"",
+     "t.array :scores, :integer", 't.jsonb :data, default: "{}"', "t.timestamptz :at", "USING gin"].each { |line| assert_includes code, line }
+  end
+
+  class Item < Spinoff::Model
+    class << self
+      attr_accessor :db
+    end
+    table :pg_ft_items
+    column :id, :string, null: false
+    column :name, :string
+    column :tags, :text_array, null: false, default: []
+    column :scores, :integer_array
+    column :data, :json
+    column :at, :datetime
+    column :address, :string
+  end
+  Spinoff::Model.subclasses_seen.delete(Item) # Model.problems in the SQLite tests reads the list
+
+  def test_a_model
+    Item.db = @db
+    id = @items.insert(name: "Pen", tags: ["a b"], scores: [3])
+    item = @db.transaction { Item.where(id: id).for_update.first }
+    assert_equal [["a b"], [3]], [item.tags, item.scores]
+    item.update(tags: ["x", "y z"], scores: nil)
+    assert_equal ["x", "y z"], Item.where(id: id).first.tags
+    item.tags = "x"
+    refute item.valid?
+  end
+
+  def test_notifications
+    other = Spinoff.postgres(@url)
+    sender = Thread.new do
+      sleep 0.2
+      other.transaction { other.notify(:pg_ft, "héllo") }
+      other.notify("Other", nil)
+    end
+    got = []
+    channel = @db.listen([:pg_ft, "Other"], timeout: 5) { |name, pid, payload| got << [name, pid.positive?, payload] }
+    sender.join
+    assert_equal "pg_ft", channel
+    assert_equal [["pg_ft", true, "héllo"]], got
+    assert_nil @db.listen(:pg_ft, timeout: 0.05), "nothing is left from before"
+
+    calls = 0
+    assert_nil @db.listen(:pg_ft, timeout: 0.01, loop: -> { (calls += 1) == 3 ? :stop : nil }) { flunk }
+    assert_equal 3, calls
+
+    sender = Thread.new { sleep 0.1; 3.times { |n| other.notify(:pg_ft, n) } }
+    seen = []
+    @db.listen(:pg_ft, loop: true) do |_name, _pid, payload|
+      seen << payload
+      break if seen.size == 3
+    end
+    sender.join
+    assert_equal %w[0 1 2], seen
+    assert_equal 1, @db.single_value("SELECT 1", [])
+    assert_raises(ArgumentError) { @db.transaction { @db.listen(:pg_ft) } }
+    assert_raises(ArgumentError) { @db.listen(:pg_ft, loop: true) }
+  ensure
+    other&.close
+  end
+
+  def test_a_refused_channel_leaves_none
+    assert_raises(Spinoff::PostgresError) { @db.listen([:pg_ft, ""], timeout: 1) }
+    assert_equal 0, @db.single_value("SELECT count(*) FROM pg_listening_channels()", [])
+  end
+
+  def test_listening_on_a_lost_connection
+    other = Spinoff.postgres(@url)
+    pid = @db.single_value("SELECT pg_backend_pid()", [])
+    killer = Thread.new { sleep 0.2; other.single_value("SELECT pg_terminate_backend(?)", [pid]) }
+    assert_raises(Spinoff::ConnectionLost) { @db.listen(:pg_ft, timeout: 5) }
+    killer.join
+    assert_equal 1, @db.single_value("SELECT 1", [])
+  ensure
+    other&.close
+  end
+end

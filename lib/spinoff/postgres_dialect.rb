@@ -106,11 +106,15 @@ module Spinoff
       when Time then "'#{Postgres.format_time(value)}'"
       when Blob then "'\\x#{value.bytes.unpack1("H*")}'::bytea"
       when Literal then value.sql
+      when Array then "'#{Spinoff.array_text(value).gsub("'", "''")}'"
+      when Hash then "'#{Spinoff.json_text_of(value).gsub("'", "''")}'"
       else "'#{value.to_s.gsub("'", "''")}'"
       end
     end
 
     def column_type(type)
+      return type.sql if type.is_a?(Literal)
+      return "#{column_type(type.first)}[]" if type.is_a?(Array) && type.size == 1
       case type
       when :integer then "bigint"
       when :string then "varchar(255)"
@@ -120,6 +124,10 @@ module Spinoff
       when :blob then "bytea"
       when :date then "date"
       when :datetime then "timestamp"
+      when :timestamptz then "timestamptz"
+      when :json then "json"
+      when :jsonb then "jsonb"
+      when :uuid then "uuid"
       else raise ArgumentError, "unknown column type: #{type}"
       end
     end
@@ -139,6 +147,7 @@ module Spinoff
     end
 
     def table_exists?(db, name)
+      return db.single_value("SELECT to_regclass(?) IS NOT NULL", [name.sql]) == true if name.is_a?(Identifier)
       !db.single_value(
         "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?",
         [name.to_s]
@@ -253,6 +262,38 @@ module Spinoff
       "#{stmts.join(";\n")};\n"
     end
 
+    # The Array given for a LIST, as the one array it binds. PostgreSQL reads its type from the
+    # column, so no cast is needed.
+    def list_value(values) = Spinoff.array_text(Spinoff.check_list(values))
+    def list_sql(sql) = sql.gsub(LIST_SQL, "= ANY(?)")
+    def lock_sql(lock) = " #{lock}"
+
+    def notify(db, channel, payload)
+      db.single_value("SELECT pg_notify(?, ?)", [channel.to_s, payload.to_s])
+      nil
+    end
+
+    def listen(db, channels, timeout, repeat, block)
+      raise ArgumentError, "listen cannot run in a transaction" if db.in_transaction?
+      raise ArgumentError, "listen with loop: needs a block" if repeat && block.nil?
+      names = channels.is_a?(Array) ? channels : [channels]
+      raise ArgumentError, "listen needs a channel" if names.empty?
+      begin
+        names.each { |name| db.run("LISTEN #{Spinoff.quote(name)}") }
+        while true
+          note = db.connection.wait_for_notification(timeout)
+          block.call(note.channel, note.pid, note.payload) if note && block
+          return note && note.channel unless repeat
+          return nil if repeat.respond_to?(:call) && repeat.call == :stop
+        end
+      rescue ConnectionLost => e
+        after_error(db, e)
+        raise e
+      ensure
+        stop_listening(db)
+      end
+    end
+
     def bind_value(st, index, value)
       case value
       when nil then st.bind_null(index)
@@ -262,7 +303,9 @@ module Spinoff
       when Float then st.bind_float(index, value)
       when Time then st.bind_text(index, Postgres.format_time(value))
       when Blob then st.bind_blob(index, value.bytes)
-      when Arg then raise ArgumentError, "Spinoff::ARG has no value here: build the dataset's query and give it one"
+      when Arg then raise ArgumentError, "Spinoff::ARG or LIST has no value here: build the dataset's query and give it one"
+      when Array then st.bind_text(index, Spinoff.array_text(value))
+      when Hash then st.bind_text(index, Spinoff.json_text_of(value))
       else st.bind_text(index, value.to_s)
       end
       nil
@@ -404,6 +447,15 @@ module Spinoff
 
     private
 
+    # Leaves the connection as it was: on no channel, with nothing left to read.
+    def stop_listening(db)
+      return if db.connection.bad?
+      db.connection.exec("UNLISTEN *")
+      nil while db.connection.wait_for_notification(0)
+    rescue PostgresError => e
+      after_error(db, e)
+    end
+
     def invalidate_cache(db)
       @primary_keys.clear
       db.clear_statements!(close_handles: true)
@@ -411,7 +463,7 @@ module Spinoff
     end
 
     def primary_key_column(db, table)
-      key = table.to_s
+      key = Spinoff.quote(table)
       cached = @primary_keys[key]
       return cached unless cached.nil?
       prepare_for_query(db)
@@ -421,7 +473,7 @@ module Spinoff
           "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) " \
           "WHERE i.indrelid = to_regclass($1) AND i.indisprimary " \
           "ORDER BY array_position(i.indkey, a.attnum)",
-          [Spinoff.quote(key)]
+          [key]
         )
       rescue Exception => e # rubocop:disable Lint/RescueException
         after_error(db, e)

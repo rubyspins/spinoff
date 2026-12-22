@@ -97,6 +97,14 @@ module Spinoff
       end
     end
 
+    # The Array given for a LIST, as the one value it binds.
+    def list_value(values) = Spinoff.json_text_of(Spinoff.check_list(values))
+    def list_sql(sql) = sql
+    def lock_sql(_lock) = ""
+
+    def notify(_db, _channel, _payload) = raise(ArgumentError, "notify needs PostgreSQL")
+    def listen(_db, _channels, _timeout, _loop, _block) = raise(ArgumentError, "listen needs PostgreSQL")
+
     def bind_value(st, index, value)
       case value
       when nil then st.bind_null(index)
@@ -106,7 +114,8 @@ module Spinoff
       when Float then st.bind_float(index, value)
       when Time then st.bind_text(index, Spinoff.timestamp(value))
       when Blob then st.bind_blob(index, value.bytes)
-      when Arg then raise ArgumentError, "Spinoff::ARG has no value here: build the dataset's query and give it one"
+      when Arg then raise ArgumentError, "Spinoff::ARG or LIST has no value here: build the dataset's query and give it one"
+      when Hash then st.bind_text(index, Spinoff.json_text_of(value))
       else st.bind_text(index, value.to_s)
       end
       nil

@@ -242,6 +242,18 @@ module Spinoff
       nil
     end
 
+    # The next notification on a channel this connection listens on, or nil after timeout
+    # seconds (nil waits for ever).
+    def wait_for_notification(timeout)
+      found = nil
+      raw.wait_for_notify(timeout) do |channel, pid, payload|
+        found = Notification.new(channel.dup.force_encoding(Encoding::UTF_8), pid, payload.to_s.dup.force_encoding(Encoding::UTF_8))
+      end
+      found
+    rescue PG::Error => e
+      raise Postgres.translate_pg_error(e, @conn)
+    end
+
     def close
       @closed = true
       if @conn && !@conn.finished?
