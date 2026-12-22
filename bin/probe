@@ -17,7 +17,7 @@ spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"
 mode=ffi
 flags=(--strict-require)
 out=build/ffi
-probes=(probe models date_columns contention file_write_lock checkpoint connections with_uri busy_reset recovery nested_reads transactions observer returning queries sql_alias data_version model_queries schema_dump threads statement_cache)
+probes=(probe models date_columns contention file_write_lock shared_writer checkpoint connections with_uri busy_reset recovery nested_reads transactions observer returning queries sql_alias data_version model_queries schema_dump threads statement_cache)
 if [[ ${1:-} == --rbs ]]; then
   mode=rbs
   flags+=(--no-inline-rbs --rbs sig --strict-rbs "--cc=${SPINOFF_CC:-cc} -DSP_RBS_CHECK")

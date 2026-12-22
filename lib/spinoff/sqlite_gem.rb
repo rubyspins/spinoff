@@ -112,6 +112,9 @@ module Spinoff
       @db.changes
     end
 
+    # Whether a transaction is open, as SQLite sees it.
+    def transaction_active? = @db.transaction_active?
+
     def close
       @db.close
     end

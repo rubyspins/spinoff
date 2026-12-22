@@ -31,6 +31,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 - `Spinoff.ilike`, a `like` that matches any case, and `Spinoff.json_at`, a value inside a JSON
   column, on both databases.
 - `Spinoff.cast(value, type)`: `CAST(value AS type)`.
+- `Spinoff::SharedWriter`: one writing connection for a process, whose waiting threads share a
+  commit. Each block runs on its own thread, in turn; an error undoes only its own writes;
+  `transaction` returns once the shared commit is done, and raises if it failed. See
+  [docs/concurrency.md](docs/concurrency.md).
 - `Database#checkpoint(truncate_above: 2048)` copies the write-ahead log back into the
   database and reclaims the file, away from requests: a PASSIVE pass, then a TRUNCATE under
   the connection's `write_lock` once the log is longer than that. Returns the log's length

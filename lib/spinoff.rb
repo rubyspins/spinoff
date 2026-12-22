@@ -23,6 +23,7 @@ require_relative "spinoff/version"
 require_relative "spinoff/blob"
 require_relative "spinoff/values"
 require_relative "spinoff/file_write_lock"
+require_relative "spinoff/shared_writer"
 require_relative "spinoff/sqlite"
 require_relative "spinoff/dialect"
 require_relative "spinoff/schema"
@@ -827,6 +828,52 @@ module Spinoff
           run_transaction_hooks(depth, committed)
         end
       end
+    end
+
+    # For Spinoff::SharedWriter, which keeps one transaction open while several threads take
+    # turns in it. begin_shared opens it, end_shared commits or rolls it back, and
+    # take_shared_hooks hands over what the turn just finished registered, so that each
+    # thread runs its own hooks.
+    def begin_shared
+      sink = active_observer
+      notify_transaction_start(sink, 1) unless sink.nil?
+      begin
+        @dialect.prepare_for_query(self)
+        @connection.exec(@dialect.begin_sql(true, nil))
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        @dialect.after_error(self, e)
+        notify_transaction_finish(sink, "error") unless sink.nil?
+        raise e
+      end
+      @depth = 1
+      @commit_hooks << nil
+      @rollback_hooks << nil
+      nil
+    end
+
+    def end_shared(commit)
+      outcome = "error"
+      begin
+        commit ? finish_after_jump(0, "", false) : undo(0, "")
+        outcome = commit ? "ok" : "rollback"
+      ensure
+        @depth = 0
+        @commit_hooks.pop
+        @rollback_hooks.pop
+        sink = active_observer
+        notify_transaction_finish(sink, outcome) unless sink.nil?
+      end
+      nil
+    end
+
+    # False once SQLite has rolled the shared transaction back by itself (a full disk).
+    def shared_open? = @connection.transaction_active?
+
+    def take_shared_hooks
+      hooks = [@commit_hooks[0] || [], @rollback_hooks[0] || []]
+      @commit_hooks[0] = nil
+      @rollback_hooks[0] = nil
+      hooks
     end
 
     # Copies the write-ahead log back into the database and reclaims its space, outside any
