@@ -87,7 +87,7 @@ Spinoff::Migrator.run(DB, [
 
 items = DB[:items]
 items.insert(name: "Pen", price: 120)
-items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
+items.where(Spinoff[:price] > 100).order(Spinoff.desc(:price)).limit(10).all
 # [{"id" => 1, "name" => "Pen", "price" => 120}]
 ```
 

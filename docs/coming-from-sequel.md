@@ -37,7 +37,7 @@
 | `Sequel.like(:name, "a%")`, `escape_like` | Same |
 | `select(:kind).distinct`, `select_hash`, `select_hash_groups`, `any?`, `table_exists?` | Same |
 | `select_map([:id, :name])` | `select_rows(:id, :name)` |
-| `order(Sequel.lit("length(ja)"))` | `order(Spinoff.lit("length(\"ja\")"))` |
+| `order(Sequel.function(:length, :ja))` | `order(Spinoff.function(:length, :ja))` |
 | `add_foreign_key`, `set_column_allow_null`, `set_column_not_null` in `alter_table` | The same names on `schema`, with the table first |
 | `constraint(:kinds, kind: %w[a b])` | `t.check :kinds, kind: %w[a b]` |
 | `where(id: dataset)`, `first(slug: "a")`, `as_hash(:id)`, `to_hash_groups(:id)` | Same |

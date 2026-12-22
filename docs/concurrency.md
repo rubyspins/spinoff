@@ -16,7 +16,7 @@ error classes and the bounded waits.
 - Set the busy timeout on every connection you open:
   `Spinoff.sqlite(path, busy_timeout: 2000)` ([connections.md](connections.md)). It is a per-connection setting, and the default
   is 0, which fails at once.
-- WAL (`PRAGMA journal_mode = WAL`) lets readers and one writer work at the same time,
+- WAL (`journal_mode: "wal"`) lets readers and one writer work at the same time,
   and persists in the file. Under the default rollback journal, a read blocks every
   writer's COMMIT.
 
@@ -131,8 +131,8 @@ def purchase(db, buyer)
   attempts = 0
   begin
     db.transaction(immediate: true) do
-      db.run("UPDATE items SET qty = qty - 1 WHERE id = 1 AND qty > 0")
-      raise SoldOut unless db.single_value("SELECT changes()", []) == 1
+      in_stock = db[:items].where(id: 1).where(Spinoff[:qty] > 0)
+      raise SoldOut if in_stock.update(qty: Spinoff[:qty] - 1) == 0 # rows changed
       db[:orders].insert(item_id: 1, buyer: buyer)
     end
   rescue Spinoff::DatabaseBusy
@@ -146,8 +146,8 @@ end
 - Use `transaction(immediate: true)` when the block reads and then writes. It takes the
   write lock first, so it waits for the busy timeout instead of failing on a stale
   snapshot.
-- Write stock changes as one conditional statement (`... WHERE qty > 0`) and check
-  `changes()`. Reading the quantity first and writing it back loses updates.
+- Write stock changes as one conditional `update` and check the number of rows it returns.
+  Reading the quantity first and writing it back loses updates.
 - Leave a uniqueness failure (`UniqueConstraintViolation`) alone: it is an answer, not
   a busy database.
 
