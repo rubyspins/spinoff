@@ -130,7 +130,8 @@ waiter = Thread.new do
   got = true
   lock.unlock
 end
-sleep 0.3
+deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LIMIT
+sleep 0.01 until ticks > 5 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
 moved = ticks > 5
 still_waiting = !got # sampled while the blocker still holds the lock
 say(go_w, "go")
