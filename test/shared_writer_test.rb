@@ -174,6 +174,17 @@ class SharedWriterTest < Minitest::Test
     assert_equal %w[a0 a1 after0 after1 b], names
   end
 
+  def test_threads_killed_at_any_moment_leave_the_rest_working
+    told = Queue.new
+    150.times do |round|
+      threads = Array.new(8) { |i| Thread.new { @writer.transaction { |db| add(db, "#{round}-#{i}") }; told << "#{round}-#{i}" } }
+      threads.sample(3).each { |thread| sleep(rand * 0.0006); thread.kill }
+      Timeout.timeout(5) { threads.each(&:join) }
+    end
+    assert_empty Array.new(told.size) { told.pop } - names, "told it was committed, but it was not"
+    Timeout.timeout(5) { @writer.transaction { |db| add(db, "last") } }
+  end
+
   def test_a_failure_to_open_or_begin_leaves_the_next_writer_free
     broken = true
     writer = Spinoff::SharedWriter.new(@path) { broken ? raise(Spinoff::SQLiteError, "cannot open") : connect }

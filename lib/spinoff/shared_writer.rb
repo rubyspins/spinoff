@@ -99,44 +99,48 @@ module Spinoff
         return db.transaction { yield db }
       end
 
-      wait_for_turn(state)
-      state.owner = me
-      group = nil
-      first = false
-      begin
-        group = state.group
-        if group.nil?
-          first = true
-          group = start_group(state)
-        end
-        group.size += 1
-      rescue Exception => e # rubocop:disable Lint/RescueException
-        state.owner = nil
-        pass_turn(state)
-        raise e
-      end
-
-      db = state.db
-      hooks = nil
-      begin
-        # The first has the transaction to itself so far, so it needs no savepoint: undoing its
-        # work is undoing the transaction.
-        first ? yield(db) : db.transaction { yield db }
-      rescue Exception => e # rubocop:disable Lint/RescueException
-        hooks = finish_failed(state, group, db, first)
-        run(hooks[1])
-        raise e
-      ensure
-        # Also when the block is left by return, break or throw, which keeps its writes.
-        if hooks.nil?
-          hooks = db.take_shared_hooks
-          begin
-            settle(state, group, db)
-          rescue Exception => e # rubocop:disable Lint/RescueException
-            run(hooks[1])
-            raise e
+      # Thread#kill and Timeout may stop a thread while it waits and in its own block, but not
+      # between: whoever holds the turn has others counting on it to pass it on or commit.
+      Thread.handle_interrupt(Object => :never) do
+        wait_for_turn(state)
+        state.owner = me
+        group = nil
+        first = false
+        begin
+          group = state.group
+          if group.nil?
+            first = true
+            group = start_group(state)
           end
-          run(hooks[0])
+          group.size += 1
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          state.owner = nil
+          pass_turn(state)
+          raise e
+        end
+
+        db = state.db
+        hooks = nil
+        begin
+          # The first has the transaction to itself so far, so it needs no savepoint: undoing its
+          # work is undoing the transaction.
+          first ? open_to_interrupts { yield db } : db.transaction { open_to_interrupts { yield db } }
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          hooks = finish_failed(state, group, db, first)
+          run(hooks[1])
+          raise e
+        ensure
+          # Also when the block is left by return, break or throw, which keeps its writes.
+          if hooks.nil?
+            hooks = db.take_shared_hooks
+            begin
+              settle(state, group, db)
+            rescue Exception => e # rubocop:disable Lint/RescueException
+              run(hooks[1])
+              raise e
+            end
+            run(hooks[0])
+          end
         end
       end
     end
@@ -144,19 +148,27 @@ module Spinoff
     # Closes the connection. The next transaction opens it again. Not for use while one runs.
     def close
       state = current_state
-      wait_for_turn(state)
-      begin
-        state.db&.close
-        state.db = nil
-      ensure
-        pass_turn(state)
+      Thread.handle_interrupt(Object => :never) do
+        wait_for_turn(state)
+        begin
+          state.db&.close
+          state.db = nil
+        ensure
+          pass_turn(state)
+        end
       end
       nil
     end
 
     private
 
-    def run(hooks) = hooks.each { |hook| hook.call }
+    def open_to_interrupts
+      Thread.handle_interrupt(Object => :immediate) { yield }
+    end
+
+    def run(hooks)
+      open_to_interrupts { hooks.each { |hook| hook.call } }
+    end
 
     def current_state
       state = @state
@@ -177,7 +189,7 @@ module Spinoff
             state.waiting << waiter
             taken = false
             begin
-              waiter.ready.wait(state.mutex) until waiter.turn
+              open_to_interrupts { waiter.ready.wait(state.mutex) } until waiter.turn
               taken = true
             ensure
               # Killed or timed out while waiting: the turn must not go to a thread that left.
@@ -261,7 +273,7 @@ module Spinoff
         if open && !state.waiting.empty? && group.size < LIMIT
           last = false
           wake_next(state)
-          group.settled.wait(state.mutex) until group.done
+          open_to_interrupts { group.settled.wait(state.mutex) } until group.done
         end
       end
       close_group(state, group, true) if last
