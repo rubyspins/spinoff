@@ -55,6 +55,7 @@ module Spinoff
     def <=: (untyped other) -> Expression
     def &: (untyped other) -> Expression
     def |: (untyped other) -> Expression
+    def filter: (untyped conditions) -> Expression
   end
 
   # A column name already written as SQL: a qualified column, an alias or table.*.
@@ -64,6 +65,7 @@ module Spinoff
     def initialize: (String sql) -> void
     def as: (column name) -> Identifier
     def over: (?partition: untyped, ?order: untyped, ?frame: untyped) -> Identifier
+    def filter: (untyped conditions) -> Expression
   end
 
   # A value that binds as a BLOB. A plain String binds as TEXT.
@@ -79,6 +81,33 @@ module Spinoff
   # CASE: the value of the first condition that holds, else default. Raises ArgumentError
   # without a condition.
   def self.case: (Hash[untyped, untyped] branches, untyped default) -> Expression
+
+  # value as another SQL type: an Identifier of a column, an Expression of anything else.
+  # Raises ArgumentError unless type is the name of a type.
+  def self.cast: (untyped value, untyped type) -> (Identifier | Expression)
+
+  # A value that binds as JSON.
+  class Json
+    attr_reader text: String
+
+    def initialize: (String text) -> void
+    def to_s: () -> String
+  end
+
+  def self.json: (untyped value) -> Json
+
+  # The Array of a PostgreSQL array column's text, or nil for nil. Raises ArgumentError for
+  # text that is not an array.
+  def self.array: (String? text, ?Symbol type) -> untyped
+
+  # What a JSON column holds at path.
+  def self.json_at: (untyped column, *untyped path) -> Identifier
+
+  # column @> value, on a PostgreSQL array or jsonb column.
+  def self.contains: (untyped column, untyped value) -> Literal
+
+  # like, matching any case. column may be a Literal.
+  def self.ilike: (untyped column, String pattern) -> Literal
 
   # column LIKE pattern, with \ escaping. column may be a Literal.
   def self.like: (untyped column, String pattern) -> Literal
@@ -129,6 +158,9 @@ module Spinoff
   def self.qualify: (column table, column column) -> Identifier
   def self.all_columns: (column table) -> Identifier
 
+  # An aggregate over the rows that meet conditions.
+  def self.filter: (untyped aggregate, untyped conditions) -> Expression
+
   # An SQL function: an Identifier over columns, an Expression over values.
   def self.function: (untyped name, *untyped args) -> (Identifier | Expression)
 
@@ -142,7 +174,7 @@ module Spinoff
 
   # The SQL type for a column type name (:integer, :string, :text, :float, :boolean, :blob,
   # :date, :datetime). Raises ArgumentError for another.
-  def self.column_type: (Symbol type) -> String
+  def self.column_type: (untyped type) -> String
 
   # Registers a migration and returns it.
   def self.migration: (Integer version, ?up: untyped, ?down: untyped) ?{ (Schema schema) -> untyped } -> Migration
@@ -267,6 +299,8 @@ module Spinoff
     # How many prepared statements the connection holds in its cache now.
     def cached_statement_count: () -> Integer
 
+    # :sqlite or :postgres.
+    def database_type: () -> Symbol
     def in_transaction?: () -> bool
 
     # Runs the block after the outermost transaction commits, at once outside one. Raises
@@ -285,7 +319,18 @@ module Spinoff
     def []: (untyped table) -> Dataset
     def create_table: (column name) { (TableBuilder table) -> void } -> nil
     def drop_table: (column name) -> nil
-    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped) -> nil
+    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped, ?using: untyped) -> nil
+
+    # Changes when another connection commits.
+    def data_version: () -> Integer
+
+    # Holds the lock called key until the transaction ends; nothing on SQLite. Raises
+    # ArgumentError outside a transaction.
+    def advisory_lock: (untyped key) -> nil
+
+    # PostgreSQL only: both raise ArgumentError on SQLite.
+    def notify: (untyped channel, ?untyped payload) -> nil
+    def listen: (untyped channels, ?timeout: untyped, ?loop: untyped) ?{ (String channel, Integer pid, String payload) -> untyped } -> String?
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run: (String sql) -> nil
@@ -314,6 +359,7 @@ module Spinoff
     def write: (String sql, binds binds) -> Integer
 
     def last_insert_id: () -> Integer
+    def reset_primary_key_sequence: (untyped table) -> nil
   end
 
   # The class of ARG, which stands for a value a Query is given when it runs.
@@ -322,7 +368,13 @@ module Spinoff
 
   ARG: Arg
 
-  def self.from: (column table) -> Dataset
+  # The class of LIST, which stands for an Array of any length.
+  class ListArg < Arg
+  end
+
+  LIST: ListArg
+
+  def self.from: (untyped table) -> Dataset
 
   # A query built once, run on any connection with a value for each ARG.
   class Query
@@ -343,7 +395,7 @@ module Spinoff
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
-    attr_reader table: String
+    attr_reader table: untyped
 
     def query: () -> Query
 
@@ -351,6 +403,13 @@ module Spinoff
     def exclude: (untyped conditions) -> Dataset
     def select: (*column columns) -> Dataset
     def distinct: () -> Dataset
+
+    # Row locks on PostgreSQL; they change nothing on SQLite. skip_locked and nowait raise
+    # ArgumentError unless they follow for_update or for_share.
+    def for_update: () -> Dataset
+    def for_share: () -> Dataset
+    def skip_locked: () -> Dataset
+    def nowait: () -> Dataset
     def order: (*untyped columns) -> Dataset
     def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
@@ -401,7 +460,7 @@ module Spinoff
     def avg: (column column) -> untyped
 
     def group: (*column columns) -> Dataset
-    def having: (String fragment, *untyped args) -> Dataset
+    def having: (untyped conditions, *untyped args) -> Dataset
     def group_and_count: (*column columns) -> Dataset
 
     def empty?: () -> bool
@@ -479,12 +538,17 @@ module Spinoff
     def boolean: (column name, ?null: bool, ?default: untyped) -> void
     def date: (column name, ?null: bool, ?default: untyped) -> void
     def datetime: (column name, ?null: bool, ?default: untyped) -> void
-    def column: (column name, Symbol type, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
+    def timestamptz: (column name, ?null: bool, ?default: untyped) -> void
+    def json: (column name, ?null: bool, ?default: untyped) -> void
+    def jsonb: (column name, ?null: bool, ?default: untyped) -> void
+    def uuid: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
+    def array: (column name, untyped type, ?null: bool, ?default: untyped) -> void
+    def column: (column name, untyped type, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
     def foreign_key: (column name, column table, ?type: Symbol, ?null: bool, ?on_delete: untyped, ?unique: bool,
                       ?primary_key: bool, ?key: untyped) -> void
     def unique: (untyped columns) -> void
     def check: (column name, untyped condition) -> void
-    def index: (untyped columns, ?unique: bool, ?name: untyped) -> void
+    def index: (untyped columns, ?unique: bool, ?name: untyped, ?using: untyped) -> void
     def create_sql: () -> String
   end
 
@@ -496,13 +560,13 @@ module Spinoff
     def create_table: (column name) { (TableBuilder table) -> void } -> nil
     def drop_table: (column name) -> nil
     def rename_table: (column from, column to) -> nil
-    def add_column: (column table, column name, Symbol type, ?null: bool, ?default: untyped) -> nil
+    def add_column: (column table, column name, untyped type, ?null: bool, ?default: untyped) -> nil
     def add_foreign_key: (column table, column name, column other, ?type: Symbol, ?on_delete: untyped, ?key: untyped) -> nil
     def set_column_allow_null: (column table, column name) -> void
     def set_column_not_null: (column table, column name) -> void
     def drop_column: (column table, column name) -> nil
     def rename_column: (column table, column from, column to) -> nil
-    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped) -> nil
+    def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped, ?using: untyped) -> nil
     def drop_index: (column table, untyped columns, ?name: untyped) -> nil
     def dump_sql: () -> String
     def dump: () -> String

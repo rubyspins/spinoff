@@ -73,7 +73,7 @@ class SchemaTest < Minitest::Test
   end
 
   def test_unknown_type
-    assert_raises(ArgumentError) { @schema.add_column(:users, :x, :uuid) }
+    assert_raises(ArgumentError) { @schema.add_column(:users, :x, :money) }
   end
 
   # The DDL Sequel writes for DateTime and TrueClass columns.

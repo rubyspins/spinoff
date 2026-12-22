@@ -34,7 +34,8 @@ items.where(status: "active")
      .all
 
 items.where(id: [1, 2, 3]).select(:id, :name).all   # IN
-items.where("price > ? AND price < ?", 100, 500).count
+items.where((Spinoff[:price] > 100) & (Spinoff[:price] < 500)).count
+items.where("name GLOB ?", "P*").count   # raw SQL, for what datasets have no method for
 items.where(id: 2).get(:name)
 items.where(status: "gone").update(status: "archived")   # rows changed
 items.where(Spinoff[:price] < 100).update(price: Spinoff[:price] + 10)   # columns as values
@@ -45,6 +46,14 @@ DB.transaction do                  # COMMIT, or ROLLBACK when the block raises
   items.insert(name: "Pad")
 end
 ```
+
+`require "spinoff/sql"` adds `SQL`, a shorter name for `Spinoff` in expressions:
+
+```ruby
+items.where((SQL[:price] > 100) & {status: "active"}).order(SQL.desc(:price)).all
+```
+
+Inside a class or module with an `SQL` constant of its own, that one wins: write `Spinoff` there.
 
 ## Joins
 

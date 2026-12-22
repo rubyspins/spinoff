@@ -8,6 +8,29 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `require "spinoff/sql"` defines `SQL`, a shorter name for `Spinoff` in query expressions:
+  `where(SQL[:price] > 100).order(SQL.desc(:price))`. `require "spinoff"` alone does not.
+- `Spinoff::LIST`: an Array of any length as one value of a reusable query,
+  `Spinoff.from(:users).where(id: Spinoff::LIST).query`. See [docs/queries.md](docs/queries.md).
+- PostgreSQL ([docs/postgres.md](docs/postgres.md)): Arrays and Hashes bind as arrays and JSON;
+  `Spinoff.array`, `Spinoff.json`, `Spinoff.contains`; row locks with `for_update`, `for_share`,
+  `skip_locked` and `nowait`; tables in another schema, `db[Spinoff.qualify(:auth, :users)]`;
+  `db.listen` and `db.notify`; `jsonb`, `json`, `uuid`, `timestamptz` and `array` columns, any other
+  type as `Spinoff.lit("mood")`, and `index(using: :gin)`; `:text_array` and `:integer_array` in models.
+- `having` takes what `where` does, and `Spinoff.function(:count).filter(status: "sold")` counts
+  some of the rows. A condition's Hash may have an expression as a key.
+- `Spinoff.function(:max, a, b)` is `greatest` on PostgreSQL, and `min` is `least`.
+- `db.database_type`, `:sqlite` or `:postgres`.
+- `db.data_version`, an Integer that changes when another connection commits, for caches, and
+  `Spinoff::DataVersion` (`require "spinoff/data_version"`), which keeps one connection for it
+  per process.
+- `db.advisory_lock(name)` in a transaction: one at a time for code that looks and then
+  writes. Nothing on SQLite, where `immediate: true` does that.
+- `db.reset_primary_key_sequence(table)` after rows are inserted with ids of their own, and
+  `db.last_insert_id` on PostgreSQL.
+- `Spinoff.ilike`, a `like` that matches any case, and `Spinoff.json_at`, a value inside a JSON
+  column, on both databases.
+- `Spinoff.cast(value, type)`: `CAST(value AS type)`.
 - `Spinoff::SharedWriter`: one writing connection for a process, whose waiting threads share a
   commit. Each block runs on its own thread, in turn; an error undoes only its own writes;
   `transaction` returns once the shared commit is done, and raises if it failed. See
@@ -29,6 +52,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Fixed
 
+- PostgreSQL times read back as they were written, `2026-01-01 00:00:00.000000`, not without their
+  trailing zeros.
+- In `insert_conflict(update:)`, a column in an expression is the table's own, which PostgreSQL
+  refused as ambiguous.
 - `Spinoff::FileWriteLock` hands out turns in the order they were asked for. `flock` lets go
   of the GVL, so with a plain Mutex a thread writing in a loop was back asking for the lock
   before a woken waiter ran, and a checkpointer could wait behind busy workers for ever.

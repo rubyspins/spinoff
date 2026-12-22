@@ -17,7 +17,7 @@ spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"
 mode=ffi
 flags=(--strict-require)
 out=build/ffi
-probes=(probe models date_columns contention file_write_lock shared_writer checkpoint connections with_uri busy_reset recovery nested_reads transactions observer returning queries model_queries schema_dump threads statement_cache)
+probes=(probe models date_columns contention file_write_lock shared_writer checkpoint connections with_uri busy_reset recovery nested_reads transactions observer returning queries sql_alias data_version model_queries schema_dump threads statement_cache)
 if [[ ${1:-} == --rbs ]]; then
   mode=rbs
   flags+=(--no-inline-rbs --rbs sig --strict-rbs "--cc=${SPINOFF_CC:-cc} -DSP_RBS_CHECK")
@@ -31,12 +31,12 @@ if [[ $mode == rbs ]]; then
 elif [[ ${1:-} == --bundled-sqlite ]]; then
   mode=bundled
   flags+=(-D SPINOFF_BUNDLED_SQLITE)
-  probes=(probe contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries schema_dump statement_cache)
+  probes=(probe contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries sql_alias data_version schema_dump statement_cache)
   out=build/bundled
   shift
 elif [[ ${1:-} == --postgres ]]; then
   mode=postgres
-  probes=(postgres_driver postgres postgres_migrations postgres_models)
+  probes=(postgres_driver postgres postgres_migrations postgres_models postgres_features postgres_data_version)
   out=build/pg
   shift
 fi

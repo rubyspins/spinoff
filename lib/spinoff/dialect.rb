@@ -6,7 +6,13 @@ module Spinoff
   class SQLiteDialect
     def name = "sqlite"
     def error_class = SQLiteError
-    def translate_sql(sql) = sql
+
+    # SQLite calls the greatest and least of several values max and min.
+    def translate_sql(sql)
+      return sql unless sql.include?("GREATEST(") || sql.include?("LEAST(")
+      sql.gsub("GREATEST(", "max(").gsub("LEAST(", "min(")
+    end
+
     def literal(value) = Spinoff.literal(value)
     def column_type(type) = Spinoff.column_type(type)
     def primary_key_sql(column) = "#{Spinoff.quote(column)} integer NOT NULL PRIMARY KEY AUTOINCREMENT"
@@ -97,6 +103,18 @@ module Spinoff
       end
     end
 
+    # The Array given for a LIST, as the one value it binds.
+    def list_value(values) = Spinoff.json_text_of(Spinoff.check_list(values))
+    def list_sql(sql) = sql
+    def lock_sql(_lock) = ""
+    def advisory_lock(_db, _key) = nil
+    def data_version(db) = db.single_value("PRAGMA data_version", [])
+    def last_insert_id(db) = db.connection.last_insert_id
+    def reset_primary_key_sequence(_db, _table) = nil
+
+    def notify(_db, _channel, _payload) = raise(ArgumentError, "notify needs PostgreSQL")
+    def listen(_db, _channels, _timeout, _loop, _block) = raise(ArgumentError, "listen needs PostgreSQL")
+
     def bind_value(st, index, value)
       case value
       when nil then st.bind_null(index)
@@ -106,7 +124,8 @@ module Spinoff
       when Float then st.bind_float(index, value)
       when Time then st.bind_text(index, Spinoff.timestamp(value))
       when Blob then st.bind_blob(index, value.bytes)
-      when Arg then raise ArgumentError, "Spinoff::ARG has no value here: build the dataset's query and give it one"
+      when Arg then raise ArgumentError, "Spinoff::ARG or LIST has no value here: build the dataset's query and give it one"
+      when Hash then st.bind_text(index, Spinoff.json_text_of(value))
       else st.bind_text(index, value.to_s)
       end
       nil

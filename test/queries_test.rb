@@ -336,6 +336,16 @@ class QueriesTest < Minitest::Test
     assert_equal %w[Pen Pad], @items.where(price > :id).order(Spinoff[:price] * -1).select_map(:name).reverse
   end
 
+  def test_cast
+    assert_equal %(CAST("price" AS text)), Spinoff.cast(:price, :text).sql
+    @items.insert(name: "Pen", price: 120)
+    assert_equal "120", @items.get(Spinoff.cast(:price, :text))
+    assert_equal({"price" => "120"}, @items.select(Spinoff.cast(:price, :text).as(:price)).first)
+    assert @items.where(Spinoff.cast("7", :integer) > 6).any?
+    assert_equal "CAST(? AS numeric(10, 2))", Spinoff.cast(1, "numeric(10, 2)").sql
+    ["", "text) --", "int; DROP"].each { |type| assert_raises(ArgumentError) { Spinoff.cast(:price, type) } }
+  end
+
   def test_case_takes_the_first_condition_that_holds
     expression_items
     @items.update(price: Spinoff.case({{kind: nil} => 1, (Spinoff[:price] > 150) => :id, {name: "Pad"} => 9}, 0))

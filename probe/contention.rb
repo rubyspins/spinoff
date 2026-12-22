@@ -107,8 +107,8 @@ end
 # UPDATE and the order are one transaction, so there is never an order without stock.
 def purchase(db, buyer, immediate)
   db.transaction(immediate: immediate) do
-    db.run("UPDATE items SET qty = qty - 1 WHERE id = 1 AND qty > 0")
-    if db.single_value("SELECT changes()", []).to_i == 1
+    in_stock = db[:items].where(id: 1).where(Spinoff[:qty] > 0)
+    if in_stock.update(qty: Spinoff[:qty] - 1) == 1
       db[:orders].insert(item_id: 1, buyer: buyer)
       "bought"
     else

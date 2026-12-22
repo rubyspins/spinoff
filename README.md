@@ -87,9 +87,11 @@ Spinoff::Migrator.run(DB, [
 
 items = DB[:items]
 items.insert(name: "Pen", price: 120)
-items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
+items.where(Spinoff[:price] > 100).order(Spinoff.desc(:price)).limit(10).all
 # [{"id" => 1, "name" => "Pen", "price" => 120}]
 ```
+
+`require "spinoff/sql"` adds `SQL` as a shorter name in expressions: `where(SQL[:price] > 100)`.
 
 ![Spinoff](docs/assets/spinoff-banner.png)
 
@@ -99,6 +101,7 @@ items.where("price > ?", 100).order(Spinoff.desc(:price)).limit(10).all
 - [Getting Started](docs/getting-started.md) (datasets, writes, transactions)
 - [Reusable queries](docs/queries.md) (built once, run on any connection)
 - [Migrations](docs/migrations.md) (compiled-in migrations, backups, Sequel compatibility)
+- [PostgreSQL](docs/postgres.md) (arrays, jsonb, row locks, schemas, notifications)
 - [Upgrading and restoring](docs/recovery.md) (the rehearsed restore runbook)
 - [Coming from Sequel](docs/coming-from-sequel.md) (what maps across, and what does not)
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
