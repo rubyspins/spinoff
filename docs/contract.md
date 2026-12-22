@@ -213,7 +213,8 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
   - **Integers**: `integer` columns and primary keys in migrations are `bigint`, 64-bit as in SQLite.
   - **`numeric`**: a whole number that fits 64 bits reads as Integer, any other as Float, which can
     lose digits. Keep money in integer cents, or select `Spinoff.cast(:price, :text).as(:price)`.
-  - **Times**: the session is UTF-8 and UTC, so a `timestamptz` reads as UTC.
+  - **Times**: the session is UTF-8 and UTC, so a `timestamptz` reads as UTC, with `+00` at the end. Times read
+    with all six digits of the fraction, as `Spinoff.timestamp` writes them.
   - **Booleans**: bind and read as Ruby `true`/`false` (not `1`/`0`).
   - **NUL bytes**: PostgreSQL text rejects `\0` (`PostgresError`); use `Spinoff.blob` (`bytea`) for binary data.
   - **`insert` return value**: uses `RETURNING <pk>` for tables with a single-column primary key

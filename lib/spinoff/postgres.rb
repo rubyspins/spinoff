@@ -60,6 +60,8 @@ module Spinoff
     FLOAT4OID = 700
     FLOAT8OID = 701
     NUMERICOID = 1700
+    TIMESTAMPOID = 1114
+    TIMESTAMPTZOID = 1184
 
     # Spinoff reads and writes UTF-8 and UTC, whatever the server's defaults are.
     SESSION_SQL = "SET client_encoding TO 'UTF8'; SET timezone TO 'UTC'"
@@ -85,6 +87,17 @@ module Spinoff
         TEXT
       else TEXT
       end
+    end
+
+    # A value's text as rows hold it. PostgreSQL drops a time's trailing zeros; they are put back,
+    # so a time reads as it was written, as on SQLite, and compares as text.
+    def self.value_text(oid, text)
+      return text unless oid == TIMESTAMPOID || oid == TIMESTAMPTZOID
+      zone = text.end_with?("+00") ? "+00" : ""
+      time = zone.empty? ? text : text[0, text.length - 3]
+      return text unless time.match?(/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?\z/)
+      time = "#{time}." if time.length == 19
+      "#{time.ljust(26, "0")}#{zone}"
     end
 
     # What wait_for_notification returns.
@@ -664,7 +677,12 @@ if RUBY_ENGINE == "spinel"
         def int(i) = SpinoffPG.spinoff_pg_res_int(@res, @row, i)
         def float(i) = SpinoffPG.spinoff_pg_res_float(@res, @row, i)
         def bool(i) = SpinoffPG.spinoff_pg_res_bool(@res, @row, i) == 1
-        def text(i) = SpinoffPG.spinoff_pg_res_text(@res, @row, i).force_encoding(Encoding::UTF_8)
+
+        def text(i)
+          text = SpinoffPG.spinoff_pg_res_text(@res, @row, i).force_encoding(Encoding::UTF_8)
+          Postgres.value_text(SpinoffPG.spinoff_pg_res_ftype(@res, i), text)
+        end
+
         def blob(i) = SpinoffPG.spinoff_pg_res_blob(@res, @row, i).b
 
         def close
@@ -918,7 +936,7 @@ if RUBY_ENGINE == "spinel"
         when FLOAT then SpinoffPG.spinoff_pg_res_float(res, row, col)
         when BOOL then SpinoffPG.spinoff_pg_res_bool(res, row, col) == 1
         when BLOB then SpinoffPG.spinoff_pg_res_blob(res, row, col).b
-        else SpinoffPG.spinoff_pg_res_text(res, row, col).force_encoding(Encoding::UTF_8)
+        else Postgres.value_text(oid, SpinoffPG.spinoff_pg_res_text(res, row, col).force_encoding(Encoding::UTF_8))
         end
       end
     end

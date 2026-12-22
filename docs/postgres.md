@@ -92,8 +92,6 @@ table and read it when you start. A dropped connection raises `ConnectionLost`: 
   the transaction.
 - **Rows inserted with their ids**, by a seed or an import, are not seen by the sequence. Call
   `db.reset_primary_key_sequence(:users)` afterwards, or the next insert repeats an id.
-- **Times** come back without trailing zeros, `2026-01-01 00:00:00`: parse them with `Spinoff.time`,
-  don't compare the text.
 - **Raw SQL** has to run on both, or be written twice. Most of it has a method: `LIST` for a list
   of values, `ilike` with `escape_like` for `instr`, `function(:max, a, b)` for `greatest`,
   `function(:count).filter(...)` for a conditional count. `db.database_type` tells which one it is.

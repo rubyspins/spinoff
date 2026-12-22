@@ -92,7 +92,7 @@ module Spinoff
 
       def text(i)
         v = @res.getvalue(@row, i)
-        v.nil? ? "" : v.dup.force_encoding(Encoding::UTF_8)
+        v.nil? ? "" : Postgres.value_text(@res.ftype(i), v.dup.force_encoding(Encoding::UTF_8))
       end
 
       def blob(i)
@@ -309,7 +309,7 @@ module Spinoff
       when FLOAT then raw.to_f
       when BOOL then raw == "t"
       when BLOB then PG::Connection.unescape_bytea(raw).b
-      else raw.dup.force_encoding(Encoding::UTF_8)
+      else Postgres.value_text(oid, raw.dup.force_encoding(Encoding::UTF_8))
       end
     end
   end

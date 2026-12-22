@@ -46,6 +46,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Fixed
 
+- PostgreSQL times read back as they were written, `2026-01-01 00:00:00.000000`, not without their
+  trailing zeros.
 - In `insert_conflict(update:)`, a column in an expression is the table's own, which PostgreSQL
   refused as ambiguous.
 - `Spinoff::FileWriteLock` hands out turns in the order they were asked for. `flock` lets go

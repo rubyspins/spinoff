@@ -52,6 +52,22 @@ class PostgresFeaturesTest < Minitest::Test
     assert_equal ["{}", '[1, "x"]'], [row["tags"], row["data"]]
   end
 
+  def test_times_read_as_they_were_written
+    @db.run("DROP TABLE IF EXISTS pg_ft_times")
+    @db.create_table(:pg_ft_times) { |t| t.datetime :at; t.timestamptz :tz }
+    times = @db[:pg_ft_times]
+    [0, 104_070, 500_000, 1, 999_999].each do |micros|
+      text = Spinoff.timestamp(Time.utc(2026, 1, 2, 3, 4, 5, micros))
+      times.delete
+      times.insert(at: text, tz: text)
+      assert_equal [text, "#{text}+00"], times.select_rows(:at, :tz).first
+      assert_equal text, @db.connection.exec_params("SELECT at FROM pg_ft_times").first["at"]
+    end
+    times.update(at: "infinity", tz: nil)
+    assert_equal ["infinity", nil], times.select_rows(:at, :tz).first
+    @db.drop_table(:pg_ft_times)
+  end
+
   def test_defaults
     @items.insert(name: "Pen")
     assert_equal ["{}", "{}"], @items.select_rows(:tags, :data).first
