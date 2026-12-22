@@ -236,7 +236,7 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
   - **Models**: `Spinoff::Model` (typed columns including `:boolean`, `:date`, `:datetime`, `:json`,
     associations, hooks, and `Model.problems`) works on PostgreSQL on CRuby and native FFI.
   - **Only on PostgreSQL**: array columns, `contains`, `listen` and `notify` raise on SQLite, and row
-    locks change nothing there. See [postgres.md](postgres.md).
+    and advisory locks change nothing there. See [postgres.md](postgres.md).
   - **Out of scope for now**: cross-process connection pooling.
 - Checked by `test/postgres_*_test.rb` and `bin/probe --postgres` on PostgreSQL 16+ (workflow `postgres`).
 

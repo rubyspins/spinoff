@@ -301,6 +301,10 @@ module Spinoff
     def drop_table: (column name) -> nil
     def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped, ?using: untyped) -> nil
 
+    # Holds the lock called key until the transaction ends; nothing on SQLite. Raises
+    # ArgumentError outside a transaction.
+    def advisory_lock: (untyped key) -> nil
+
     # PostgreSQL only: both raise ArgumentError on SQLite.
     def notify: (untyped channel, ?untyped payload) -> nil
     def listen: (untyped channels, ?timeout: untyped, ?loop: untyped) ?{ (String channel, Integer pid, String payload) -> untyped } -> String?

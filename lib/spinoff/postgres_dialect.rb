@@ -268,6 +268,12 @@ module Spinoff
     def list_sql(sql) = sql.gsub(LIST_SQL, "= ANY(?)")
     def lock_sql(lock) = " #{lock}"
 
+    def advisory_lock(db, key)
+      id = key.is_a?(Integer) ? "?" : "hashtextextended(?, 0)"
+      db.single_value("SELECT pg_advisory_xact_lock(#{id})", [key.is_a?(Integer) ? key : key.to_s])
+      nil
+    end
+
     # The last id any sequence gave this connection, a trigger's included.
     def last_insert_id(db) = db.single_value("SELECT lastval()", [])
 

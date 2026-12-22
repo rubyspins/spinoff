@@ -90,6 +90,44 @@ class PostgresFeaturesTest < Minitest::Test
     other&.close
   end
 
+  def test_advisory_locks
+    other = Spinoff.postgres(@url)
+    other.run("SET lock_timeout = 100")
+    [["signup", :signup, "other"], [7, 7, 8]].each do |key, same, different|
+      @db.transaction do
+        assert_nil @db.advisory_lock(key)
+        @db.transaction { @db.advisory_lock(key) }
+        assert_raises(Spinoff::DatabaseBusy) { other.transaction { other.advisory_lock(same) } }
+        other.transaction { other.advisory_lock(different) }
+      end
+      other.transaction { other.advisory_lock(same) }
+      @db.transaction(rollback: true) { @db.advisory_lock(key) }
+      other.transaction { other.advisory_lock(same) }
+    end
+    assert_raises(ArgumentError) { @db.advisory_lock("signup") }
+  ensure
+    other&.close
+  end
+
+  # Looking and then writing, from many connections at once.
+  def test_an_advisory_lock_lets_one_in_at_a_time
+    threads = Array.new(8) do
+      Thread.new do
+        db = Spinoff.postgres(@url)
+        10.times do
+          db.transaction do
+            db.advisory_lock("pg_ft count")
+            db[:pg_ft_items].insert(name: "n#{db[:pg_ft_items].count}")
+          end
+        end
+      ensure
+        db&.close
+      end
+    end
+    threads.each(&:join)
+    assert_equal 80, @items.select_map(:name).uniq.size
+  end
+
   def test_a_table_in_another_schema
     @db.run("CREATE SCHEMA spinoff_ft")
     users = Spinoff.qualify(:spinoff_ft, :users)

@@ -673,6 +673,15 @@ module Spinoff
       Schema.new(self).add_index(table, columns, unique: unique, name: name, using: using)
     end
 
+    # Waits until no other transaction holds the lock called key, a name or an Integer, then
+    # holds it until this one ends. For code that looks and then writes:
+    #   db.transaction(immediate: true) { db.advisory_lock("signup"); ... }
+    # SQLite has no such locks and one writer at a time, so there immediate: true does the work.
+    def advisory_lock(key)
+      raise ArgumentError, "advisory_lock needs a transaction, which holds it" unless in_transaction?
+      @dialect.advisory_lock(self, key)
+    end
+
     # Sends payload to the connections listening on channel, when the transaction commits
     # (PostgreSQL only).
     def notify(channel, payload = nil) = @dialect.notify(self, channel, payload)

@@ -101,6 +101,7 @@ module Spinoff
     def list_value(values) = Spinoff.json_text_of(Spinoff.check_list(values))
     def list_sql(sql) = sql
     def lock_sql(_lock) = ""
+    def advisory_lock(_db, _key) = nil
     def last_insert_id(db) = db.connection.last_insert_id
     def reset_primary_key_sequence(_db, _table) = nil
 

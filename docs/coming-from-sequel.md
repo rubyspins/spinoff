@@ -38,6 +38,7 @@
 | `Sequel.like(:name, "a%")`, `escape_like` | Same |
 | `Sequel.ilike(:name, "a%")` | `Spinoff.ilike(:name, "a%")` |
 | `for_update`, `for_share`, `skip_locked`, `nowait` | Same |
+| `DB.with_advisory_lock(1, wait: true) { DB.transaction { … } }` | `DB.transaction { DB.advisory_lock("name"); … }`, held until it commits |
 | `Sequel[:auth][:users]` as a table | `Spinoff.qualify(:auth, :users)` |
 | `Sequel.pg_array(list)`, `Sequel.pg_jsonb(hash)` | The Array or Hash itself; `Spinoff.json(list)` for a JSON array |
 | `Sequel.pg_jsonb_op(:data).get_text("kind")`, `.contains(…)` | `Spinoff.json_at(:data, :kind)`, `Spinoff.contains(:data, …)` |

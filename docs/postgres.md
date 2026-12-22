@@ -51,6 +51,18 @@ end
 `for_share` lets others read the rows but not change them. `nowait` raises `DatabaseBusy` instead
 of waiting. SQLite has no row locks and ignores these: use `transaction(immediate: true)`.
 
+When there is no row to lock yet, take a lock by name. It is held until the transaction ends:
+
+```ruby
+db.transaction(immediate: true) do
+  db.advisory_lock("signup")
+  db[:users].insert(email: email) unless db[:users].where(email: email).any?
+end
+```
+
+SQLite has none and does nothing here, as `immediate: true` lets one writer in at a time, so the
+same code runs on both.
+
 ## Other schemas
 
 ```ruby
@@ -76,8 +88,8 @@ table and read it when you start. A dropped connection raises `ConnectionLost`: 
 ## Moving an app from SQLite
 
 - **Writers:** SQLite lets one in at a time, so code there may look and then write. PostgreSQL
-  lets many in: use a unique index with `insert_conflict`, `for_update`, or a lock of your own at the
-  start of the transaction, `db.single_value("SELECT pg_advisory_xact_lock(?)", [id])`.
+  lets many in: use a unique index with `insert_conflict`, `for_update`, or `advisory_lock` at the start of
+  the transaction.
 - **Rows inserted with their ids**, by a seed or an import, are not seen by the sequence. Call
   `db.reset_primary_key_sequence(:users)` afterwards, or the next insert repeats an id.
 - **Upserts:** in `insert_conflict(update:)` name the table of a column you add to, as PostgreSQL

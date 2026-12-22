@@ -52,6 +52,19 @@ DB.transaction do
 end
 show "unlocked", OTHER.transaction { theirs.for_share.nowait.first }
 
+OTHER.run("SET lock_timeout = 100")
+DB.transaction do
+  DB.advisory_lock("probe")
+  DB.advisory_lock(7)
+  ["probe", 7, "free"].each do |key|
+    OTHER.transaction { OTHER.advisory_lock(key) }
+    show "advisory", [key, "ours"]
+  rescue Spinoff::DatabaseBusy => e
+    show "advisory", [key, e.message]
+  end
+end
+show "advisory after", OTHER.transaction { OTHER.advisory_lock("probe") }
+
 DB.run("CREATE SCHEMA probe_ft_other")
 USERS = Spinoff.qualify(:probe_ft_other, :users)
 DB.create_table(USERS) do |t|

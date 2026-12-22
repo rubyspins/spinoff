@@ -54,6 +54,8 @@ class ValuesTest < Minitest::Test
     refute_match(/FOR/, items.for_update.sql)
     assert_raises(ArgumentError) { items.skip_locked }
     assert_raises(ArgumentError) { items.for_update.skip_locked.nowait }
+    assert_nil db.transaction(immediate: true) { db.advisory_lock("jobs") }
+    assert_raises(ArgumentError) { db.advisory_lock("jobs") }
     assert_raises(ArgumentError) { db.listen(:jobs) }
     assert_raises(ArgumentError) { db.notify(:jobs) }
     assert_raises(ArgumentError) { db.create_table(:bad) { |t| t.array :tags, :text } }
