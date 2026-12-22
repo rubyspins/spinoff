@@ -21,6 +21,7 @@
 # Row values are Integer, Float, String or nil, keyed by column name.
 require_relative "spinoff/version"
 require_relative "spinoff/blob"
+require_relative "spinoff/values"
 require_relative "spinoff/file_write_lock"
 require_relative "spinoff/sqlite"
 require_relative "spinoff/dialect"
@@ -71,6 +72,7 @@ module Spinoff
     def <=(other) = operation("<=", other)
     def &(other) = operation("AND", other)
     def |(other) = operation("OR", other)
+    def filter(conditions) = Spinoff.filter(self, conditions)
 
     private
 
@@ -98,6 +100,19 @@ module Spinoff
     Expression.new(sql, binds)
   end
 
+  # value as another SQL type, written as the database spells it:
+  #   items.select(Spinoff.cast(:price, :text).as(:price))
+  #   Spinoff.case({{status: "sold"} => Spinoff.cast(1, :integer)}, nil)
+  # Of a column it is an Identifier, for select and order; of anything else, an Expression.
+  def self.cast(value, type)
+    unless type.to_s.match?(/\A[a-z_][a-z0-9_ ]*(\(\d+(, ?\d+)?\))?\z/i)
+      raise ArgumentError, "Spinoff.cast needs the name of an SQL type, got #{type.inspect}"
+    end
+    return Identifier.new("CAST(#{quote(value)} AS #{type})") if value.is_a?(Symbol) || value.is_a?(Identifier)
+    binds = []
+    Expression.new("CAST(#{term_sql(value, binds)} AS #{type})", binds)
+  end
+
   # One operand of an Expression, its values added to binds.
   def self.term_sql(value, binds)
     case value
@@ -122,6 +137,30 @@ module Spinoff
     Literal.new("#{quote(column)} LIKE ? ESCAPE '\\'", [pattern])
   end
 
+  # like, matching any case on both databases. It compares LOWER of each side, so an index for
+  # it is on lower(column).
+  def self.ilike(column, pattern)
+    return Literal.new("LOWER(#{column.sql}) LIKE LOWER(?) ESCAPE '\\'", column.binds + [pattern]) if column.is_a?(Literal)
+    Literal.new("LOWER(#{quote(column)}) LIKE LOWER(?) ESCAPE '\\'", [pattern])
+  end
+
+  # What a JSON column holds at path, as text on PostgreSQL and as its own type on SQLite. Keys
+  # are names, or Integers into an array:
+  #   items.where(Spinoff.json_at(:data, :address, :city) => "Kyiv")
+  #   items.select(Spinoff.json_at(:data, :tags, 0).as(:tag))
+  def self.json_at(column, *path)
+    raise ArgumentError, "Spinoff.json_at needs a key" if path.empty?
+    steps = path.map { |key| key.is_a?(Integer) ? key.to_s : "'#{key.to_s.gsub("'", "''")}'" }
+    last = steps.pop
+    Identifier.new("(#{([quote(column)] + steps).join(" -> ")} ->> #{last})")
+  end
+
+  # Whether a PostgreSQL array or jsonb column holds all of value (@>):
+  #   items.where(Spinoff.contains(:tags, ["new"]))
+  #   items.where(Spinoff.contains(:data, {kind: "pen"}))
+  # A jsonb array takes Spinoff.json(["new"]). An index for it is index(:tags, using: :gin).
+  def self.contains(column, value) = Literal.new("#{quote(column)} @> ?", [value])
+
   # text for use inside a like pattern, its own %, _ and \\ taken literally.
   def self.escape_like(text) = text.gsub(/[\\%_]/) { |char| "\\#{char}" }
 
@@ -142,6 +181,10 @@ module Spinoff
     end
     parts = condition.map do |column, value|
       next condition_sql(table_conditions(column, value), binds) if value.is_a?(Hash)
+      if column.is_a?(Literal)
+        binds.concat(column.binds)
+        next comparison_sql(column.sql, value, binds)
+      end
       comparison_sql(quote(column), value, binds)
     end
     parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
@@ -184,6 +227,9 @@ module Spinoff
     when Dataset
       binds.concat(value.query_binds)
       "#{name} IN (#{value.select_sql})"
+    when ListArg
+      binds << value
+      "#{name} #{LIST_SQL}"
     else
       binds << value
       "#{name} = ?"
@@ -379,11 +425,16 @@ module Spinoff
     end
 
     def as(name) = Spinoff.as(self, name)
+    def filter(conditions) = Spinoff.filter(self, conditions)
+    def to_s = @sql
 
     def over(partition: nil, order: nil, frame: nil)
       Spinoff.over(self, partition: partition, order: order, frame: frame)
     end
   end
+
+  # A table as a Dataset keeps it: its name, or an Identifier such as qualify(:auth, :users).
+  def self.table_name(table) = table.is_a?(Identifier) ? table : table.to_s
 
   # "table"."column"
   def self.qualify(table, column) = Identifier.new("#{quote(table)}.#{quote(column)}")
@@ -397,7 +448,13 @@ module Spinoff
   # With an argument that isn't a column it is an Expression, a value for where and update:
   #   Spinoff.function(:max, Spinoff[:stock] - 1, 0)
   # A String argument names a column; a text value is Spinoff.lit("?", text).
+  # max and min of several arguments are the greatest and least of them, on both databases (where
+  # one is NULL, SQLite answers NULL and PostgreSQL passes over it).
   def self.function(name, *args)
+    if args.size > 1
+      name = "GREATEST" if name.to_s == "max" || name.to_s == "greatest"
+      name = "LEAST" if name.to_s == "min" || name.to_s == "least"
+    end
     return Identifier.new("#{name}(*)") if args.empty?
     if args.all? { |arg| arg.is_a?(Symbol) || arg.is_a?(String) || arg.is_a?(Identifier) }
       return Identifier.new("#{name}(#{args.map { |arg| quote(arg) }.join(", ")})")
@@ -405,6 +462,13 @@ module Spinoff
     binds = []
     list = args.map { |arg| arg.is_a?(String) ? quote(arg) : term_sql(arg, binds) }
     Expression.new("#{name}(#{list.join(", ")})", binds)
+  end
+
+  # An aggregate over the rows that meet conditions, for having and order:
+  #   Spinoff.function(:count).filter(status: "sold")
+  def self.filter(aggregate, conditions)
+    binds = aggregate.is_a?(Literal) ? aggregate.binds.dup : []
+    Expression.new("#{aggregate.sql} FILTER (WHERE #{condition_sql(conditions, binds)})", binds)
   end
 
   # column AS "name", for select.
@@ -473,9 +537,10 @@ module Spinoff
 
   # Optional rare dataset state (returning, compound FROM, CTEs) kept off hot datasets.
   class DatasetExtra
-    attr_reader :returning, :from_sql, :from_binds, :ctes, :cte_binds
+    attr_reader :returning, :from_sql, :from_binds, :ctes, :cte_binds, :lock
 
-    def initialize(returning: nil, from_sql: nil, from_binds: [], ctes: [], cte_binds: [])
+    def initialize(returning: nil, from_sql: nil, from_binds: [], ctes: [], cte_binds: [], lock: nil)
+      @lock = lock
       @returning = returning
       @from_sql = from_sql
       @from_binds = from_binds
@@ -483,8 +548,9 @@ module Spinoff
       @cte_binds = cte_binds
     end
 
-    def with(returning: @returning, from_sql: @from_sql, from_binds: @from_binds, ctes: @ctes, cte_binds: @cte_binds)
-      DatasetExtra.new(returning: returning, from_sql: from_sql, from_binds: from_binds, ctes: ctes, cte_binds: cte_binds)
+    def with(returning: @returning, from_sql: @from_sql, from_binds: @from_binds, ctes: @ctes, cte_binds: @cte_binds,
+             lock: @lock)
+      DatasetExtra.new(returning: returning, from_sql: from_sql, from_binds: from_binds, ctes: ctes, cte_binds: cte_binds, lock: lock)
     end
   end
 
@@ -523,6 +589,7 @@ module Spinoff
     when Time then "'#{timestamp(value)}'"
     when Blob then "X'#{value.bytes.unpack1("H*")}'"
     when Literal then value.sql
+    when Hash then "'#{json_text_of(value).gsub("'", "''")}'"
     else "'#{value.to_s.gsub("'", "''")}'"
     end
   end
@@ -552,6 +619,9 @@ module Spinoff
       @statement_ops = {}
       @next_statement_id = 0
     end
+
+    # :sqlite or :postgres.
+    def database_type = @dialect.name.to_sym
 
     def in_transaction? = @depth > 0
 
@@ -614,13 +684,46 @@ module Spinoff
       sink
     end
 
-    def [](table) = Dataset.new(self, table.to_s)
+    # db[:items], or a table in another PostgreSQL schema: db[Spinoff.qualify(:auth, :users)].
+    def [](table) = Dataset.new(self, Spinoff.table_name(table))
 
     # A table, its indexes and constraints without a migration, for scripts and tests:
     #   db.create_table(:items) { |t| t.primary_key :id; t.string :name, null: false }
     def create_table(name, &block) = Schema.new(self).create_table(name, &block)
     def drop_table(name) = Schema.new(self).drop_table(name)
-    def add_index(table, columns, unique: false, name: nil) = Schema.new(self).add_index(table, columns, unique: unique, name: name)
+    def add_index(table, columns, unique: false, name: nil, using: nil)
+      Schema.new(self).add_index(table, columns, unique: unique, name: name, using: using)
+    end
+
+    # An Integer that changes when another connection commits, so what was read while it stays the
+    # same is still current. Compare it, don't order it. Read it outside a transaction, and only
+    # against the same connection's: Spinoff::DataVersion (require "spinoff/data_version") keeps one.
+    # On PostgreSQL, commits elsewhere on the server and this connection's own change it too.
+    def data_version = @dialect.data_version(self).to_i
+
+    # Waits until no other transaction holds the lock called key, a name or an Integer, then
+    # holds it until this one ends. For code that looks and then writes:
+    #   db.transaction(immediate: true) { db.advisory_lock("signup"); ... }
+    # SQLite has no such locks and one writer at a time, so there immediate: true does the work.
+    def advisory_lock(key)
+      raise ArgumentError, "advisory_lock needs a transaction, which holds it" unless in_transaction?
+      @dialect.advisory_lock(self, key)
+    end
+
+    # Sends payload to the connections listening on channel, when the transaction commits
+    # (PostgreSQL only).
+    def notify(channel, payload = nil) = @dialect.notify(self, channel, payload)
+
+    # Waits for a notification on one or more channels (PostgreSQL only) and returns the channel
+    # it came on, or nil after timeout: seconds. The block is given the channel, the sender's
+    # process id and the payload.
+    #   db.listen(:jobs, loop: true) { |channel, pid, payload| run(payload) }
+    # loop: true goes on until the block breaks; a loop: that responds to call is called after
+    # each notification and each timeout, and ends it by returning :stop. The connection does
+    # nothing else meanwhile, so give it its own. What is sent while nobody listens is lost.
+    def listen(channels, timeout: nil, loop: false, &block)
+      @dialect.listen(self, channels, timeout, loop, block)
+    end
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run(sql)
@@ -907,7 +1010,11 @@ module Spinoff
       end
     end
 
-    def last_insert_id = @connection.last_insert_id
+    def last_insert_id = @dialect.last_insert_id(self).to_i
+
+    # Makes the next generated id follow the highest one in table, after rows were inserted with
+    # ids of their own. SQLite does this itself; PostgreSQL's sequence does not see them.
+    def reset_primary_key_sequence(table) = @dialect.reset_primary_key_sequence(self, table)
 
     private
 
@@ -1349,6 +1456,21 @@ module Spinoff
     #   select(rooms: :*, memberships: [:unread_at], users: {name: :owner})
     def select(*columns) = copy(columns: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
 
+    # Locks the rows it reads until the transaction ends, so no other can change or lock them:
+    #   db.transaction { job = jobs.where(done: false).order(:id).for_update.skip_locked.first ... }
+    # SQLite has one writer at a time and no row locks, so there these change nothing: use
+    # transaction(immediate: true).
+    def for_update = locked("FOR UPDATE")
+
+    # Lets others read and share the rows but not change them.
+    def for_share = locked("FOR SHARE")
+
+    # After for_update or for_share: passes over rows another transaction has locked.
+    def skip_locked = lock_option("SKIP LOCKED")
+
+    # After for_update or for_share: raises DatabaseBusy at once instead of waiting.
+    def nowait = lock_option("NOWAIT")
+
     # SELECT DISTINCT: select(:status).distinct.
     def distinct = copy(distinct: true)
 
@@ -1578,11 +1700,15 @@ module Spinoff
     def sum(column) = aggregate("sum", column)
     def avg(column) = aggregate("avg", column)
 
-    # group(:day) is GROUP BY "day"; having("count(*) > ?", 1) filters the groups.
+    # group(:day) is GROUP BY "day". having filters the groups, and takes what where does:
+    #   having("count(*) > ?", 1), having(Spinoff.function(:count) => 2)
     def group(*columns) = copy(groups: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
 
-    def having(fragment, *args)
-      copy(having: @having + ["(#{fragment})"], having_binds: @having_binds + args)
+    def having(conditions, *args)
+      return copy(having: @having + ["(#{conditions})"], having_binds: @having_binds + args) if conditions.is_a?(String)
+      binds = []
+      clause = Spinoff.condition_sql(conditions, binds)
+      copy(having: @having + [clause], having_binds: @having_binds + binds)
     end
 
     # group_and_count(:day) selects each day and its row count as "count".
@@ -1795,6 +1921,10 @@ module Spinoff
       sql << " LIMIT #{@limit}" if @limit
       sql << db.dialect.offset_without_limit_sql if @offset && !@limit
       sql << " OFFSET #{@offset}" if @offset
+      if @extra && @extra.lock
+        raise ArgumentError, "a row lock needs a connection: build it from db[:table]" if @db.nil?
+        sql << db.dialect.lock_sql(@extra.lock)
+      end
       sql
     end
 
@@ -1812,12 +1942,23 @@ module Spinoff
     def sql
       i = -1
       binds = query_binds
-      select_sql.gsub("?") { db.dialect.literal(binds[i += 1]) }
+      db.dialect.translate_sql(select_sql.gsub("?") { db.dialect.literal(binds[i += 1]) })
     end
 
     private
 
     def db = @db || raise(ArgumentError, "a dataset from Spinoff.from has no connection: run its query")
+
+    def locked(clause)
+      base = @extra || DatasetExtra.new
+      copy(extra: base.with(lock: clause))
+    end
+
+    def lock_option(option)
+      lock = @extra && @extra.lock
+      raise ArgumentError, "#{option} comes after for_update or for_share" unless ["FOR UPDATE", "FOR SHARE"].include?(lock)
+      locked("#{lock} #{option}")
+    end
 
     def whole?(number) = number.nil? || number.is_a?(Integer)
 
@@ -1840,14 +1981,25 @@ module Spinoff
       conflict = @conflict
       target = conflict.target.empty? ? "" : " (#{conflict.target.map { |c| Spinoff.quote(c) }.join(", ")})"
       return " ON CONFLICT#{target} DO NOTHING" if conflict.update.empty?
-      sets = conflict.update.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(v, binds)}" }
+      sets = conflict.update.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(own_columns(v), binds)}" }
       sql = +" ON CONFLICT#{target} DO UPDATE SET #{sets.join(", ")}"
-      guard = conflict.update_where
+      guard = own_columns(conflict.update_where)
       if guard
         sql << " WHERE (#{guard.sql})"
         binds.concat(guard.binds)
       end
       sql
+    end
+
+    # An upsert's update sees two rows, the table's and excluded, and PostgreSQL asks which one a
+    # column is of. In an expression it is the table's, as in any update.
+    def own_columns(value)
+      return value unless value.is_a?(Expression) && !value.sql.include?("SELECT ")
+      table = Spinoff.quote(@table)
+      sql = value.sql.gsub(/'(?:[^']|'')*'|(?:excluded\.)?(?:"(?:[^"]|"")*"\.)*"(?:[^"]|"")*"/) do |token|
+        token.start_with?("'", "excluded.") || token.include?("\".\"") ? token : "#{table}.#{token}"
+      end
+      Expression.new(sql, value.binds)
     end
 
     def joined(kind, table, conditions, options)
@@ -1860,7 +2012,7 @@ module Spinoff
       end
       target = options[:table_alias] ? "#{Spinoff.quote(table)} AS #{Spinoff.quote(name)}" : Spinoff.quote(table)
       join = " #{kind} #{target} ON (#{on.empty? ? "1 = 1" : on.join(" AND ")})"
-      copy(joins: @joins + [join], last_table: name.to_s)
+      copy(joins: @joins + [join], last_table: Spinoff.table_name(name))
     end
 
     # The right side of a join condition: a column of the table before, or as written.

@@ -176,11 +176,11 @@ class PostgresTransactionTest < Minitest::Test
 
   def test_session_is_utc_again_after_a_reconnect
     sql = "SELECT '2026-12-15 10:00:00+02'::timestamptz"
-    assert_equal "2026-12-15 08:00:00+00", @db.single_value(sql, [])
+    assert_equal "2026-12-15 08:00:00.000000+00", @db.single_value(sql, [])
     @db.run("SET timezone TO 'Asia/Tokyo'")
     @reader.single_value("SELECT pg_terminate_backend(?)", [@db.single_value("SELECT pg_backend_pid()", [])])
     sleep 0.05
-    assert_equal "2026-12-15 08:00:00+00", @db.single_value(sql, [])
+    assert_equal "2026-12-15 08:00:00.000000+00", @db.single_value(sql, [])
   end
 
   def test_schema_integers_are_64_bit

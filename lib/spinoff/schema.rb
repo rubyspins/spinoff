@@ -17,6 +17,8 @@
 module Spinoff
   # The SQL type for a column type name.
   def self.column_type(type)
+    return type.sql if type.is_a?(Literal)
+    raise ArgumentError, "SQLite has no array columns: use json" if type.is_a?(Array)
     case type
     when :integer then "integer"
     when :string then "varchar(255)"
@@ -25,7 +27,8 @@ module Spinoff
     when :boolean then "boolean"
     when :blob then "blob"
     when :date then "date"
-    when :datetime then "timestamp"
+    when :datetime, :timestamptz then "timestamp"
+    when :json, :jsonb, :uuid then "text"
     else raise ArgumentError, "unknown column type: #{type}"
     end
   end
@@ -87,7 +90,32 @@ module Spinoff
       column(name, :datetime, null: null, default: default)
     end
 
-    # A column of type (:integer, :string, :text, :float, :boolean, :date, :datetime or :blob).
+    # PostgreSQL's timestamptz, a moment in any zone; datetime on SQLite.
+    def timestamptz(name, null: true, default: nil)
+      column(name, :timestamptz, null: null, default: default)
+    end
+
+    # PostgreSQL's json, jsonb and uuid; text on SQLite.
+    def json(name, null: true, default: nil)
+      column(name, :json, null: null, default: default)
+    end
+
+    def jsonb(name, null: true, default: nil)
+      column(name, :jsonb, null: null, default: default)
+    end
+
+    #   t.uuid :id, primary_key: true, default: Spinoff.lit("gen_random_uuid()")
+    def uuid(name, null: true, default: nil, unique: false, primary_key: false)
+      column(name, :uuid, null: null, default: default, unique: unique, primary_key: primary_key)
+    end
+
+    # A PostgreSQL array: t.array :tags, :text, null: false, default: [].
+    def array(name, type, null: true, default: nil)
+      column(name, [type], null: null, default: default)
+    end
+
+    # A column of type (:integer, :string, :text, :float, :boolean, :date, :datetime, :blob,
+    # :timestamptz, :json, :jsonb or :uuid), or another SQL type: Spinoff.lit("mood").
     def column(name, type, null: true, default: nil, unique: false, primary_key: false)
       @columns << Spinoff.column_sql(name, type, null, default, unique, primary_key, nil, nil, nil, @dialect)
     end
@@ -107,8 +135,9 @@ module Spinoff
       @constraints << "CONSTRAINT #{Spinoff.quote(name)} CHECK (#{sql})"
     end
 
-    def index(columns, unique: false, name: nil)
-      @indexes << Spinoff.index_sql(@name, columns, unique, name)
+    # using: names a PostgreSQL index method, as index(:tags, using: :gin).
+    def index(columns, unique: false, name: nil, using: nil)
+      @indexes << Spinoff.index_sql(@name, columns, unique, name, using)
     end
 
     def create_sql
@@ -163,10 +192,16 @@ module Spinoff
     parts << part.strip
   end
 
-  def self.index_sql(table, columns, unique, name)
+  def self.index_sql(table, columns, unique, name, using = nil)
     list = columns.is_a?(Array) ? columns : [columns]
-    index_name = name || "#{table}_#{list.map { |c| c.to_s }.join("_")}_index"
-    "CREATE #{unique ? "UNIQUE " : ""}INDEX #{quote(index_name)} ON #{quote(table)} (#{column_list(list)})"
+    index_name = name || default_index_name(table, list)
+    method = using ? " USING #{quote(using)}" : ""
+    "CREATE #{unique ? "UNIQUE " : ""}INDEX #{quote(index_name)} ON #{quote(table)}#{method} (#{column_list(list)})"
+  end
+
+  # <table>_<columns>_index, without the schema of a qualified table.
+  def self.default_index_name(table, columns)
+    "#{column_key(table) || table}_#{columns.map { |c| c.to_s }.join("_")}_index"
   end
 
   # The schema operations a migration runs, on one Database.
@@ -180,7 +215,7 @@ module Spinoff
 
     # Yields a TableBuilder, then creates the table and its indexes.
     def create_table(name)
-      table = TableBuilder.new(name.to_s, @db.dialect)
+      table = TableBuilder.new(Spinoff.table_name(name), @db.dialect)
       yield table
       @db.run(table.create_sql)
       table.indexes.each { |sql| @db.run(sql) }
@@ -233,13 +268,16 @@ module Spinoff
       nil
     end
 
-    def add_index(table, columns, unique: false, name: nil)
-      @db.run(Spinoff.index_sql(table.to_s, columns, unique, name))
+    def add_index(table, columns, unique: false, name: nil, using: nil)
+      @db.run(Spinoff.index_sql(Spinoff.table_name(table), columns, unique, name, using))
     end
 
     def drop_index(table, columns, name: nil)
       list = columns.is_a?(Array) ? columns : [columns]
-      @db.run("DROP INDEX #{Spinoff.quote(name || "#{table}_#{list.map { |c| c.to_s }.join("_")}_index")}")
+      index = Spinoff.quote(name || Spinoff.default_index_name(table, list))
+      # An index is in its table's schema.
+      index = table.sql.delete_suffix(Spinoff.quote(Spinoff.column_key(table))) + index if table.is_a?(Identifier)
+      @db.run("DROP INDEX #{index}")
     end
 
     # Executable SQL DDL for all user tables and indexes in this database: SQLite's own
@@ -356,6 +394,8 @@ module Spinoff
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
           if type == :blob
             lines << "t.column :#{cname}, :blob#{suffix}"
+          elsif type.is_a?(Array)
+            lines << "t.array :#{cname}, :#{type.first}#{suffix}"
           else
             lines << "t.#{type} :#{cname}#{suffix}"
           end
@@ -384,6 +424,9 @@ module Spinoff
 
     def self.map_sql_type(raw)
       low = raw.to_s.downcase.strip
+      return [map_sql_type(low.delete_suffix("[]"))] if low.end_with?("[]")
+      return :timestamptz if low == "timestamp with time zone" || low == "timestamptz"
+      return low.to_sym if low == "json" || low == "jsonb" || low == "uuid"
       return :integer if low.start_with?("int", "bigint", "smallint", "tinyint", "mediumint")
       return :string if low.start_with?("varchar", "character varying", "char")
       return :text if low == "text"

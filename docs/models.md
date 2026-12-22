@@ -35,7 +35,8 @@ assert_empty Spinoff::Model.problems   # "Book: books has no column tags", ...
 ```
 
 Types are `:integer`, `:string` (255 characters, or `limit:`), `:text`, `:float`, `:boolean`,
-`:datetime` (a `Time`) and `:json`. Arguments of the macros have to be literals.
+`:date`, `:datetime` (a `Time`) and `:json`, and on PostgreSQL `:text_array` and `:integer_array`
+(an Array). A `uuid` column is a `:string`. Arguments of the macros have to be literals.
 
 ## Reading
 

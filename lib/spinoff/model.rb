@@ -76,7 +76,7 @@ module Spinoff
   # One column of a model: its type, whether it may be null, its default and its longest text.
   class ModelColumn
     LIMIT = 255
-    TYPES = [:integer, :string, :text, :float, :boolean, :date, :datetime, :json].freeze
+    TYPES = [:integer, :string, :text, :float, :boolean, :date, :datetime, :json, :text_array, :integer_array].freeze
 
     attr_reader :name, :type, :null, :default, :limit
 
@@ -97,6 +97,8 @@ module Spinoff
       when :date then Date.iso8601(stored)
       when :datetime then stored.is_a?(Time) ? stored : Spinoff.time(stored)
       when :json then JSON.parse(stored)
+      when :text_array then Spinoff.array(stored)
+      when :integer_array then Spinoff.array(stored, :integer)
       else stored
       end
     end
@@ -113,6 +115,7 @@ module Spinoff
       when :date then value.is_a?(Date) ? value.iso8601 : value
       when :datetime then value.is_a?(Time) ? Spinoff.timestamp(value) : value
       when :json then JSON.generate(value)
+      when :text_array, :integer_array then value.is_a?(Array) ? Spinoff.array_text(value) : value
       else value.is_a?(Symbol) ? value.to_s : value
       end
     end
@@ -127,6 +130,7 @@ module Spinoff
       when :boolean then (stored == true || stored == false || stored == 0 || stored == 1) ? nil : "is not true or false"
       when :date then date?(stored) ? nil : "is not a date"
       when :datetime then stored.is_a?(String) && stored.match?(/\A\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d/) ? nil : "is not a time"
+      when :text_array, :integer_array then stored.is_a?(String) && stored.start_with?("{", "[") ? nil : "is not a list"
       else text_problem(stored)
       end
     end
@@ -222,6 +226,10 @@ module Spinoff
     def reverse_order(*columns) = with(@rows.reverse_order(*columns))
     def limit(count, offset = nil) = with(@rows.limit(count, offset))
     def offset(count) = with(@rows.offset(count))
+    def for_update = with(@rows.for_update)
+    def for_share = with(@rows.for_share)
+    def skip_locked = with(@rows.skip_locked)
+    def nowait = with(@rows.nowait)
 
     # Loads these associations for all the records in one query each.
     def eager(*names) = ModelDataset.new(@model, @rows, @eager + names)
@@ -317,7 +325,7 @@ module Spinoff
 
     # Names the table. A base class an app shares, like its own db, has none.
     def self.table(table_name)
-      @table_name = table_name.to_s
+      @table_name = Spinoff.table_name(table_name)
     end
 
     def self.table_name = @table_name
@@ -396,7 +404,7 @@ module Spinoff
 
     # A column: its reader returns the Ruby value (true, a Time, parsed JSON), its writer takes
     # one. Types: :integer, :string (up to 255 characters, or limit:), :text, :float, :boolean,
-    # :date, :datetime and :json. A default is set on new records.
+    # :date, :datetime, :json, and PostgreSQL's :text_array and :integer_array. A default is set on new records.
     def self.column(name, type, null: true, default: nil, limit: nil)
       column_arguments[name.to_s] = [type, null, default, limit]
       define_method(name) { read(name.to_s) }

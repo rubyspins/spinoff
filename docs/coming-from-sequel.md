@@ -14,6 +14,7 @@ and so on.
 | `Sequel[:stock] - 1`, `(a > 1) & (b < 2)`, `Sequel.case({cond => value}, default)` | `Spinoff[:stock] - 1`, the same `&` and `\|`, `Spinoff.case({cond => value}, default)`; `{a: 1}` instead of `Sequel[:a] =~ 1` |
 | `DB.fetch("SELECT … ?", x).all`, `DB.fetch(…).each` (raw SQL) | `DB.fetch_all("SELECT … ?", [x])` returns the rows (an Array, not a dataset: nothing chains); `DB.each_row(sql, [x]) { \|row\| }` streams them |
 | `Sequel.lit`, `Sequel.function(:coalesce, …)` as a value | `Spinoff.lit`, `Spinoff.function(:coalesce, :stock, 0)`. A String argument names a column: pass text as `Spinoff.lit("?", text)` |
+| `Sequel.cast(:price, String)` | `Spinoff.cast(:price, :text)`, with the SQL type's name |
 | `insert_conflict(target:, update:, update_where:)` | Same; `Spinoff.excluded(:col)` for `Sequel[:excluded][:col]`, and `update_where:` takes `Spinoff.lit` |
 | `returning` / `returning(:id, :name)` on `insert`, `update`, `delete` | Same; returns row Hashes (or streams rows and returns `nil` with a block). Requires SQLite 3.35+ or PostgreSQL |
 | `multi_insert(hashes)` / `import(cols, rows)` | Same; splits at the dialect bind limit inside one transaction, works with `insert_conflict` and `returning` |
@@ -28,6 +29,7 @@ and so on.
 | `join(:users, id: :user_id)`, `left_join` | Same; a value is a column, `{other_table: :column}` or `Spinoff.lit` without binds |
 | `join(:users, {id: :author_id}, table_alias: :author)` | Same |
 | `max`, `min`, `sum`, `group`, `group_and_count`, `having { }` | Same, with `having("count(*) > ?", 1)` |
+| `Sequel.function(:count).*.filter(a: 1)` | `Spinoff.function(:count).filter(a: 1)` in `having` |
 | `Sequel.function(:min, :at)` in a select | `Spinoff.function(:min, :at)` |
 | `Sequel[:t][:c]`, `Sequel[:t].*`, `.as(:name)` | `{t: :c}`, `{t: :*}`, `{t: {c: :name}}` in `select` and `order`, `where(t: {c: 1})`; or `Spinoff.qualify(:t, :c)`, `Spinoff.all_columns(:t)`, `Spinoff.as(col, :name)` |
 | `insert_conflict(:ignore)`, `insert_ignore` | `insert_conflict` with no arguments |
@@ -38,9 +40,16 @@ and so on.
 | `Sequel::Model`, `auto_validations`, `timestamps`, `serialization`, `dirty` | `Spinoff::Model` (`require "spinoff/model"`), [docs/models.md](models.md) |
 | `Sequel.\|({a: 1}, {b: 2})` | `Spinoff.or({a: 1}, {b: 2})` |
 | `Sequel.like(:name, "a%")`, `escape_like` | Same |
+| `Sequel.ilike(:name, "a%")` | `Spinoff.ilike(:name, "a%")` |
+| `for_update`, `for_share`, `skip_locked`, `nowait` | Same |
+| `DB.with_advisory_lock(1, wait: true) { DB.transaction { … } }` | `DB.transaction { DB.advisory_lock("name"); … }`, held until it commits |
+| `Sequel[:auth][:users]` as a table | `Spinoff.qualify(:auth, :users)` |
+| `Sequel.pg_array(list)`, `Sequel.pg_jsonb(hash)` | The Array or Hash itself; `Spinoff.json(list)` for a JSON array |
+| `Sequel.pg_jsonb_op(:data).get_text("kind")`, `.contains(…)` | `Spinoff.json_at(:data, :kind)`, `Spinoff.contains(:data, …)` |
+| `DB.listen(:jobs, loop: true) { \|channel, pid, payload\| }`, `DB.notify(:jobs, payload: "x")` | The same `listen`; `DB.notify(:jobs, "x")` |
 | `select(:kind).distinct`, `select_hash`, `select_hash_groups`, `any?`, `table_exists?` | Same |
 | `select_map([:id, :name])` | `select_rows(:id, :name)` |
-| `order(Sequel.lit("length(ja)"))` | `order(Spinoff.lit("length(\"ja\")"))` |
+| `order(Sequel.function(:length, :ja))` | `order(Spinoff.function(:length, :ja))` |
 | `add_foreign_key`, `set_column_allow_null`, `set_column_not_null` in `alter_table` | The same names on `schema`, with the table first |
 | `constraint(:kinds, kind: %w[a b])` | `t.check :kinds, kind: %w[a b]` |
 | `where(id: dataset)`, `first(slug: "a")`, `as_hash(:id)`, `to_hash_groups(:id)` | Same |

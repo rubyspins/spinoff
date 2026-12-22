@@ -85,7 +85,7 @@ class EntryPointTest < Minitest::Test
 
   # Spin puts the package's root on the load path, not lib/, so what an app requires needs a file there.
   def test_spin_finds_what_an_app_requires
-    %w[migration model sql sqlite].each do |name|
+    %w[data_version migration model sql sqlite].each do |name|
       assert_path_exists File.join(ROOT, "spinoff", "#{name}.rb"), name
       _, err, status = run_ruby("-I", ROOT, "-e", "require \"spinoff\"; require \"spinoff/#{name}\"")
       assert status.success?, "#{name}: #{err}"

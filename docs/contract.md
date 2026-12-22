@@ -85,6 +85,11 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
 | `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
 | `SQL` (`require "spinoff/sql"`) | The same module as `Spinoff`, under a shorter name |
+| `Spinoff.function(:count).filter(conditions)` | `FILTER (WHERE …)`, for `having`, which takes conditions as `where` does |
+| `Spinoff.cast(value, type)` | `CAST(value AS type)`, the type as the database spells it. Of a column it also works in `select`; a String is a value |
+| `Spinoff::ARG`, `Spinoff::LIST` | Values a [query](queries.md) is given when it runs. `LIST` takes an Array |
+| `db.data_version`, `Spinoff::DataVersion` (`require "spinoff/data_version"`) | An Integer that changes when another connection commits; the class keeps a connection for it per process |
+| `Spinoff.ilike(column, pattern)`, `Spinoff.json_at(column, *path)`, `Spinoff.json(value)` | Any-case `like`; a value inside a JSON column, which is text on PostgreSQL and keeps its type on SQLite; a value that binds as JSON |
 
 ### Transactions: stable on all three runtimes
 
@@ -206,11 +211,12 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
   - **Placeholders**: `?` placeholders are translated to `$1, $2, ...` outside quotes and comments.
     For the `?` operators of `jsonb`, call the functions: `jsonb_exists(data, ?)`.
   - **`Spinoff.case`**: PostgreSQL reads a `CASE` whose branches are all bound values as text. Give one
-    branch a type: `Spinoff.lit("?::integer", 1)`.
+    branch a type: `Spinoff.cast(1, :integer)`.
   - **Integers**: `integer` columns and primary keys in migrations are `bigint`, 64-bit as in SQLite.
   - **`numeric`**: a whole number that fits 64 bits reads as Integer, any other as Float, which can
-    lose digits. Keep money in integer cents, or select `price::text`.
-  - **Times**: the session is UTF-8 and UTC, so a `timestamptz` reads as UTC.
+    lose digits. Keep money in integer cents, or select `Spinoff.cast(:price, :text).as(:price)`.
+  - **Times**: the session is UTF-8 and UTC, so a `timestamptz` reads as UTC, with `+00` at the end. Times read
+    with all six digits of the fraction, as `Spinoff.timestamp` writes them.
   - **Booleans**: bind and read as Ruby `true`/`false` (not `1`/`0`).
   - **NUL bytes**: PostgreSQL text rejects `\0` (`PostgresError`); use `Spinoff.blob` (`bytea`) for binary data.
   - **`insert` return value**: uses `RETURNING <pk>` for tables with a single-column primary key
@@ -234,7 +240,9 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
     deploys do not migrate at once. `backup:` raises `MigrationError` — backups are the operator's job.
   - **Models**: `Spinoff::Model` (typed columns including `:boolean`, `:date`, `:datetime`, `:json`,
     associations, hooks, and `Model.problems`) works on PostgreSQL on CRuby and native FFI.
-  - **Out of scope for now**: cross-process connection pooling and `LISTEN`/`NOTIFY`.
+  - **Only on PostgreSQL**: array columns, `contains`, `listen` and `notify` raise on SQLite, and row
+    and advisory locks change nothing there. See [postgres.md](postgres.md).
+  - **Out of scope for now**: cross-process connection pooling.
 - Checked by `test/postgres_*_test.rb` and `bin/probe --postgres` on PostgreSQL 16+ (workflow `postgres`).
 
 ## Gates
