@@ -8,6 +8,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `Spinoff::Connections` (`require "spinoff/connections"`): the connections of an app with
+  threads. `db` is this thread's; `write { }` runs a transaction, and `db` is its connection
+  meanwhile: with SQLite the process's one writing connection, whose waiting threads share a
+  commit, and with PostgreSQL the thread's own, where writers that give the same name take
+  turns. See [docs/concurrency.md](docs/concurrency.md).
 - `require "spinoff/sql"` defines `SQL`, a shorter name for `Spinoff` in query expressions:
   `where(SQL[:price] > 100).order(SQL.desc(:price))`. `require "spinoff"` alone does not.
 - `Spinoff::LIST`: an Array of any length as one value of a reusable query,
