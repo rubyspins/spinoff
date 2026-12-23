@@ -76,7 +76,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 
 | API | Notes |
 |---|---|
-| `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:` and `synchronous:` |
+| `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:`, `synchronous:`, `cache_size:`, `mmap_size:`, `temp_store:` and `locking_mode:` |
 | `db.transaction(immediate: false, rollback: false)`, `db.after_commit`, `db.after_rollback` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints, and savepoint-aware commit/rollback hooks |
 | `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join`, `union`, `with`, `with_recursive` | |
 | `all`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET`, and needs an order that ends in a unique column |

@@ -124,7 +124,8 @@ module Spinoff
   # file is opened; a setting SQLite does not apply raises SQLiteError.
   def self.sqlite: (String path, ?readonly: bool, ?foreign_keys: bool?, ?busy_timeout: Integer?,
                     ?journal_mode: untyped, ?synchronous: untyped,
-                    ?statement_cache_size: Integer, ?write_lock: untyped) -> Database
+                    ?statement_cache_size: Integer, ?write_lock: untyped, ?autocheckpoint: Integer?,
+                    ?cache_size: Integer?, ?mmap_size: Integer?, ?temp_store: untyped, ?locking_mode: untyped) -> Database
 
   # One writing connection for a process, whose waiting threads share a commit. The block
   # opens the connection, once in each process.
