@@ -1594,6 +1594,15 @@ module Spinoff
       Literal.new("EXISTS (#{select_sql})", query_binds.dup)
     end
 
+    # This query's one value as a column of another's select:
+    #   likes = Spinoff.from(:likes).where(post_id: Spinoff.qualify(:posts, :id)).select(Spinoff.function(:count))
+    #   posts.select(:id, likes.as(:like_count))
+    # select binds no values, so compare with columns and Spinoff.lit constants here.
+    def as(name)
+      raise ArgumentError, "a subquery in select takes no bound values: write them with Spinoff.lit" unless query_binds.empty?
+      Identifier.new("(#{select_sql}) AS #{Spinoff.quote(name)}")
+    end
+
     def limit(count, offset = nil) = copy(limit: count, offset: offset || @offset)
     def offset(count) = copy(offset: count)
 

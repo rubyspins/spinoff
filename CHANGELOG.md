@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `Dataset#as`: a subquery as a selected value, `posts.select(:id, likes.as(:like_count))`, as in Sequel.
+
 ### Fixed
 
 - `where(post_id: Spinoff.qualify(:posts, :id))` compares two columns, and an expression or `Spinoff.lit` as a value

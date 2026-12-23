@@ -34,6 +34,14 @@ class DatasetFeaturesTest < Minitest::Test
     assert_equal ["run"], @words.where(term: Spinoff.lit("lower(?)", "RUN"), kind: "v").select_map(:term)
   end
 
+  def test_a_subquery_is_a_selected_value
+    notes = Spinoff.from(:notes).where(word_id: Spinoff.qualify(:words, :id)).select(Spinoff.function(:count)).as(:notes)
+    assert_equal [["pen", 1], ["pencil", 0]], @words.where(id: [1, 2]).order(:id).select_rows(:term, notes)
+    assert_equal "pen", @words.select(:term, notes).order(Spinoff.desc(:notes)).first["term"]
+    error = assert_raises(ArgumentError) { @db[:notes].where(word_id: 1).as(:n) }
+    assert_match(/no bound values/, error.message)
+  end
+
   def test_order_by_an_expression
     exact = Spinoff.lit("CASE WHEN \"term\" = ? THEN 0 ELSE 1 END", "run")
     scope = @words.where(Spinoff.or({ kind: "n" }, { kind: "v" })).order(exact, Spinoff.lit("coalesce(\"rank\", 9)"))

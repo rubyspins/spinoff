@@ -437,6 +437,9 @@ module Spinoff
     # An EXISTS (SELECT ...) Literal for where or exclude.
     def exists: () -> Literal
 
+    # This query's one value, for another's select. Raises ArgumentError if it has binds.
+    def as: (column name) -> Identifier
+
     # count and offset are Integers or nil; untyped because ModelDataset#limit, which
     # Spinel cannot tell apart in a dynamic call, takes them as they come.
     def limit: (untyped count, ?untyped offset) -> Dataset
