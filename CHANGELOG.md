@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-23
+
 ### Added
 
 - `Spinoff.sqlite` takes `cache_size:`, `mmap_size:`, `temp_store:` and `locking_mode:`. See
