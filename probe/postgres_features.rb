@@ -102,6 +102,8 @@ add = DB[:probe_hits].insert_conflict(target: [:name], update: {n: Spinoff[:n] +
 DB[:probe_hits].insert(name: "b", n: 9)
 GROUPS = Spinoff.from(:probe_hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
 show "portable", [DB[:probe_hits].order(:name).select_rows(:n, :top), GROUPS.select_map(DB, ["a", "x"], 1), DB.database_type]
+HITS = Spinoff.from(:probe_hits).select(:name, :n).order(:name).json_query("hits")
+show "json_query", [HITS.all(DB), HITS.first(DB), Spinoff.from(:probe_hits).where(name: Spinoff::ARG).select(:n).json_query("hit").first(DB, "none")]
 DB.drop_table(:probe_hits)
 
 DB.run("DROP TABLE probe_ft; DROP SCHEMA probe_ft_other CASCADE")

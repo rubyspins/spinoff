@@ -106,6 +106,13 @@ module Spinoff
     # The Array given for a LIST, as the one value it binds.
     def list_value(values) = Spinoff.json_text_of(Spinoff.check_list(values))
     def list_sql(sql) = sql
+
+    # One row of a JsonQuery as a JSON object, and all of them as an array.
+    def json_row_sql(columns)
+      "json_object(#{columns.map { |name| "'#{name.gsub("'", "''")}', #{Spinoff.quote(name)}" }.join(", ")})"
+    end
+
+    def json_rows_sql(columns) = "json_group_array(#{json_row_sql(columns)})"
     def lock_sql(_lock) = ""
     def advisory_lock(_db, _key) = nil
     def data_version(db) = db.single_value("PRAGMA data_version", [])

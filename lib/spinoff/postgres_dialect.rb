@@ -266,6 +266,10 @@ module Spinoff
     # column, so no cast is needed.
     def list_value(values) = Spinoff.array_text(Spinoff.check_list(values))
     def list_sql(sql) = sql.gsub(LIST_SQL, "= ANY(?)")
+
+    # row_to_json writes compact text, as SQLite does; json_agg would add spaces.
+    def json_row_sql(_columns) = "row_to_json(\"_spinoff\")::text"
+    def json_rows_sql(columns) = "'[' || coalesce(string_agg(#{json_row_sql(columns)}, ','), '') || ']'"
     def lock_sql(lock) = " #{lock}"
 
     def advisory_lock(db, key)

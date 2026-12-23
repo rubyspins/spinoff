@@ -21,6 +21,7 @@ and so on.
 | `DB.after_commit` / `DB.after_rollback` | Same names; savepoint-aware (a rolled-back savepoint never runs `after_commit`) |
 | `paged_each(rows_per_fetch:)` | Same; pages by the `ORDER BY` columns, never `OFFSET`. End the order with a unique key (`order(:price, :id)`) or ties are skipped; a `ModelDataset` adds its primary key itself |
 | `many_to_many` | Same (`join_table:`, `left_key:`, `right_key:`, `order:`), with single-query `eager` loading |
+| `select(ds.as(:n))` | Same, for a dataset without bound values |
 | `union`, `exists`, `avg`, `last` | Same (`union(other, all: true)`, `where(ds.exists)`, `avg(:col)`, `last` / `last(n)`) |
 | `with`, `with_recursive`, `.over(...)` | Same (`with(:cte, ds)`, `with_recursive`, `Spinoff.function(:row_number).over(partition:, order:, frame:)`) |
 | `plugin :optimistic_locking` | `optimistic_locking` (default `:lock_version`) on `Spinoff::Model`; raises `Spinoff::StaleObject` |

@@ -27,6 +27,10 @@ read back:
   the connection is closed first.
 - `readonly: true` takes `foreign_keys:` and `busy_timeout:`, but refuses `journal_mode:`.
   A read-only connection must not switch another app's database to WAL.
+- `cache_size:` (pages, or KiB when negative), `mmap_size:` (bytes) and `temp_store:` (`"memory"`)
+  trade memory for fewer reads. SQLite may map less than you ask, so `mmap_size` is not read back.
+- `locking_mode: "exclusive"` keeps the file locked from the first read on. Use it only where one
+  connection of one process is all that ever opens the database: any other gets `DatabaseBusy`.
 - Leave an option out to keep SQLite's default. Spinoff changes nothing by itself, so
   existing apps keep their durability settings.
 

@@ -40,9 +40,22 @@ class ConnectionSettingsTest < Minitest::Test
     db.close
   end
 
+  def test_memory_and_locking_options
+    db = Spinoff.sqlite(@path, journal_mode: "wal", cache_size: -4096, mmap_size: 1_048_576, temp_store: "memory", locking_mode: "exclusive")
+    assert_equal [-4096, 1_048_576, 2, "exclusive"], %w[cache_size mmap_size temp_store locking_mode].map { |n| pragma(db, n) }
+    db.run("CREATE TABLE t (id INTEGER)")
+    other = Spinoff.sqlite(@path)
+    assert_raises(Spinoff::DatabaseBusy) { other[:t].count }
+    other.close
+    db.close
+    db = Spinoff.sqlite(@path)
+    assert_equal ["normal", 0], [pragma(db, "locking_mode"), db[:t].count]
+    db.close
+  end
+
   def test_invalid_options_raise_before_opening
     [{foreign_keys: "yes"}, {busy_timeout: -1}, {busy_timeout: 1.5}, {journal_mode: "fast"},
-     {synchronous: "sometimes"}].each do |options|
+     {synchronous: "sometimes"}, {cache_size: "big"}, {mmap_size: -1}, {temp_store: "disk"}, {locking_mode: "shared"}].each do |options|
       assert_raises(ArgumentError, options.inspect) { Spinoff.sqlite(@path, **options) }
     end
     refute File.exist?(@path)

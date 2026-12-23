@@ -188,6 +188,16 @@ rescue ArgumentError => e
   show "query_detached", e.message
 end
 
+# Answers as JSON the database writes.
+PRICED = Spinoff.from(:items).select(:id, :name, :price).order(:id).limit(2).json_query("items")
+ITEM = Spinoff.from(:items).where(name: Spinoff::ARG).select(:name, Spinoff.function(:length, :name).as("it's")).json_query("item")
+show "json_query", [PRICED.all(DB), PRICED.first(DB), ITEM.first(DB, "O'Neil \"q\""), ITEM.first(DB, "none"), ITEM.all(DB, "none")]
+begin
+  Spinoff.from(:items).select(Spinoff.function(:count)).json_query("n")
+rescue ArgumentError => e
+  show "json_query_refused", e.message
+end
+
 # Joins: aliases, columns by table, and a constant in ON.
 DB.create_table(:owners) do |t|
   t.primary_key :id
@@ -204,6 +214,9 @@ show "join_sql", joined.sql
 show "join_rows", [joined.all, joined.any?, joined.select_map(owner: :name), joined.get(items: :price)]
 left = items.left_join(:owners, item_id: :id).left_join(:bulk, id: {items: :id}).where(items: {name: ["Pen", "Ink"]})
 show "join_left", left.select({items: :name}, {owners: :name, bulk: :a}).order(items: :id).select_rows({items: :name}, {owners: :name})
+show "join_column", items.join(:owners, item_id: :id).where(owners: {item_id: Spinoff.qualify(:items, :id)}, items: {id: Spinoff[Spinoff.qualify(:owners, :id)] + 0}).select_map(owners: :name)
+owned = Spinoff.from(:owners).where(item_id: Spinoff.qualify(:items, :id)).select(Spinoff.function(:count)).as(:owned)
+show "subquery_value", [owned.sql, items.select(:name, owned).order(:id).limit(2).all]
 show "join_all", items.join(:owners, item_id: :id).select(owners: :*).all
 OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).where(owner: {name: Spinoff::ARG})
                .select(items: :*).query

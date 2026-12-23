@@ -50,6 +50,11 @@ memory = Spinoff.sqlite(":memory:", foreign_keys: true)
 show("in-memory", memory)
 memory.close
 
+tuned = Spinoff.sqlite("#{path}.tuned", journal_mode: "wal", cache_size: -4096, mmap_size: 1_048_576, temp_store: "memory", locking_mode: "exclusive")
+puts "tuned: #{["cache_size", "temp_store", "locking_mode"].map { |name| "#{name}=#{tuned.single_value("PRAGMA #{name}", [])}" }.join(" ")}"
+tuned.close
+["", "-wal", "-shm"].each { |suffix| File.delete("#{path}.tuned#{suffix}") if File.exist?("#{path}.tuned#{suffix}") }
+
 # A child opens its own connection. Every connection in the parent is closed before
 # fork: SQLite's locks do not survive fork, so a child must not share or inherit one.
 reader, writer = IO.pipe
@@ -73,6 +78,9 @@ puts outcome { Spinoff.sqlite(missing, foreign_keys: "yes"); "opened" }
 puts outcome { Spinoff.sqlite(missing, busy_timeout: -1); "opened" }
 puts outcome { Spinoff.sqlite(missing, journal_mode: "fast"); "opened" }
 puts outcome { Spinoff.sqlite(missing, synchronous: "sometimes"); "opened" }
+puts outcome { Spinoff.sqlite(missing, mmap_size: -1); "opened" }
+puts outcome { Spinoff.sqlite(missing, temp_store: "disk"); "opened" }
+puts outcome { Spinoff.sqlite(missing, locking_mode: "shared"); "opened" }
 puts outcome { Spinoff.sqlite(path, readonly: true, journal_mode: "wal"); "opened" }
 puts "file created: #{File.exist?(missing)}"
 puts outcome { Spinoff.sqlite(":memory:", journal_mode: "wal"); "opened" }

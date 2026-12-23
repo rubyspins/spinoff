@@ -216,7 +216,8 @@ module Spinoff
     end
   end
 
-  # name compared with one where value: nil, an Array, a Range, a Dataset or a plain value.
+  # name compared with one where value: nil, an Array, a Range, a Dataset, another column
+  # (qualify(:posts, :id)), an expression or a plain value.
   def self.comparison_sql(name, value, binds)
     case value
     when nil then "#{name} IS NULL"
@@ -231,6 +232,10 @@ module Spinoff
     when ListArg
       binds << value
       "#{name} #{LIST_SQL}"
+    when Identifier then "#{name} = #{value.sql}"
+    when Literal
+      binds.concat(value.binds)
+      "#{name} = (#{value.sql})"
     else
       binds << value
       "#{name} = ?"
@@ -297,10 +302,16 @@ module Spinoff
   # before a COMMIT on this connection stops to copy it back. Give the connections that serve
   # requests a high value and call Database#checkpoint from elsewhere, so no request pays for
   # that copy. 0 turns it off, and then nothing bounds the log if your checkpointer stops.
+  #
+  # cache_size (pages, or KiB when negative), mmap_size (bytes; SQLite may allow less) and temp_store
+  # ("file" or "memory") are the PRAGMAs of those names. locking_mode: "exclusive" keeps the file's
+  # lock once taken, for a database only this connection opens: every other one is refused.
   def self.sqlite(path, readonly: false, foreign_keys: nil, busy_timeout: nil, journal_mode: nil, synchronous: nil,
-                  statement_cache_size: Database::STATEMENT_CACHE_SIZE, write_lock: nil, autocheckpoint: nil)
+                  statement_cache_size: Database::STATEMENT_CACHE_SIZE, write_lock: nil, autocheckpoint: nil,
+                  cache_size: nil, mmap_size: nil, temp_store: nil, locking_mode: nil)
     write_lock = file_write_lock(path) if write_lock == :file
-    settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint)
+    settings = ConnectionSettings.new(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint,
+      cache_size, mmap_size, temp_store, locking_mode)
     Database.check_statement_cache_size(statement_cache_size)
     db = Database.new(SQLite.new(path, readonly: readonly), Spinoff.sqlite_dialect, statement_cache_size: statement_cache_size,
       write_lock: write_lock)
@@ -326,8 +337,11 @@ module Spinoff
   class ConnectionSettings
     JOURNAL_MODES = ["wal", "delete", "truncate", "persist", "memory", "off"].freeze
     SYNCHRONOUS = ["off", "normal", "full", "extra"].freeze # PRAGMA synchronous reports the index
+    TEMP_STORES = ["default", "file", "memory"].freeze # and so does PRAGMA temp_store
+    LOCKING_MODES = ["normal", "exclusive"].freeze
 
-    def initialize(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint = nil)
+    def initialize(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint = nil,
+                   cache_size = nil, mmap_size = nil, temp_store = nil, locking_mode = nil)
       unless foreign_keys.nil? || foreign_keys == true || foreign_keys == false
         raise ArgumentError, "foreign_keys must be true, false or nil"
       end
@@ -346,6 +360,22 @@ module Spinoff
       unless autocheckpoint.nil? || (autocheckpoint.is_a?(Integer) && autocheckpoint >= 0)
         raise ArgumentError, "autocheckpoint must be a non-negative Integer of pages"
       end
+      unless cache_size.nil? || cache_size.is_a?(Integer)
+        raise ArgumentError, "cache_size must be an Integer: pages, or KiB when negative"
+      end
+      unless mmap_size.nil? || (mmap_size.is_a?(Integer) && mmap_size >= 0)
+        raise ArgumentError, "mmap_size must be a non-negative Integer of bytes"
+      end
+      unless temp_store.nil? || TEMP_STORES.include?(temp_store.to_s.downcase)
+        raise ArgumentError, "temp_store must be one of #{TEMP_STORES.join(", ")}"
+      end
+      unless locking_mode.nil? || LOCKING_MODES.include?(locking_mode.to_s.downcase)
+        raise ArgumentError, "locking_mode must be one of #{LOCKING_MODES.join(", ")}"
+      end
+      @cache_size = cache_size
+      @mmap_size = mmap_size
+      @temp_store = temp_store.nil? ? "" : temp_store.to_s.downcase
+      @locking_mode = locking_mode.nil? ? "" : locking_mode.to_s.downcase
       @autocheckpoint = autocheckpoint
       @foreign_keys = foreign_keys
       @busy_timeout = busy_timeout
@@ -361,6 +391,10 @@ module Spinoff
         db.run("PRAGMA busy_timeout = #{@busy_timeout}")
         actual = db.single_value("PRAGMA busy_timeout", [])
         mismatch("busy_timeout", @busy_timeout.to_s, actual.to_s) unless actual == @busy_timeout
+      end
+      unless @locking_mode.empty?
+        actual = db.single_value("PRAGMA locking_mode = #{@locking_mode}", []).to_s.downcase
+        mismatch("locking_mode", @locking_mode, actual) unless actual == @locking_mode
       end
       unless @journal_mode.empty?
         actual = db.single_value("PRAGMA journal_mode = #{@journal_mode}", []).to_s.downcase
@@ -382,6 +416,17 @@ module Spinoff
         actual = db.single_value("PRAGMA wal_autocheckpoint", [])
         mismatch("autocheckpoint", @autocheckpoint.to_s, actual.to_s) unless actual == @autocheckpoint
       end
+      unless @cache_size.nil?
+        db.run("PRAGMA cache_size = #{@cache_size}")
+        actual = db.single_value("PRAGMA cache_size", [])
+        mismatch("cache_size", @cache_size.to_s, actual.to_s) unless actual == @cache_size
+      end
+      unless @temp_store.empty?
+        db.run("PRAGMA temp_store = #{@temp_store}")
+        actual = db.single_value("PRAGMA temp_store", [])
+        mismatch("temp_store", @temp_store, actual.to_s) unless actual == TEMP_STORES.index(@temp_store)
+      end
+      db.run("PRAGMA mmap_size = #{@mmap_size}") unless @mmap_size.nil? # a build's own limit may be lower
       nil
     end
 
@@ -1589,6 +1634,15 @@ module Spinoff
       Literal.new("EXISTS (#{select_sql})", query_binds.dup)
     end
 
+    # This query's one value as a column of another's select:
+    #   likes = Spinoff.from(:likes).where(post_id: Spinoff.qualify(:posts, :id)).select(Spinoff.function(:count))
+    #   posts.select(:id, likes.as(:like_count))
+    # select binds no values, so compare with columns and Spinoff.lit constants here.
+    def as(name)
+      raise ArgumentError, "a subquery in select takes no bound values: write them with Spinoff.lit" unless query_binds.empty?
+      Identifier.new("(#{select_sql}) AS #{Spinoff.quote(name)}")
+    end
+
     def limit(count, offset = nil) = copy(limit: count, offset: offset || @offset)
     def offset(count) = copy(offset: count)
 
@@ -1944,6 +1998,17 @@ module Spinoff
     def query
       raise ArgumentError, "limit and offset are written into a query's SQL: give Integers" unless whole?(@limit) && whole?(@offset)
       Query.new(select_sql, query_binds, limit(1).select_sql, exists_sql, exists_binds)
+    end
+
+    # A query that answers with JSON text under root, written by the database: see JsonQuery.
+    # Select the columns by name; an expression needs as(:name).
+    def json_query(root)
+      raise ArgumentError, "json_query needs its columns: call select first" if @columns.empty?
+      names = @columns.map do |column|
+        Spinoff.column_key(Identifier.new(column)) || raise(ArgumentError, "json_query needs a name for #{column}: use as")
+      end
+      raise ArgumentError, "json_query has two columns of one name: #{names.join(", ")}" unless names.uniq.size == names.size
+      JsonQuery.new(query, names, root)
     end
 
     # The binds of the SELECT: CTE's, FROM's, WHERE's, HAVING's, then ORDER BY's.

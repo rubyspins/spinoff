@@ -74,9 +74,13 @@ module Spinoff
     def empty?(db, *values) = db.single_value(written(db, @exists_sql), bound(db, @exists_binds, values)).nil?
     def any?(db, *values) = !db.single_value(written(db, @exists_sql), bound(db, @exists_binds, values)).nil?
 
-    private
+    # What a JsonQuery needs to run the same SELECT.
+    attr_reader :first_sql
 
+    def values_for(db, values) = bound(db, @binds, values)
     def written(db, sql) = @lists ? db.dialect.list_sql(sql) : sql
+
+    private
 
     # template with each ARG and LIST replaced by the next of values. exists_binds is the start of
     # binds (an order's values are not in it), so both take the same values.
@@ -89,6 +93,52 @@ module Spinoff
         value = values[used += 1]
         bind.is_a?(ListArg) ? db.dialect.list_value(value) : value
       end
+    end
+  end
+
+  # A query whose answer is JSON text the database writes, so no Ruby object is made for a row:
+  #
+  #   POSTS = Spinoff.from(:posts).select(:id, :body).order(:id).json_query("posts")
+  #   POSTS.all(db)     # => {"posts":[{"id":1,"body":"Hi"}]}
+  #   POSTS.first(db)   # => {"posts":{"id":1,"body":"Hi"}}, or nil without a row
+  #
+  # Keys are the selected columns, in order. Made by Dataset#json_query.
+  class JsonQuery
+    # The two statements as one dialect writes them.
+    class Statements
+      attr_reader :dialect, :all, :first
+
+      def initialize(dialect, all, first)
+        @dialect = dialect
+        @all = all.freeze
+        @first = first.freeze
+      end
+    end
+
+    def initialize(query, columns, root)
+      @query = query
+      @columns = columns
+      @start = "{#{Spinoff.json_string(root.to_s)}:"
+      @statements = nil
+    end
+
+    # Every row: {"posts":[...]}.
+    def all(db, *values) = db.single_value(statements(db).all, @query.values_for(db, values))
+
+    # The first row, {"post":{...}}, or nil.
+    def first(db, *values) = db.single_value(statements(db).first, @query.values_for(db, values))
+
+    private
+
+    # Written on first use, since a query from Spinoff.from has no connection to ask before.
+    def statements(db)
+      dialect = db.dialect
+      kept = @statements
+      return kept if !kept.nil? && kept.dialect == dialect.name
+      start = "'#{@start.gsub("'", "''")}'"
+      @statements = Statements.new(dialect.name,
+        "SELECT #{start} || #{dialect.json_rows_sql(@columns)} || '}' FROM (#{@query.written(db, @query.sql)}) AS \"_spinoff\"",
+        "SELECT #{start} || #{dialect.json_row_sql(@columns)} || '}' FROM (#{@query.written(db, @query.first_sql)}) AS \"_spinoff\"")
     end
   end
 end

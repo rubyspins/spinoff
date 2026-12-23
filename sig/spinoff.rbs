@@ -124,7 +124,8 @@ module Spinoff
   # file is opened; a setting SQLite does not apply raises SQLiteError.
   def self.sqlite: (String path, ?readonly: bool, ?foreign_keys: bool?, ?busy_timeout: Integer?,
                     ?journal_mode: untyped, ?synchronous: untyped,
-                    ?statement_cache_size: Integer, ?write_lock: untyped) -> Database
+                    ?statement_cache_size: Integer, ?write_lock: untyped, ?autocheckpoint: Integer?,
+                    ?cache_size: Integer?, ?mmap_size: Integer?, ?temp_store: untyped, ?locking_mode: untyped) -> Database
 
   # One writing connection for a process, whose waiting threads share a commit. The block
   # opens the connection, once in each process.
@@ -408,12 +409,22 @@ module Spinoff
     def any?: (Database db, *untyped values) -> bool
   end
 
+  # A query whose answer is JSON text the database writes, under one key. first is nil
+  # without a row. Made by Dataset#json_query.
+  class JsonQuery
+    def all: (Database db, *untyped values) -> untyped
+    def first: (Database db, *untyped values) -> untyped
+  end
+
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
     attr_reader table: untyped
 
     def query: () -> Query
+
+    # Raises ArgumentError without selected columns, or for an expression without a name.
+    def json_query: (untyped root) -> JsonQuery
 
     def where: (?untyped conditions, *untyped args) -> Dataset
     def exclude: (untyped conditions) -> Dataset
@@ -436,6 +447,9 @@ module Spinoff
 
     # An EXISTS (SELECT ...) Literal for where or exclude.
     def exists: () -> Literal
+
+    # This query's one value, for another's select. Raises ArgumentError if it has binds.
+    def as: (column name) -> Identifier
 
     # count and offset are Integers or nil; untyped because ModelDataset#limit, which
     # Spinel cannot tell apart in a dynamic call, takes them as they come.

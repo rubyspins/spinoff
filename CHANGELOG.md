@@ -6,6 +6,19 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `Spinoff.sqlite` takes `cache_size:`, `mmap_size:`, `temp_store:` and `locking_mode:`. See
+  [docs/connections.md](docs/connections.md).
+- `Dataset#json_query("posts")`: a reusable query that answers `{"posts":[...]}` as text the database writes, with no
+  Ruby object for a row. See [docs/queries.md](docs/queries.md#answers-as-json).
+- `Dataset#as`: a subquery as a selected value, `posts.select(:id, likes.as(:like_count))`, as in Sequel.
+
+### Fixed
+
+- `where(post_id: Spinoff.qualify(:posts, :id))` compares two columns, and an expression or `Spinoff.lit` as a value
+  compares with it. The name or the object was bound as text, so nothing matched.
+
 ## [0.12.0] - 2026-12-23
 
 ### Added
