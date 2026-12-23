@@ -204,6 +204,7 @@ show "join_sql", joined.sql
 show "join_rows", [joined.all, joined.any?, joined.select_map(owner: :name), joined.get(items: :price)]
 left = items.left_join(:owners, item_id: :id).left_join(:bulk, id: {items: :id}).where(items: {name: ["Pen", "Ink"]})
 show "join_left", left.select({items: :name}, {owners: :name, bulk: :a}).order(items: :id).select_rows({items: :name}, {owners: :name})
+show "join_column", items.join(:owners, item_id: :id).where(owners: {item_id: Spinoff.qualify(:items, :id)}, items: {id: Spinoff[Spinoff.qualify(:owners, :id)] + 0}).select_map(owners: :name)
 show "join_all", items.join(:owners, item_id: :id).select(owners: :*).all
 OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).where(owner: {name: Spinoff::ARG})
                .select(items: :*).query

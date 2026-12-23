@@ -24,6 +24,16 @@ class DatasetFeaturesTest < Minitest::Test
     assert_raises(ArgumentError) { Spinoff.or }
   end
 
+  def test_where_compares_with_another_column_or_an_expression
+    joined = @words.join(:notes, word_id: :id)
+    assert_equal 0, joined.where(notes: { term: Spinoff.qualify(:words, :term) }).count
+    @db[:notes].insert(word_id: 3, term: "run")
+    assert_equal ["run"], joined.where(notes: { term: Spinoff.qualify(:words, :term) }).select_map(words: :term)
+    assert_equal ["pen"], joined.exclude(notes: { term: Spinoff.qualify(:words, :term) }).select_map(words: :term)
+    assert_equal [1], @words.where(id: Spinoff[:rank] - 2, kind: "n").select_map(:id)
+    assert_equal ["run"], @words.where(term: Spinoff.lit("lower(?)", "RUN"), kind: "v").select_map(:term)
+  end
+
   def test_order_by_an_expression
     exact = Spinoff.lit("CASE WHEN \"term\" = ? THEN 0 ELSE 1 END", "run")
     scope = @words.where(Spinoff.or({ kind: "n" }, { kind: "v" })).order(exact, Spinoff.lit("coalesce(\"rank\", 9)"))

@@ -6,6 +6,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Fixed
+
+- `where(post_id: Spinoff.qualify(:posts, :id))` compares two columns, and an expression or `Spinoff.lit` as a value
+  compares with it. The name or the object was bound as text, so nothing matched.
+
 ## [0.12.0] - 2026-12-23
 
 ### Added

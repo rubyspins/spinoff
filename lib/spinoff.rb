@@ -216,7 +216,8 @@ module Spinoff
     end
   end
 
-  # name compared with one where value: nil, an Array, a Range, a Dataset or a plain value.
+  # name compared with one where value: nil, an Array, a Range, a Dataset, another column
+  # (qualify(:posts, :id)), an expression or a plain value.
   def self.comparison_sql(name, value, binds)
     case value
     when nil then "#{name} IS NULL"
@@ -231,6 +232,10 @@ module Spinoff
     when ListArg
       binds << value
       "#{name} #{LIST_SQL}"
+    when Identifier then "#{name} = #{value.sql}"
+    when Literal
+      binds.concat(value.binds)
+      "#{name} = (#{value.sql})"
     else
       binds << value
       "#{name} = ?"
