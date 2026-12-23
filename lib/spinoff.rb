@@ -337,8 +337,7 @@ module Spinoff
   class ConnectionSettings
     JOURNAL_MODES = ["wal", "delete", "truncate", "persist", "memory", "off"].freeze
     SYNCHRONOUS = ["off", "normal", "full", "extra"].freeze # PRAGMA synchronous reports the index
-
-    TEMP_STORES = ["default", "file", "memory"].freeze # so does PRAGMA temp_store
+    TEMP_STORES = ["default", "file", "memory"].freeze # and so does PRAGMA temp_store
     LOCKING_MODES = ["normal", "exclusive"].freeze
 
     def initialize(readonly, foreign_keys, busy_timeout, journal_mode, synchronous, autocheckpoint = nil,

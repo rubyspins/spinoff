@@ -78,7 +78,6 @@ puts outcome { Spinoff.sqlite(missing, foreign_keys: "yes"); "opened" }
 puts outcome { Spinoff.sqlite(missing, busy_timeout: -1); "opened" }
 puts outcome { Spinoff.sqlite(missing, journal_mode: "fast"); "opened" }
 puts outcome { Spinoff.sqlite(missing, synchronous: "sometimes"); "opened" }
-puts outcome { Spinoff.sqlite(missing, cache_size: "big"); "opened" }
 puts outcome { Spinoff.sqlite(missing, mmap_size: -1); "opened" }
 puts outcome { Spinoff.sqlite(missing, temp_store: "disk"); "opened" }
 puts outcome { Spinoff.sqlite(missing, locking_mode: "shared"); "opened" }

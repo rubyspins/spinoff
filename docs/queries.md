@@ -45,8 +45,10 @@ reads it with `json_each`, PostgreSQL as an array.
 that key. No Ruby object is made for a row, which suits an API that sends rows as they are:
 
 ```ruby
-POSTS = Spinoff.from(:posts).select(:id, :body).order(Spinoff.desc(:id)).limit(20).json_query("posts")
-POST = Spinoff.from(:posts).where(id: Spinoff::ARG).select(:id, :body).json_query("post")
+require "spinoff/sql" # SQL is a shorter name for Spinoff
+
+POSTS = SQL.from(:posts).select(:id, :body).order(SQL.desc(:id)).limit(20).json_query("posts")
+POST = SQL.from(:posts).where(id: SQL::ARG).select(:id, :body).json_query("post")
 
 POSTS.all(db)         # {"posts":[{"id":2,"body":"Hi"},{"id":1,"body":"Hello"}]}
 POST.first(db, id)    # {"post":{"id":2,"body":"Hi"}}, or nil
