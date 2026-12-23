@@ -39,6 +39,23 @@ NAMED.all(db, [1, 2, 3])
 It holds numbers, text, times, booleans and `nil`, and an empty one matches nothing. SQLite
 reads it with `json_each`, PostgreSQL as an array.
 
+## Answers as JSON
+
+`json_query(root)` in place of `query` gives the answer as JSON text the database writes, under
+that key. No Ruby object is made for a row, which suits an API that sends rows as they are:
+
+```ruby
+POSTS = Spinoff.from(:posts).select(:id, :body).order(Spinoff.desc(:id)).limit(20).json_query("posts")
+POST = Spinoff.from(:posts).where(id: Spinoff::ARG).select(:id, :body).json_query("post")
+
+POSTS.all(db)         # {"posts":[{"id":2,"body":"Hi"},{"id":1,"body":"Hello"}]}
+POST.first(db, id)    # {"post":{"id":2,"body":"Hi"}}, or nil
+```
+
+Keys are the selected columns in order, so `select` them by name and give an expression one with
+`as`. Values are as the database stores them: SQLite's booleans are 1 and 0, its JSON columns are
+strings, and a BLOB raises. PostgreSQL writes times with a `T`.
+
 ## Why it looks like this
 
 Sequel's prepared statements name their arguments (`:$id`) and define a method for each at run

@@ -188,6 +188,16 @@ rescue ArgumentError => e
   show "query_detached", e.message
 end
 
+# Answers as JSON the database writes.
+PRICED = Spinoff.from(:items).select(:id, :name, :price).order(:id).limit(2).json_query("items")
+ITEM = Spinoff.from(:items).where(name: Spinoff::ARG).select(:name, Spinoff.function(:length, :name).as("it's")).json_query("item")
+show "json_query", [PRICED.all(DB), PRICED.first(DB), ITEM.first(DB, "O'Neil \"q\""), ITEM.first(DB, "none"), ITEM.all(DB, "none")]
+begin
+  Spinoff.from(:items).select(Spinoff.function(:count)).json_query("n")
+rescue ArgumentError => e
+  show "json_query_refused", e.message
+end
+
 # Joins: aliases, columns by table, and a constant in ON.
 DB.create_table(:owners) do |t|
   t.primary_key :id

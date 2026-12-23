@@ -39,7 +39,7 @@ items.where("name GLOB ?", "P*").count   # raw SQL, for what datasets have no me
 items.where(id: 2).get(:name)
 items.where(status: "gone").update(status: "archived")   # rows changed
 items.where(Spinoff[:price] < 100).update(price: Spinoff[:price] + 10)   # columns as values
-items.where(updated_at: Spinoff.qualify(:items, :created_at)).count   # two columns compared
+items.where(status: Spinoff[:name]).count   # two columns compared
 items.where(id: 2).delete
 items.where(name: "O'Neil").sql    # SELECT * FROM "items" WHERE ("name" = 'O''Neil')
 

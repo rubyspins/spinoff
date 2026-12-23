@@ -1960,6 +1960,17 @@ module Spinoff
       Query.new(select_sql, query_binds, limit(1).select_sql, exists_sql, exists_binds)
     end
 
+    # A query that answers with JSON text under root, written by the database: see JsonQuery.
+    # Select the columns by name; an expression needs as(:name).
+    def json_query(root)
+      raise ArgumentError, "json_query needs its columns: call select first" if @columns.empty?
+      names = @columns.map do |column|
+        Spinoff.column_key(Identifier.new(column)) || raise(ArgumentError, "json_query needs a name for #{column}: use as")
+      end
+      raise ArgumentError, "json_query has two columns of one name: #{names.join(", ")}" unless names.uniq.size == names.size
+      JsonQuery.new(query, names, root)
+    end
+
     # The binds of the SELECT: CTE's, FROM's, WHERE's, HAVING's, then ORDER BY's.
     def query_binds
       if @extra.nil?

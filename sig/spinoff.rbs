@@ -408,12 +408,22 @@ module Spinoff
     def any?: (Database db, *untyped values) -> bool
   end
 
+  # A query whose answer is JSON text the database writes, under one key. first is nil
+  # without a row. Made by Dataset#json_query.
+  class JsonQuery
+    def all: (Database db, *untyped values) -> untyped
+    def first: (Database db, *untyped values) -> untyped
+  end
+
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
     attr_reader table: untyped
 
     def query: () -> Query
+
+    # Raises ArgumentError without selected columns, or for an expression without a name.
+    def json_query: (untyped root) -> JsonQuery
 
     def where: (?untyped conditions, *untyped args) -> Dataset
     def exclude: (untyped conditions) -> Dataset

@@ -8,6 +8,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- `Dataset#json_query("posts")`: a reusable query that answers `{"posts":[...]}` as text the database writes, with no
+  Ruby object for a row. See [docs/queries.md](docs/queries.md#answers-as-json).
 - `Dataset#as`: a subquery as a selected value, `posts.select(:id, likes.as(:like_count))`, as in Sequel.
 
 ### Fixed
