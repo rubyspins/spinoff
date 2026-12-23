@@ -44,7 +44,9 @@ class ConnectionSettingsTest < Minitest::Test
     db = Spinoff.sqlite(@path, journal_mode: "wal", cache_size: -4096, mmap_size: 1_048_576, temp_store: "memory", locking_mode: "exclusive")
     assert_equal [-4096, 1_048_576, 2, "exclusive"], %w[cache_size mmap_size temp_store locking_mode].map { |n| pragma(db, n) }
     db.run("CREATE TABLE t (id INTEGER)")
-    assert_raises(Spinoff::DatabaseBusy) { Spinoff.sqlite(@path)[:t].count }
+    other = Spinoff.sqlite(@path)
+    assert_raises(Spinoff::DatabaseBusy) { other[:t].count }
+    other.close
     db.close
     db = Spinoff.sqlite(@path)
     assert_equal ["normal", 0], [pragma(db, "locking_mode"), db[:t].count]
