@@ -123,4 +123,20 @@ class ModelQueryTest < Minitest::Test
     assert_equal %w[Soren Soren], loaded.map { |o| o.customer.name }
     assert_equal [], query.all(@db, [])
   end
+
+  def test_array_backed_loaded_records_support_update_refresh_and_delete
+    query = ModelQueryFixtures::Order.from.where(id: Spinoff::ARG).query
+    loaded = query.first(@db, @o1.id)
+    assert_equal "paid", loaded.status
+    refute loaded.changed?
+    assert_equal [], loaded.changed_columns
+
+    loaded.update(status: "refunded")
+    assert_equal "refunded", ModelQueryFixtures::Order.find(@o1.id).status
+
+    loaded.refresh
+    assert_equal "refunded", loaded.status
+    loaded.destroy
+    assert_nil ModelQueryFixtures::Order[@o1.id]
+  end
 end

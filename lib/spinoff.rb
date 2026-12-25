@@ -699,6 +699,7 @@ module Spinoff
       @rollback_hooks = []
       @statements = {}
       @statement_columns = {}
+      @statement_col_maps = {}
       @last_sql = nil
       @leased = {} # SQL text whose cached statement a running query is still stepping
       @observer = nil
@@ -761,6 +762,7 @@ module Spinoff
         next if @leased[sql]
         st = @statements.delete(sql)
         @statement_columns.delete(sql)
+        @statement_col_maps.delete(sql)
         st.close if close_handles && st
       end
       @last_sql = nil
@@ -856,6 +858,7 @@ module Spinoff
         begin
           @connection.exec(sql)
           @statement_columns.clear
+          @statement_col_maps.clear
           @dialect.on_run(self, sql)
         rescue Exception => e # rubocop:disable Lint/RescueException
           @dialect.after_error(self, e)
@@ -869,6 +872,7 @@ module Spinoff
       begin
         @connection.exec(key)
         @statement_columns.clear
+        @statement_col_maps.clear
         @dialect.on_run(self, key)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
@@ -1051,6 +1055,7 @@ module Spinoff
       @statements.each_value { |st| st.close }
       @statements.clear
       @statement_columns.clear
+      @statement_col_maps.clear
       @last_sql = nil
       @statement_ids.clear
       @statement_ops.clear
@@ -1143,6 +1148,42 @@ module Spinoff
         while st.step
           names ||= cached_column_names(sql, st)
           results << loader.load(row_hash(st, names))
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        @dialect.after_error(self, e)
+        raise e
+      ensure
+        finish_statement(sink, sql, st, results.length, outcome)
+      end
+      results
+    end
+
+    # Like fetch_all_into, but reads each row into a flat value Array paired with a shared
+    # frozen {column_name => index} map and passes them to loader.load_values(values, col_map),
+    # eliminating per-row Hash allocation for Spinoff::Model loads.
+    def fetch_all_values_into(sql, binds, loader)
+      sql = sql.frozen? ? sql : sql.dup
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      col_map = nil
+      count = 0
+      results = []
+      outcome = "ok"
+      dialect = @dialect
+      begin
+        while st.step
+          if col_map.nil?
+            col_map = cached_column_map(sql, st)
+            count = st.column_count
+          end
+          values = Array.new(count)
+          i = 0
+          while i < count
+            values[i] = dialect.read_value(st, i)
+            i += 1
+          end
+          results << loader.load_values(values, col_map)
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
@@ -1541,6 +1582,7 @@ module Spinoff
         return nil if victim.nil?
         @last_sql = nil if victim == @last_sql
         @statement_columns.delete(victim)
+        @statement_col_maps.delete(victim)
         @statements.delete(victim).close
       end
       nil
@@ -1600,6 +1642,22 @@ module Spinoff
       names = column_names(st)
       @statement_columns[sql] = names if @statements[sql] == st
       names
+    end
+
+    def cached_column_map(sql, st)
+      cached = @statement_col_maps[sql]
+      return cached if !cached.nil? && cached.size == st.column_count
+      names = cached_column_names(sql, st)
+      map = {}
+      i = 0
+      n = names.length
+      while i < n
+        map[names[i]] = i
+        i += 1
+      end
+      map.freeze
+      @statement_col_maps[sql] = map if @statements[sql] == st
+      map
     end
 
     def row_values(st)
@@ -1839,6 +1897,10 @@ module Spinoff
 
     def fetch_into(loader)
       db.fetch_all_into(select_sql, query_binds, loader)
+    end
+
+    def fetch_values_into(loader)
+      db.fetch_all_values_into(select_sql, query_binds, loader)
     end
 
     def each(&block)

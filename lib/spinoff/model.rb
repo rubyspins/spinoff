@@ -268,13 +268,13 @@ module Spinoff
     def sql = @query.sql
 
     def all(db, *values)
-      records = db.fetch_all_into(@query.written(db, @query.sql), @query.values_for(db, values), @model)
+      records = db.fetch_all_values_into(@query.written(db, @query.sql), @query.values_for(db, values), @model)
       @eager.each { |name| @model.load_association(records, name) } unless @eager.empty?
       records
     end
 
     def first(db, *values)
-      records = db.fetch_all_into(@query.written(db, @query.first_sql), @query.values_for(db, values), @model)
+      records = db.fetch_all_values_into(@query.written(db, @query.first_sql), @query.values_for(db, values), @model)
       @eager.each { |name| @model.load_association(records, name) } unless @eager.empty? || records.empty?
       records[0]
     end
@@ -344,7 +344,7 @@ module Spinoff
     def preload(*names) = eager(*names)
 
     def all
-      records = @rows.fetch_into(@model)
+      records = @rows.fetch_values_into(@model)
       @eager.each { |name| @model.load_association(records, name) } unless @eager.empty?
       records
     end
@@ -893,9 +893,14 @@ module Spinoff
       record.save
     end
 
-    # The record of a row read from the table.
+    # The record of a row Hash read from the table.
     def self.load(row)
       new(row, true)
+    end
+
+    # The record of a flat value Array paired with a shared {column_name => index} map.
+    def self.load_values(values, col_map)
+      new(values, col_map)
     end
 
     # Ruby values as they are stored, for a write that goes past the records.
@@ -985,9 +990,20 @@ module Spinoff
 
     # A record that is not saved yet, with the defaults of its columns.
     def initialize(values = nil, loaded = false)
-      if loaded
+      if loaded == true
         @new = false
         @stored = values
+        @values = nil
+        @col_map = nil
+        @changed = nil
+        @related = nil
+        @errors = nil
+        return
+      elsif loaded
+        @new = false
+        @stored = nil
+        @values = values
+        @col_map = loaded
         @changed = nil
         @related = nil
         @errors = nil
@@ -995,6 +1011,8 @@ module Spinoff
       end
       @new = true
       @stored = {}
+      @values = nil
+      @col_map = nil
       @changed = []
       @related = nil
       @errors = nil
@@ -1009,7 +1027,7 @@ module Spinoff
 
     # The primary key: one value, or an Array for a composite key.
     def pk
-      keys = self.class.key_columns.map { |column| @stored[column] }
+      keys = self.class.key_columns.map { |column| stored_value(column) }
       keys.length == 1 ? keys[0] : keys
     end
 
@@ -1017,7 +1035,7 @@ module Spinoff
     def [](name) = read(name.to_s)
 
     # A column's value as the table holds it.
-    def stored(name) = @stored[name.to_s]
+    def stored(name) = stored_value(name.to_s)
 
     # Every column's Ruby value, keyed by Symbol.
     def to_h
@@ -1029,7 +1047,7 @@ module Spinoff
     # Checks whether an enum column currently holds label (validates label is declared).
     def enum?(column, label)
       expected = self.class.enum_value(column, label)
-      @stored[column.to_s] == expected
+      stored_value(column.to_s) == expected
     end
 
     # Two records are equal when they are the same row with the same values.
@@ -1068,11 +1086,11 @@ module Spinoff
       errors.clear
       lock_col = self.class.lock_column
       self.class.columns.each do |name, column|
-        next if @new && @stored[name].nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
-        next if @new && @stored[name].nil? && name == lock_col
+        val = stored_value(name)
+        next if @new && val.nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
+        next if @new && val.nil? && name == lock_col
         mapping = self.class.enums[name]
         if mapping
-          val = @stored[name]
           if val.nil?
             errors.add(name, "is not present") unless column.null
           elsif !mapping.values.include?(val)
@@ -1080,7 +1098,7 @@ module Spinoff
           end
           next
         end
-        problem = column.problem(@stored[name])
+        problem = column.problem(val)
         errors.add(name, problem) if problem
       end
       validate if errors.empty?
@@ -1127,11 +1145,13 @@ module Spinoff
     end
 
     # This record's own row, as a Dataset.
-    def this = self.class.rows.where(self.class.key_conditions(self.class.key_columns.map { |column| @stored[column] }))
+    def this = self.class.rows.where(self.class.key_conditions(self.class.key_columns.map { |column| stored_value(column) }))
 
     # For Model: takes a row as read, and what an eager load found.
     def adopt(row)
       @stored = row
+      @values = nil
+      @col_map = nil
       @changed = nil
       @related = nil
       @new = false
@@ -1141,9 +1161,29 @@ module Spinoff
 
     private
 
+    def stored_value(name)
+      s = @stored
+      return s[name] unless s.nil?
+      idx = @col_map[name]
+      idx.nil? ? nil : @values[idx]
+    end
+
+    def ensure_stored!
+      s = @stored
+      return s unless s.nil?
+      row = {}
+      vals = @values
+      @col_map.each { |name, idx| row[name] = vals[idx] }
+      @stored = row
+      @values = nil
+      @col_map = nil
+      row
+    end
+
     def read(name)
-      stored = @stored[name]
-      if !stored.nil? && self.class.enums.key?(name)
+      stored = stored_value(name)
+      enums = self.class.enums
+      if !stored.nil? && !enums.empty? && enums.key?(name)
         label = self.class.enum_label(name, stored)
         return label unless label.nil?
       end
@@ -1153,8 +1193,9 @@ module Spinoff
     def write(name, value)
       col = self.class.column!(name)
       stored = self.class.dump_column(name, value)
-      return if @stored.key?(name) && col.same?(@stored[name], stored)
-      @stored[name] = stored
+      row = ensure_stored!
+      return if row.key?(name) && col.same?(row[name], stored)
+      row[name] = stored
       @changed = (@changed || []) | [name]
       @related = nil
     end
@@ -1163,32 +1204,34 @@ module Spinoff
     def touch
       return unless self.class.timestamps? && (@new || changed?)
       now = Time.now
-      write("created_at", now) if @new && @stored["created_at"].nil?
+      write("created_at", now) if @new && stored_value("created_at").nil?
       write("updated_at", now) if self.class.columns.key?("updated_at") && !(@changed && @changed.include?("updated_at"))
     end
 
     def insert_row
+      row = ensure_stored!
       lock_col = self.class.lock_column
-      @stored[lock_col] = 0 if lock_col && @stored[lock_col].nil?
-      id = self.class.rows.insert(@stored)
+      row[lock_col] = 0 if lock_col && row[lock_col].nil?
+      id = self.class.rows.insert(row)
       first = self.class.key_columns.first
-      @stored[first] = id if @stored[first].nil?
+      row[first] = id if row[first].nil?
       refresh
     end
 
     def update_row
       return if @changed.nil? || @changed.empty?
+      row = ensure_stored!
       values = {}
-      @changed.each { |name| values[name] = @stored[name] }
+      @changed.each { |name| values[name] = row[name] }
       lock_col = self.class.lock_column
       if lock_col
-        current_version = @stored[lock_col]
+        current_version = row[lock_col]
         next_version = (current_version || 0) + 1
         values[lock_col] = next_version
         if this.where({ lock_col => current_version }).update(values).zero?
           raise StaleObject, "#{self.class.name} #{pk.inspect} was modified or deleted"
         end
-        @stored[lock_col] = next_version
+        row[lock_col] = next_version
       elsif this.update(values).zero?
         raise NoExistingObject, "#{self.class.name} #{pk.inspect} is gone"
       end
@@ -1199,7 +1242,7 @@ module Spinoff
     def delete_row
       lock_col = self.class.lock_column
       if lock_col
-        if this.where({ lock_col => @stored[lock_col] }).delete.zero?
+        if this.where({ lock_col => stored_value(lock_col) }).delete.zero?
           raise StaleObject, "#{self.class.name} #{pk.inspect} was modified or deleted"
         end
       else
@@ -1217,15 +1260,16 @@ module Spinoff
     def related_dataset(name)
       association = self.class.associations[name]
       other = self.class.related_class(association)
+      pk_val = stored_value(self.class.key_columns.first)
       if association.kind == :many_to_many
         other_table = other.table_name
         rows = other.rows
                     .join(association.join_table, association.right_key => other.key_columns.first)
-                    .where(Spinoff.qualify(association.join_table, association.left_key) => @stored[self.class.key_columns.first])
+                    .where(Spinoff.qualify(association.join_table, association.left_key) => pk_val)
                     .select(Spinoff.all_columns(other_table))
         return ModelDataset.new(other, association.ordered(rows, table: other_table))
       end
-      association.ordered(other.where({ association.key => @stored[self.class.key_columns.first] }))
+      association.ordered(other.where({ association.key => pk_val }))
     end
   end
 end
