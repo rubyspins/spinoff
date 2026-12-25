@@ -182,15 +182,25 @@ module Spinoff
       binds.concat(condition.binds)
       return "(#{condition.sql})"
     end
+    return "(1 = 1)" if condition.empty?
     parts = condition.map do |column, value|
-      next condition_sql(table_conditions(column, value), binds) if value.is_a?(Hash)
+      next table_condition_sql(column, value, binds) if value.is_a?(Hash)
       if column.is_a?(Literal)
         binds.concat(column.binds)
         next comparison_sql(column.sql, value, binds)
       end
       comparison_sql(quote(column), value, binds)
     end
-    parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
+    "(#{parts.join(" AND ")})"
+  end
+
+  def self.table_condition_sql(table, conditions, binds)
+    return "(1 = 1)" if conditions.empty?
+    prefix = "#{quote(table)}."
+    parts = conditions.map do |column, value|
+      comparison_sql("#{prefix}#{quote(column)}", value, binds)
+    end
+    "(#{parts.join(" AND ")})"
   end
 
   # {memberships: {user_id: 1}} with its columns qualified.
@@ -1775,8 +1785,9 @@ module Spinoff
         binds.concat(column.binds)
         column.sql
       end
-      return copy(columns: list) if binds.empty? && (@extra.nil? || @extra.select_binds.empty?)
-      copy(columns: list, extra: (@extra || DatasetExtra.new).with(select_binds: binds))
+      extra = binds.empty? && (@extra.nil? || @extra.select_binds.empty?) ? @extra : (@extra || DatasetExtra.new).with(select_binds: binds)
+      Dataset.new(@db, @table, list, @conditions, @binds, @orders, @limit, @offset, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, @order_binds, @distinct, @order_items, extra)
     end
 
     # Locks the rows it reads until the transaction ends, so no other can change or lock them:
@@ -1795,7 +1806,10 @@ module Spinoff
     def nowait = lock_option("NOWAIT")
 
     # SELECT DISTINCT: select(:status).distinct.
-    def distinct = copy(distinct: true)
+    def distinct
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, @limit, @offset, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, @order_binds, true, @order_items, @extra)
+    end
 
     # order(:name), order(:name, Spinoff.desc(:price)), order(placed_at: :desc),
     # order(orders: {placed_at: :desc}), order(rooms: :name),
@@ -1811,7 +1825,8 @@ module Spinoff
           c.is_a?(Order) ? c.to_sql : Spinoff.quote(c)
         end
       end
-      copy(orders: orders, order_binds: binds, order_items: columns)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, orders, @limit, @offset, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, binds, @distinct, columns, @extra)
     end
 
     # Alias of order, for ActiveRecord-style call sites.
@@ -1886,8 +1901,15 @@ module Spinoff
       query_binds.empty? ? Identifier.new(sql) : Literal.new(sql, query_binds.dup)
     end
 
-    def limit(count, offset = nil) = copy(limit: count, offset: offset || @offset)
-    def offset(count) = copy(offset: count)
+    def limit(count, offset = nil)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, count, offset || @offset, @conflict, @joins,
+                  @last_table, @groups, @having, @having_binds, @order_binds, @distinct, @order_items, @extra)
+    end
+
+    def offset(count)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, @limit, count, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, @order_binds, @distinct, @order_items, @extra)
+    end
 
     def all
       db.fetch_all(select_sql, query_binds)
@@ -2401,7 +2423,8 @@ module Spinoff
       join = " #{kind} #{target} ON (#{on.empty? ? "1 = 1" : on.join(" AND ")})"
       base = @extra
       base = (base || DatasetExtra.new).with(join_binds: (base ? base.join_binds : []) + binds) unless binds.empty?
-      copy(joins: @joins + [join], last_table: Spinoff.table_name(name), extra: base)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, @limit, @offset, @conflict, @joins + [join],
+                  Spinoff.table_name(name), @groups, @having, @having_binds, @order_binds, @distinct, @order_items, base)
     end
 
     # The right side of a join condition: a column of the table before, an expression or a value.
@@ -2478,14 +2501,20 @@ module Spinoff
     def where_clause = @conditions.empty? ? "" : " WHERE #{@conditions.join(" AND ")}"
 
     def where_sql(fragment, args)
-      copy(conditions: @conditions + ["(#{fragment})"], binds: @binds + args)
+      next_binds = @binds.empty? ? args : @binds + args
+      Dataset.new(@db, @table, @columns, @conditions + ["(#{fragment})"], next_binds, @orders, @limit, @offset,
+                  @conflict, @joins, @last_table, @groups, @having, @having_binds, @order_binds, @distinct,
+                  @order_items, @extra)
     end
 
     def filtered(conditions, negate)
       return self if conditions.is_a?(Hash) && conditions.empty?
       binds = []
       clause = Spinoff.condition_sql(conditions, binds)
-      copy(conditions: @conditions + [negate ? "NOT #{clause}" : clause], binds: @binds + binds)
+      next_binds = @binds.empty? ? binds : @binds + binds
+      Dataset.new(@db, @table, @columns, @conditions + [negate ? "NOT #{clause}" : clause], next_binds, @orders,
+                  @limit, @offset, @conflict, @joins, @last_table, @groups, @having, @having_binds, @order_binds,
+                  @distinct, @order_items, @extra)
     end
 
     def returning_rows(sql, binds, ret, &block)
