@@ -492,7 +492,8 @@ module Spinoff
     return name.sql if name.is_a?(Identifier)
     raise ArgumentError, "not a column name: #{name.inspect}" if name.is_a?(Hash)
     raise ArgumentError, "an SQL literal is not a column here: #{name.sql}" if name.is_a?(Literal)
-    "\"#{name.to_s.gsub("\"", "\"\"")}\""
+    s = name.to_s
+    s.include?("\"") ? "\"#{s.gsub("\"", "\"\"")}\"" : "\"#{s}\""
   end
 
   # A column name already written as SQL: a qualified column, an alias or table.*.
@@ -1770,6 +1771,14 @@ module Spinoff
     def join(table, conditions, options = {}) = joined("INNER JOIN", table, conditions, options)
     def left_join(table, conditions, options = {}) = joined("LEFT JOIN", table, conditions, options)
 
+    # Internal fast path used by ModelDataset#joins with prebuilt frozen join SQL clauses.
+    def append_joins(clauses, last_table, default_columns = nil)
+      cols = default_columns && @columns.empty? ? default_columns : @columns
+      Dataset.new(@db, @table, cols, @conditions, @binds, @orders, @limit, @offset, @conflict,
+                  @joins + clauses, last_table, @groups, @having, @having_binds, @order_binds,
+                  @distinct, @order_items, @extra)
+    end
+
     # reverse_order(:day, :id) is order(Spinoff.desc(:day), Spinoff.desc(:id)).
     def reverse_order(*columns)
       items = Spinoff.expand_columns(columns).map { |c| Spinoff.desc(c) }
@@ -2316,8 +2325,10 @@ module Spinoff
     end
 
     def joined(kind, table, conditions, options)
-      unknown = options.keys - [:table_alias]
-      raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
+      unless options.empty?
+        unknown = options.keys - [:table_alias]
+        raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
+      end
       name = options[:table_alias] || table
       binds = []
       on = conditions.map do |column, other|

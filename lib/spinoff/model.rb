@@ -450,73 +450,64 @@ module Spinoff
     def apply_joins(kind, specs)
       raise ArgumentError, "joins needs at least one association" if specs.empty?
       seen = @joined_tables ? @joined_tables.dup : [@model.table_name.to_s]
-      rows = @joined_tables.nil? ? @rows.select(@model.table_name => :*) : @rows
-      rows = walk_joins(rows, @model, kind, specs, seen)
+      clauses = []
+      walk_joins(clauses, @model, kind, specs, seen)
+      default_cols = @joined_tables.nil? ? @model.select_all_columns : nil
+      rows = clauses.empty? && default_cols.nil? ? @rows : @rows.append_joins(clauses, seen.last, default_cols)
       ModelDataset.new(@model, rows, @eager, seen)
     end
 
-    def walk_joins(rows, from_model, kind, specs, seen)
+    def walk_joins(clauses, from_model, kind, specs, seen)
       specs.each do |spec|
         if spec.is_a?(Array)
-          rows = walk_joins(rows, from_model, kind, spec, seen)
+          walk_joins(clauses, from_model, kind, spec, seen)
         elsif spec.is_a?(Hash)
           spec.each do |assoc_name, nested|
-            rows, other = join_one(rows, from_model, kind, assoc_name, seen)
-            rows = walk_joins(rows, other, kind, nested.is_a?(Array) ? nested : [nested], seen)
+            other = join_one(clauses, from_model, kind, assoc_name, seen)
+            walk_joins(clauses, other, kind, nested.is_a?(Array) ? nested : [nested], seen)
           end
         else
-          rows, = join_one(rows, from_model, kind, spec, seen)
+          join_one(clauses, from_model, kind, spec, seen)
         end
       end
-      rows
+      nil
     end
 
-    def join_one(rows, from_model, kind, assoc_name, seen)
-      assoc = from_model.associations[assoc_name.to_s]
-      raise ArgumentError, "#{from_model.name} has no association #{assoc_name}" if assoc.nil?
-      other = from_model.related_class(assoc)
-      from_table = from_model.table_name
-      other_table = other.table_name
-      if assoc.kind == :many_to_one
-        unless seen.include?(other_table.to_s)
-          rows = add_join(rows, kind, other_table, { other.key_columns.first => { from_table => assoc.key } })
-          seen << other_table.to_s
+    def join_one(clauses, from_model, kind, assoc_name, seen)
+      plan = from_model.join_plan(assoc_name, kind)
+      other = plan[0]
+      steps = plan[1]
+      i = 0
+      n = steps.length
+      while i < n
+        step = steps[i]
+        table = step[0]
+        unless seen.include?(table)
+          clauses << step[1]
+          seen << table
         end
-      elsif assoc.kind == :many_to_many
-        jt = assoc.join_table
-        unless seen.include?(jt.to_s)
-          rows = add_join(rows, kind, jt, { assoc.left_key => { from_table => from_model.key_columns.first } })
-          seen << jt.to_s
-        end
-        unless seen.include?(other_table.to_s)
-          rows = add_join(rows, kind, other_table, { other.key_columns.first => { jt => assoc.right_key } })
-          seen << other_table.to_s
-        end
-      else
-        unless seen.include?(other_table.to_s)
-          rows = add_join(rows, kind, other_table, { assoc.key => { from_table => from_model.key_columns.first } })
-          seen << other_table.to_s
-        end
+        i += 1
       end
-      [rows, other]
-    end
-
-    def add_join(rows, kind, table, conditions)
-      kind == :left ? rows.left_join(table, conditions) : rows.join(table, conditions)
+      other
     end
 
     def qualify_conditions(conditions)
       return conditions unless conditions.is_a?(Hash)
-      table = @model.table_name
-      enums = @model.enums
+      model = @model
+      enums = model.enums
+      has_enums = !enums.empty?
       qualified = {}
       conditions.each do |key, value|
         if value.is_a?(Hash)
           qualified[key] = value
         elsif key.is_a?(Symbol) || key.is_a?(String)
-          col_name = key.to_s
-          val = enums.key?(col_name) ? map_enum_condition(enums[col_name], value) : value
-          qualified[Spinoff.qualify(table, key)] = val
+          val = if has_enums
+                  col_name = key.to_s
+                  enums.key?(col_name) ? map_enum_condition(enums[col_name], value) : value
+                else
+                  value
+                end
+          qualified[model.qualified_column(key)] = val
         else
           qualified[key] = value
         end
@@ -536,7 +527,7 @@ module Spinoff
     end
 
     def qualify_column(col)
-      (col.is_a?(Symbol) || col.is_a?(String)) ? Spinoff.qualify(@model.table_name, col) : col
+      (col.is_a?(Symbol) || col.is_a?(String)) ? @model.qualified_column(col) : col
     end
 
     def qualify_columns(columns)
@@ -544,17 +535,17 @@ module Spinoff
     end
 
     def qualify_order(columns)
-      table = @model.table_name
+      model = @model
       columns.flat_map do |col|
         if col.is_a?(Symbol) || col.is_a?(String)
-          [Spinoff.qualify(table, col)]
+          [model.qualified_column(col)]
         elsif col.is_a?(Order)
-          c = (col.column.is_a?(Symbol) || col.column.is_a?(String)) ? Spinoff.qualify(table, col.column) : col.column
+          c = (col.column.is_a?(Symbol) || col.column.is_a?(String)) ? model.qualified_column(col.column) : col.column
           [Order.new(c, col.descending)]
         elsif col.is_a?(Hash)
           col.map do |k, v|
             dir = Spinoff.order_direction(v)
-            dir.nil? ? { k => v } : Order.new(Spinoff.qualify(table, k), dir == :desc)
+            dir.nil? ? { k => v } : Order.new(model.qualified_column(k), dir == :desc)
           end
         else
           [col]
@@ -767,15 +758,60 @@ module Spinoff
 
     # The class an association names, looked up as a constant in this class's module would be.
     def self.related_class(association)
+      cache = (@related_classes ||= {})
+      cached = cache[association.name]
+      return cached unless cached.nil?
       wanted = association.class_name
       scope = name.split("::")
       until scope.empty?
         scope.pop
         full = (scope + [wanted]).join("::")
         found = Model.models.find { |model| model.name == full }
-        return found if found
+        if found
+          cache[association.name] = found
+          return found
+        end
       end
       raise ArgumentError, "#{name}.#{association.name}: no model #{wanted} (require its file; it needs a table)"
+    end
+
+    def self.qualified_column(col)
+      cache = (@qualified_columns ||= {})
+      cache[col] ||= Spinoff.qualify(table_name, col)
+    end
+
+    def self.select_all_columns
+      @select_all_columns ||= [Spinoff.all_columns(table_name).sql.freeze].freeze
+    end
+
+    # Cached [other_model, [[table_name, join_sql], ...]] for ModelDataset#joins / left_joins.
+    def self.join_plan(assoc_name, kind)
+      cache = (@join_plans ||= {})
+      key = "#{kind}:#{assoc_name}"
+      cached = cache[key]
+      return cached unless cached.nil?
+      assoc = associations[assoc_name.to_s]
+      raise ArgumentError, "#{name} has no association #{assoc_name}" if assoc.nil?
+      other = related_class(assoc)
+      join_kw = kind == :left ? "LEFT JOIN" : "INNER JOIN"
+      from_q = Spinoff.quote(table_name)
+      other_t = other.table_name.to_s
+      other_q = Spinoff.quote(other.table_name)
+      steps =
+        if assoc.kind == :many_to_one
+          sql = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(other.key_columns.first)} = #{from_q}.#{Spinoff.quote(assoc.key)})".freeze
+          [[other_t, sql]]
+        elsif assoc.kind == :many_to_many
+          jt = assoc.join_table.to_s
+          jt_q = Spinoff.quote(jt)
+          s1 = " #{join_kw} #{jt_q} ON (#{jt_q}.#{Spinoff.quote(assoc.left_key)} = #{from_q}.#{Spinoff.quote(key_columns.first)})".freeze
+          s2 = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(other.key_columns.first)} = #{jt_q}.#{Spinoff.quote(assoc.right_key)})".freeze
+          [[jt, s1], [other_t, s2]]
+        else
+          sql = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(assoc.key)} = #{from_q}.#{Spinoff.quote(key_columns.first)})".freeze
+          [[other_t, sql]]
+        end
+      cache[key] = [other, steps.freeze].freeze
     end
 
     # The rows of its table, and the records of them.

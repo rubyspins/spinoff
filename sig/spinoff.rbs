@@ -462,6 +462,7 @@ module Spinoff
     def reorder: (*untyped columns) -> Dataset
     def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
+    def append_joins: (Array[String] clauses, untyped last_table, ?Array[String]? default_columns) -> Dataset
     def reverse_order: (*column columns) -> Dataset
     def union: (Dataset other, ?all: bool) -> Dataset
     def with: (column name, Dataset dataset, ?args: Array[column]?, ?recursive: bool) -> Dataset
