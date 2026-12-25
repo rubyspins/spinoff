@@ -36,6 +36,25 @@ class PostgresFeaturesTest < Minitest::Test
     @db.run("SET client_min_messages TO warning; DROP TABLE IF EXISTS pg_ft_items; DROP SCHEMA IF EXISTS spinoff_ft CASCADE")
   end
 
+  def test_values_in_select_and_join
+    @items.multi_insert([{name: "Pen", scores: [1]}, {name: "Ink", scores: [2]}])
+    size = Spinoff.case({{name: "Pen"} => "small"}, "big").as(:size)
+    same = Spinoff.from(:pg_ft_items).where(name: "Pen").select(Spinoff.function(:count)).as(:pens)
+    assert_equal [["Ink", "big", 1], ["Pen", "small", 1]], @items.where(name: %w[Pen Ink]).order(:name).select_rows(:name, size, same)
+    joined = @items.join(:pg_ft_items, {id: :id, name: Spinoff.lit("?", "Pen")}, table_alias: :pen)
+    assert_equal ["Pen"], joined.where(pen: {name: %w[Pen Ink]}).select_map(pen: :name)
+    assert joined.any?
+  end
+
+  def test_create_table_that_may_be_there_and_what_is_for_sqlite
+    2.times { @db.create_table?(:pg_ft_items) { |t| t.string :name; t.index :name } }
+    assert_equal 0, @items.count
+    assert_raises(ArgumentError) { @db.user_version }
+    assert_raises(ArgumentError) { @db.user_version = 1 }
+    assert_raises(ArgumentError) { @db.without_foreign_keys { nil } }
+    assert_raises(ArgumentError) { @db.foreign_key_violations }
+  end
+
   def test_values_go_in_and_come_back
     tags = ["a b", "q\"\\", "", nil, "NULL"]
     at = Time.utc(2026, 12, 22, 10, 30)

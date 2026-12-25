@@ -43,9 +43,11 @@ module Spinoff
   class TableBuilder
     attr_reader :name, :indexes
 
-    def initialize(name, dialect = Spinoff.sqlite_dialect)
+    # only_missing: "IF NOT EXISTS" for the table and its indexes.
+    def initialize(name, dialect = Spinoff.sqlite_dialect, only_missing: false)
       @name = name
       @dialect = dialect
+      @only_missing = only_missing
       @columns = []
       @constraints = []
       @indexes = []
@@ -137,11 +139,11 @@ module Spinoff
 
     # using: names a PostgreSQL index method, as index(:tags, using: :gin).
     def index(columns, unique: false, name: nil, using: nil)
-      @indexes << Spinoff.index_sql(@name, columns, unique, name, using)
+      @indexes << Spinoff.index_sql(@name, columns, unique, name, using, only_missing: @only_missing)
     end
 
     def create_sql
-      "CREATE TABLE #{Spinoff.quote(@name)} (#{(@columns + @constraints).join(", ")})"
+      "CREATE TABLE #{"IF NOT EXISTS " if @only_missing}#{Spinoff.quote(@name)} (#{(@columns + @constraints).join(", ")})"
     end
   end
 
@@ -192,11 +194,11 @@ module Spinoff
     parts << part.strip
   end
 
-  def self.index_sql(table, columns, unique, name, using = nil)
+  def self.index_sql(table, columns, unique, name, using = nil, only_missing: false)
     list = columns.is_a?(Array) ? columns : [columns]
     index_name = name || default_index_name(table, list)
     method = using ? " USING #{quote(using)}" : ""
-    "CREATE #{unique ? "UNIQUE " : ""}INDEX #{quote(index_name)} ON #{quote(table)}#{method} (#{column_list(list)})"
+    "CREATE #{unique ? "UNIQUE " : ""}INDEX #{"IF NOT EXISTS " if only_missing}#{quote(index_name)} ON #{quote(table)}#{method} (#{column_list(list)})"
   end
 
   # <table>_<columns>_index, without the schema of a qualified table.
@@ -217,10 +219,15 @@ module Spinoff
     def create_table(name)
       table = TableBuilder.new(Spinoff.table_name(name), @db.dialect)
       yield table
-      @db.run(table.create_sql)
-      table.indexes.each { |sql| @db.run(sql) }
-      @db.dialect.on_ddl(@db)
-      nil
+      build(table)
+    end
+
+    # The same for a table that may be there already: creates what is missing of it and its indexes. A table that is
+    # there keeps its columns.
+    def create_table?(name)
+      table = TableBuilder.new(Spinoff.table_name(name), @db.dialect, only_missing: true)
+      yield table
+      build(table)
     end
 
     def drop_table(name)
@@ -468,6 +475,15 @@ module Spinoff
       low = action.to_s.upcase.strip
       return nil if low.empty? || low == "NO ACTION"
       low.downcase.tr(" ", "_").to_sym
+    end
+
+    private
+
+    def build(table)
+      @db.run(table.create_sql)
+      table.indexes.each { |sql| @db.run(sql) }
+      @db.dialect.on_ddl(@db)
+      nil
     end
   end
 end

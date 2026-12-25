@@ -38,8 +38,38 @@ class DatasetFeaturesTest < Minitest::Test
     notes = Spinoff.from(:notes).where(word_id: Spinoff.qualify(:words, :id)).select(Spinoff.function(:count)).as(:notes)
     assert_equal [["pen", 1], ["pencil", 0]], @words.where(id: [1, 2]).order(:id).select_rows(:term, notes)
     assert_equal "pen", @words.select(:term, notes).order(Spinoff.desc(:notes)).first["term"]
-    error = assert_raises(ArgumentError) { @db[:notes].where(word_id: 1).as(:n) }
-    assert_match(/no bound values/, error.message)
+  end
+
+  def test_a_selected_subquery_holds_values
+    ink = Spinoff.from(:notes).where(word_id: Spinoff.qualify(:words, :id), term: "for ink").select(Spinoff.function(:count)).as(:ink)
+    words = @words.where(kind: "n").order(Spinoff.lit("coalesce(\"rank\", ?)", 9)).select(:term, ink)
+    assert_equal [["pencil", 0], ["pen", 1], ["50%", 0]], words.map { |row| row.values_at("term", "ink") }
+    assert_equal [3, true, "pencil"], [words.count, words.any?, words.first["term"]]
+    assert_includes words.sql, "\"term\" = 'for ink'"
+    assert_equal [1, 0], @words.where(id: [1, 2]).order(:id).select_map(ink)
+    assert_equal [["pen"]], words.select(:term).where(id: 1).select_rows(:term)
+  end
+
+  def test_a_selected_expression_holds_values
+    size = Spinoff.case({{ rank: 0...3 } => "low"}, "high").as(:size)
+    assert_equal %w[high low low high], @words.order(:id).select_map(size)
+    assert_equal "low", @words.where(id: 2).get(size)
+    assert_equal({ "pen" => "high" }, @words.where(id: 1).select_hash(:term, size))
+    both = @words.where(id: 1).select(Spinoff.lit("?", "word").as(:source), :term)
+      .union(@db[:notes].where(word_id: 1).select(Spinoff.as(Spinoff.lit("?", "note"), :source), :term), all: true)
+    assert_equal [%w[note for\ ink], %w[word pen]], both.order(:source).select_rows(:source, :term)
+    assert_equal [2], @db[:notes].with(:low, @words.where(rank: 1).select(:id, size)).join(:low, id: 2).select_map(low: :id)
+  end
+
+  def test_a_query_takes_the_values_of_its_columns_first
+    named = Spinoff.from(:notes).where(word_id: Spinoff.qualify(:words, :id), term: Spinoff::ARG).select(Spinoff.function(:count)).as(:named)
+    query = Spinoff.from(:words).join(:notes, word_id: :id, id: Spinoff::ARG).where(words: { kind: Spinoff::ARG })
+      .select({ words: :term }, named).query
+    assert_equal [{ "term" => "pen", "named" => 1 }], query.all(@db, "for ink", 1, "n")
+    assert_equal [true, false, 0], [query.any?(@db, "x", 1, "n"), query.any?(@db, "x", 1, "v"), query.count(@db, "x", 2, "n")]
+    plain = Spinoff.from(:words).join(:notes, word_id: :id, id: Spinoff::ARG).where(words: { kind: Spinoff::ARG }).query
+    refute_includes plain.instance_variable_get(:@exists_sql), "_spinoff"
+    assert_equal [true, false], [plain.any?(@db, 1, "n"), plain.any?(@db, 2, "n")]
   end
 
   def test_order_by_an_expression
@@ -75,6 +105,7 @@ class DatasetFeaturesTest < Minitest::Test
     assert @words.where(id: 9).none?
     assert @db.table_exists?(:words)
     refute @db.table_exists?("verbs")
-    assert_raises(ArgumentError) { @words.select(Spinoff.lit("1")).all }
+    assert_equal [{ "1" => 1 }], @words.where(id: 1).select(Spinoff.lit("1")).all
+    assert_raises(ArgumentError) { @words.group(Spinoff.lit("1")) }
   end
 end

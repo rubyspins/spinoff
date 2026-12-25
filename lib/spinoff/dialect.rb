@@ -116,6 +116,15 @@ module Spinoff
     def lock_sql(_lock) = ""
     def advisory_lock(_db, _key) = nil
     def data_version(db) = db.single_value("PRAGMA data_version", [])
+    def user_version(db) = db.single_value("PRAGMA user_version", []).to_i
+    def set_user_version(db, version)
+      raise ArgumentError, "user_version is an Integer, not #{version.inspect}" unless version.is_a?(Integer)
+      db.run("PRAGMA user_version = #{version}")
+    end
+
+    def foreign_keys?(db) = db.single_value("PRAGMA foreign_keys", []) == 1
+    def enforce_foreign_keys(db, enforced) = db.run("PRAGMA foreign_keys = #{enforced ? "ON" : "OFF"}")
+    def foreign_key_violations(db) = db.fetch_all("PRAGMA foreign_key_check")
     def last_insert_id(db) = db.connection.last_insert_id
     def reset_primary_key_sequence(_db, _table) = nil
 

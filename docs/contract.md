@@ -85,10 +85,11 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
 | `Spinoff[:column]` with `+ - * / > >= < <= & \|`, `Spinoff.case(conditions, default)` | Values and conditions for `where`, `exclude`, `update`, `insert` and `order`, not columns for `select` |
 | `SQL` (`require "spinoff/sql"`) | The same module as `Spinoff`, under a shorter name |
-| `Dataset#as(name)`, `Dataset#json_query(root)` with `all` and `first` | A subquery without bound values for `select`; JSON text the database writes |
+| `Dataset#as(name)`, `Dataset#json_query(root)` with `all` and `first` | A subquery as a value for `select`; JSON text the database writes |
 | `Spinoff.function(:count).filter(conditions)` | `FILTER (WHERE …)`, for `having`, which takes conditions as `where` does |
 | `Spinoff.cast(value, type)` | `CAST(value AS type)`, the type as the database spells it. Of a column it also works in `select`; a String is a value |
 | `Spinoff::ARG`, `Spinoff::LIST` | Values a [query](queries.md) is given when it runs. `LIST` takes an Array |
+| `db.user_version`, `db.user_version=`, `db.without_foreign_keys { }`, `db.foreign_key_violations` | SQLite only: `ArgumentError` on PostgreSQL |
 | `db.data_version`, `Spinoff::DataVersion` (`require "spinoff/data_version"`) | An Integer that changes when another connection commits; the class keeps a connection for it per process |
 | `Spinoff.ilike(column, pattern)`, `Spinoff.json_at(column, *path)`, `Spinoff.json(value)` | Any-case `like`; a value inside a JSON column, which is text on PostgreSQL and keeps its type on SQLite; a value that binds as JSON |
 

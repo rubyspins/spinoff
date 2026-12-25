@@ -12,7 +12,7 @@ MEMBER.any?(db, room_id, user_id)
 
 `Spinoff.from(:table)` is a dataset on no connection; `db[:table]...query` works too. The
 query keeps its SQL text, takes the connection first and then one value for each `ARG`, in
-the order of the placeholders in the SQL (`WHERE` before `ORDER BY`). It can be a constant
+the order of the placeholders in the SQL (`SELECT`, `JOIN`, `WHERE`, `ORDER BY`). It can be a constant
 shared by threads that each hold their own connection, and each connection prepares it once.
 
 | Method | Returns |

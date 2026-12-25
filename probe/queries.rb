@@ -218,6 +218,14 @@ show "join_column", items.join(:owners, item_id: :id).where(owners: {item_id: Sp
 owned = Spinoff.from(:owners).where(item_id: Spinoff.qualify(:items, :id)).select(Spinoff.function(:count)).as(:owned)
 show "subquery_value", [owned.sql, items.select(:name, owned).order(:id).limit(2).all]
 show "join_all", items.join(:owners, item_id: :id).select(owners: :*).all
+aya = Spinoff.from(:owners).where(item_id: Spinoff.qualify(:items, :id), name: "Aya").select(Spinoff.function(:count)).as(:aya)
+size = Spinoff.case({(Spinoff[:price] > 150) => "big"}, "small").as(:size)
+valued = items.where(id: [1, 3]).order(:id)
+show "values_in_select", [valued.select(:name, aya, size).all, valued.select_map(size), valued.get(size), valued.select(:name, aya).any?]
+show "values_in_join", items.join(:owners, {item_id: :id, id: 1}, table_alias: :first).where(items: {id: 1}).select_rows({items: :name}, {first: :name})
+VALUED = Spinoff.from(:items).join(:owners, item_id: :id, id: Spinoff::ARG).where(items: {id: Spinoff::ARG})
+               .select({items: :name}, Spinoff.lit("? || ?", Spinoff::ARG, "!").as(:mark)).query
+show "values_in_query", [VALUED.all(DB, "a", 1, 1), VALUED.any?(DB, "a", 1, 1), VALUED.any?(DB, "a", 2, 1), VALUED.count(DB, "a", 1, 1)]
 OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).where(owner: {name: Spinoff::ARG})
                .select(items: :*).query
 show "join_query", [OWNED.first(DB, "Aya"), OWNED.any?(DB, "Aya"), OWNED.any?(DB, "Bo")]
