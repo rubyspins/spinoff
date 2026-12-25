@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-25
+
 ### Added
 
 - `select` takes expressions that hold values, `select(:id, Spinoff.case({{status: "sold"} => 0}, 1).as(:open))`, and
