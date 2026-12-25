@@ -43,6 +43,9 @@ module Spinoff
   # No row with this key any more.
   class NoExistingObject < StandardError; end
 
+  # sole / find_sole_by matched more than one row.
+  class SoleRecordExceeded < StandardError; end
+
   # Update or destroy refused because another writer changed the row's lock version.
   class StaleObject < NoExistingObject; end
 
@@ -205,6 +208,43 @@ module Spinoff
     end
   end
 
+  # Returned by Model.where / ModelDataset#where with no arguments:
+  #   Order.where.not(status: "draft")
+  #   Order.where.associated(:line_items)
+  #   Order.where.missing(:line_items)
+  class ModelWhereChain
+    def initialize(dataset)
+      @dataset = dataset
+    end
+
+    def not(conditions) = @dataset.exclude(conditions)
+
+    def associated(*associations)
+      filter_presence(associations, present: true)
+    end
+
+    def missing(*associations)
+      filter_presence(associations, present: false)
+    end
+
+    private
+
+    def filter_presence(associations, present:)
+      raise ArgumentError, "association name required" if associations.empty?
+      scope = @dataset
+      model = @dataset.model
+      associations.each do |name|
+        assoc = model.associations[name.to_s]
+        raise ArgumentError, "#{model.name} has no association #{name}" if assoc.nil?
+        other = model.related_class(assoc)
+        scope = scope.left_joins(name)
+        cond = { other.table_name => { other.key_columns.first => nil } }
+        scope = present ? scope.exclude(cond) : scope.where(cond)
+      end
+      scope
+    end
+  end
+
   # A dataset whose rows are records. Narrowing it returns another one; select gives a plain
   # Dataset of rows, and so does rows, for what models do not cover.
   class ModelDataset
@@ -218,12 +258,27 @@ module Spinoff
     end
 
     def where(conditions = nil, *args)
+      return ModelWhereChain.new(self) if conditions.nil? && args.empty?
       return with(@rows.where(conditions, *args)) if conditions.is_a?(String)
       with(@rows.where(qualify_conditions(conditions)))
     end
 
     def exclude(conditions) = with(@rows.exclude(qualify_conditions(conditions)))
     def distinct = with(@rows.distinct)
+    def group(*columns) = with(@rows.group(*qualify_columns(columns)))
+
+    def having(conditions, *args)
+      return with(@rows.having(conditions, *args)) if conditions.is_a?(String)
+      with(@rows.having(conditions))
+    end
+
+    def excluding(*records)
+      list = records.flatten.compact
+      return self if list.empty?
+      pk_col = @model.key_columns.first
+      pks = list.map { |r| r.is_a?(Model) ? r.stored(pk_col) : r }
+      exclude({ pk_col => pks })
+    end
 
     def joins(*specs) = apply_joins(:inner, specs)
     def left_joins(*specs) = apply_joins(:left, specs)
@@ -241,12 +296,16 @@ module Spinoff
 
     # Loads these associations for all the records in one query each.
     def eager(*names) = ModelDataset.new(@model, @rows, @eager + names, @joined_tables)
+    def includes(*names) = eager(*names)
+    def preload(*names) = eager(*names)
 
     def all
       records = @rows.all.map { |row| @model.load(row) }
       @eager.each { |name| @model.load_association(records, name) }
       records
     end
+
+    def to_a = all
 
     def each
       all.each { |record| yield record }
@@ -264,6 +323,11 @@ module Spinoff
       self
     end
 
+    # ActiveRecord-style batched iteration in primary-key order (never OFFSET).
+    def find_each(batch_size: 1000, &block)
+      order(*@model.key_columns).paged_each(rows_per_fetch: batch_size, &block)
+    end
+
     def map = all.map { |record| yield record }
 
     # The first record, or nil: first, first(slug: "pen").
@@ -271,6 +335,21 @@ module Spinoff
       return where(conditions).first unless conditions.nil?
       limit(1).all.first
     end
+
+    def find_by(conditions) = where(conditions).first
+
+    def find_by!(conditions)
+      find_by(conditions) || raise(NoExistingObject, "no #{@model.name} matching #{conditions.inspect}")
+    end
+
+    def sole
+      found = limit(2).all
+      raise NoExistingObject, "no #{@model.name} found" if found.empty?
+      raise SoleRecordExceeded, "more than one #{@model.name} found" if found.length > 1
+      found[0]
+    end
+
+    def find_sole_by(conditions) = where(conditions).sole
 
     # The last record (or last count records, in reverse order); requires an order.
     def last(count = nil)
@@ -297,12 +376,17 @@ module Spinoff
     def empty? = @rows.empty?
     def any? = !@rows.empty?
     def none? = @rows.empty?
+    def exists?(conditions = nil) = conditions.nil? ? any? : where(conditions).any?
     def get(column) = @rows.get(column)
     def max(column) = @rows.max(column)
     def min(column) = @rows.min(column)
     def sum(column) = @rows.sum(column)
     def avg(column) = @rows.avg(column)
-    def select_map(column) = @rows.select_map(column)
+    def select_map(column) = @rows.select_map(qualify_column(column))
+    def select_rows(*columns) = @rows.select_rows(*qualify_columns(columns))
+    def pluck(*columns) = @rows.pluck(*qualify_columns(columns))
+    def pick(*columns) = @rows.pick(*qualify_columns(columns))
+    def ids = select_map(@model.key_columns.first)
     def select_hash(key, value) = @rows.select_hash(key, value)
     def select_hash_groups(key, value) = @rows.select_hash_groups(key, value)
     def group_and_count(*columns) = @rows.group_and_count(*columns)
@@ -404,11 +488,12 @@ module Spinoff
       end
     end
 
+    def qualify_column(col)
+      (col.is_a?(Symbol) || col.is_a?(String)) ? Spinoff.qualify(@model.table_name, col) : col
+    end
+
     def qualify_columns(columns)
-      table = @model.table_name
-      columns.map do |col|
-        (col.is_a?(Symbol) || col.is_a?(String)) ? Spinoff.qualify(table, col) : col
-      end
+      columns.map { |col| qualify_column(col) }
     end
 
     def qualify_order(columns)
@@ -566,6 +651,24 @@ module Spinoff
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
     end
 
+    # ActiveRecord-style association macros. Missing class_name and foreign_key are inferred
+    # lazily from the association/model name, so the macros only record literals for Spinel.
+    def self.belongs_to(name, class_name: nil, key: nil, foreign_key: nil)
+      association_arguments[name.to_s] = [:many_to_one, class_name, foreign_key || key, nil, nil]
+      define_method(name) { related(name.to_s) }
+    end
+
+    def self.has_many(name, class_name: nil, key: nil, foreign_key: nil, order: nil, reverse_order: nil)
+      association_arguments[name.to_s] = [:one_to_many, class_name, foreign_key || key, order, reverse_order]
+      define_method(name) { related(name.to_s) }
+      define_method("#{name}_dataset") { related_dataset(name.to_s) }
+    end
+
+    def self.has_one(name, class_name: nil, key: nil, foreign_key: nil)
+      association_arguments[name.to_s] = [:one_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil]
+      define_method(name) { related(name.to_s) }
+    end
+
     # The columns by name.
     def self.columns
       return @columns if @columns
@@ -579,9 +682,40 @@ module Spinoff
       return @associations if @associations
       found = {}
       association_arguments.each do |name, args|
-        found[name] = Association.new(name, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+        kind = args[0]
+        klass = args[1] || infer_class_name(name, plural: kind == :one_to_many)
+        fk = if !args[2].nil?
+               args[2].to_s
+             elsif kind == :many_to_one
+               "#{name}_id"
+             elsif kind == :one_to_many || kind == :one_to_one
+               infer_foreign_key
+             end
+        found[name] = Association.new(name, kind, klass, fk, args[3], args[4], args[5], args[6], args[7])
       end
       @associations = found
+    end
+
+    def self.infer_class_name(assoc_name, plural: false)
+      word = assoc_name.to_s
+      if plural
+        word = if word.end_with?("ies") && word.length > 3
+                 "#{word[0..-4]}y"
+               elsif word.end_with?("ches", "shes", "sses", "xes", "zes")
+                 word[0..-3]
+               elsif word.end_with?("s") && !word.end_with?("ss")
+                 word[0..-2]
+               else
+                 word
+               end
+      end
+      word.split("_").map { |part| part.empty? ? "" : "#{part[0].upcase}#{part[1..]}" }.join
+    end
+
+    def self.infer_foreign_key
+      base = name.split("::").last.to_s
+      snake = base.gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').gsub(/([a-z\d])([A-Z])/, '\1_\2').downcase
+      "#{snake}_id"
     end
 
     # The class an association names, looked up as a constant in this class's module would be.
@@ -602,11 +736,15 @@ module Spinoff
     def self.dataset = ModelDataset.new(self, rows)
 
     def self.where(conditions = nil, *args)
+      return dataset.where if conditions.nil? && args.empty?
       conditions.is_a?(String) ? dataset.where(conditions, *args) : dataset.where(conditions)
     end
 
     def self.exclude(conditions) = dataset.exclude(conditions)
+    def self.excluding(*records) = dataset.excluding(*records)
     def self.distinct = dataset.distinct
+    def self.group(*columns) = dataset.group(*columns)
+    def self.having(conditions, *args) = dataset.having(conditions, *args)
     def self.joins(*specs) = dataset.joins(*specs)
     def self.left_joins(*specs) = dataset.left_joins(*specs)
     def self.left_outer_joins(*specs) = dataset.left_outer_joins(*specs)
@@ -616,12 +754,25 @@ module Spinoff
     def self.limit(count) = dataset.limit(count)
     def self.offset(count) = dataset.offset(count)
     def self.eager(*names) = dataset.eager(*names)
+    def self.includes(*names) = dataset.includes(*names)
+    def self.preload(*names) = dataset.preload(*names)
     def self.where_enum(column, label) = dataset.where_enum(column, label)
     def self.all = dataset.all
     def self.first(conditions = nil) = dataset.first(conditions)
+    def self.find_by(conditions) = dataset.find_by(conditions)
+    def self.find_by!(conditions) = dataset.find_by!(conditions)
+    def self.sole = dataset.sole
+    def self.find_sole_by(conditions) = dataset.find_sole_by(conditions)
+    def self.find(*key) = with_pk!(*key)
     def self.count = rows.count
     def self.empty? = rows.empty?
-    def self.select_map(column) = rows.select_map(column)
+    def self.any? = !rows.empty?
+    def self.exists?(conditions = nil) = dataset.exists?(conditions)
+    def self.select_map(column) = dataset.select_map(column)
+    def self.pluck(*columns) = dataset.pluck(*columns)
+    def self.pick(*columns) = dataset.pick(*columns)
+    def self.ids = dataset.ids
+    def self.find_each(batch_size: 1000, &block) = dataset.find_each(batch_size: batch_size, &block)
 
     # The record with this primary key, or nil: Book[1], ListItem[list_id, word_id].
     def self.[](*key)

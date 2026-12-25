@@ -14,7 +14,7 @@ module ModelJoinsFixtures
     column :name, :string, null: false
     column :country, :string, null: false
     column :status, :string, null: false, default: "active" # intentionally shares name with orders.status
-    one_to_many :orders, class_name: "Order", key: :customer_id
+    has_many :orders
   end
 
   class Product < Base
@@ -22,7 +22,7 @@ module ModelJoinsFixtures
     column :id, :integer
     column :name, :string, null: false
     column :category, :string, null: false
-    one_to_many :line_items, class_name: "LineItem", key: :product_id
+    has_many :line_items
   end
 
   class LineItem < Base
@@ -31,8 +31,8 @@ module ModelJoinsFixtures
     column :order_id, :integer, null: false
     column :product_id, :integer, null: false
     column :quantity, :integer, null: false
-    many_to_one :order, class_name: "Order", key: :order_id
-    many_to_one :product, class_name: "Product", key: :product_id
+    belongs_to :order
+    belongs_to :product
   end
 
   class Tag < Base
@@ -48,8 +48,8 @@ module ModelJoinsFixtures
     column :status, :string, null: false
     column :placed_at, :datetime, null: false
     enum :status, [:pending, :paid, :cancelled]
-    many_to_one :customer, class_name: "Customer", key: :customer_id
-    one_to_many :line_items, class_name: "LineItem", key: :order_id
+    belongs_to :customer
+    has_many :line_items
     many_to_many :tags, class_name: "Tag", join_table: :order_tags, left_key: :order_id, right_key: :tag_id
   end
 
@@ -207,5 +207,47 @@ class ModelJoinsTest < Minitest::Test
   def test_unknown_association_or_empty_joins_raises
     assert_raises(ArgumentError) { ModelJoinsFixtures::Order.joins(:nope) }
     assert_raises(ArgumentError) { ModelJoinsFixtures::Order.joins }
+  end
+
+  def test_rails8_where_chain_not_associated_and_missing
+    assert_equal [@o_pending.id], ModelJoinsFixtures::Order.where.not(status: "paid").ids
+    assert_equal [@o_empty.id], ModelJoinsFixtures::Order.where.missing(:line_items).ids
+    associated_ids = ModelJoinsFixtures::Order.where.associated(:line_items).distinct.order(id: :asc).ids
+    assert_equal [@o1.id, @o2.id, @o_old.id, @o_pending.id, @o_us.id, @o_mug.id], associated_ids
+  end
+
+  def test_rails8_finders_pluck_pick_sole_excluding_includes_and_find_each
+    assert_equal @dk.id, ModelJoinsFixtures::Customer.find(@dk.id).id
+    assert_raises(Spinoff::NoExistingObject) { ModelJoinsFixtures::Customer.find(99_999) }
+
+    assert_equal @us.id, ModelJoinsFixtures::Customer.find_by(country: "US").id
+    assert_nil ModelJoinsFixtures::Customer.find_by(country: "JP")
+    assert_equal @us.id, ModelJoinsFixtures::Customer.find_by!(country: "US").id
+    assert_raises(Spinoff::NoExistingObject) { ModelJoinsFixtures::Customer.find_by!(country: "JP") }
+
+    assert_equal @us.id, ModelJoinsFixtures::Customer.where(country: "US").sole.id
+    assert_equal @us.id, ModelJoinsFixtures::Customer.find_sole_by(country: "US").id
+    assert_raises(Spinoff::NoExistingObject) { ModelJoinsFixtures::Customer.where(country: "JP").sole }
+    assert_raises(Spinoff::SoleRecordExceeded) { ModelJoinsFixtures::Customer.sole }
+
+    assert ModelJoinsFixtures::Customer.exists?(country: "DK")
+    refute ModelJoinsFixtures::Customer.exists?(country: "JP")
+    assert ModelJoinsFixtures::Customer.where(country: "DK").exists?
+
+    assert_equal %w[Alex Soren], ModelJoinsFixtures::Customer.order(name: :asc).pluck(:name)
+    assert_equal [[@us.id, "Alex"], [@dk.id, "Soren"]], ModelJoinsFixtures::Customer.order(name: :asc).pluck(:id, :name)
+    assert_equal "Soren", ModelJoinsFixtures::Customer.order(name: :desc).pick(:name)
+    assert_equal [@dk.id, "Soren"], ModelJoinsFixtures::Customer.order(name: :desc).pick(:id, :name)
+
+    assert_equal [@us.id], ModelJoinsFixtures::Customer.excluding(@dk).ids
+    assert_equal [@o2.id], ModelJoinsFixtures::Order.where(id: [@o1.id, @o2.id]).excluding(@o1).ids
+
+    loaded = ModelJoinsFixtures::Order.where(id: @o1.id).includes(:customer, :line_items).to_a
+    assert_equal "Soren", loaded.first.customer.name
+    assert_equal 2, loaded.first.line_items.length
+
+    seen = []
+    ModelJoinsFixtures::Order.find_each(batch_size: 2) { |o| seen << o.id }
+    assert_equal ModelJoinsFixtures::Order.order(id: :asc).ids, seen
   end
 end
