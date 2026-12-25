@@ -249,5 +249,14 @@ DB[:hits].insert(name: "b", n: 9)
 GROUPS = Spinoff.from(:hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
 show "portable", [DB[:hits].order(:name).select_rows(:n, :top), GROUPS.sql, GROUPS.select_map(DB, ["a", "x"], 1), DB.database_type]
 
+# Direction-hash order, where.not, pluck/pick, reorder, to_a, and open ARG ranges.
+show "ar_dataset", [
+  items.where.not(kind: "paper").order(price: :desc, id: :asc).pluck(:name),
+  items.order(id: :asc).reorder(id: :desc).pick(:name),
+  items.where(price: 100..).order(items: { id: :asc }).to_a.map { |r| r["name"] }
+]
+AT_LEAST = Spinoff.from(:items).where(price: Spinoff::ARG..).select(:name).order(id: :asc).query
+show "arg_range", [AT_LEAST.sql, AT_LEAST.select_map(DB, 180)]
+
 DB.close
 

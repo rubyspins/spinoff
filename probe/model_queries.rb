@@ -135,4 +135,98 @@ c2.refresh
 c2.update(title: "Alpha v2")
 show "opt_lock", [c1.lock_version, stale_up, stale_del, c2.lock_version, MqArticle[a1.id].title]
 
+# ActiveRecord-style associations, nested joins, distinct, WhereChain, finders, and ModelQuery.
+MQ_DB.run(<<~SQL)
+  CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, country TEXT NOT NULL);
+  CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, category TEXT NOT NULL);
+  CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, status TEXT NOT NULL, placed_at TEXT NOT NULL);
+  CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL);
+SQL
+
+class Customer < MqBase
+  table :customers
+  column :id, :integer
+  column :name, :string, null: false
+  column :country, :string, null: false
+  has_many :orders
+end
+
+class Product < MqBase
+  table :products
+  column :id, :integer
+  column :name, :string, null: false
+  column :category, :string, null: false
+  has_many :line_items
+end
+
+class LineItem < MqBase
+  table :line_items
+  column :id, :integer
+  column :order_id, :integer, null: false
+  column :product_id, :integer, null: false
+  belongs_to :order
+  belongs_to :product
+end
+
+class Order < MqBase
+  table :orders
+  column :id, :integer
+  column :customer_id, :integer, null: false
+  column :status, :string, null: false
+  column :placed_at, :datetime, null: false
+  belongs_to :customer
+  has_many :line_items
+end
+
+now = Time.utc(2026, 12, 25, 12, 0, 0)
+since = now - 90 * 86_400
+dk = Customer.create(name: "Soren", country: "DK")
+us = Customer.create(name: "Alex", country: "US")
+book = Product.create(name: "Pickaxe", category: "Books")
+mug = Product.create(name: "Mug", category: "Home")
+o1 = Order.create(customer_id: dk.id, status: "paid", placed_at: now - 10 * 86_400)
+o2 = Order.create(customer_id: dk.id, status: "paid", placed_at: now - 2 * 86_400)
+o3 = Order.create(customer_id: us.id, status: "paid", placed_at: now - 1 * 86_400)
+o4 = Order.create(customer_id: dk.id, status: "paid", placed_at: now - 3 * 86_400)
+LineItem.create(order_id: o1.id, product_id: book.id)
+LineItem.create(order_id: o1.id, product_id: book.id)
+LineItem.create(order_id: o2.id, product_id: book.id)
+LineItem.create(order_id: o3.id, product_id: book.id)
+LineItem.create(order_id: o4.id, product_id: mug.id)
+o_empty = Order.create(customer_id: dk.id, status: "pending", placed_at: now - 4 * 86_400)
+
+dyn = Order
+  .joins(:customer, line_items: :product)
+  .where(status: "paid", placed_at: since..)
+  .where(customers: { country: "DK" })
+  .where(products: { category: "Books" })
+  .distinct
+  .order(placed_at: :desc)
+  .limit(10)
+  .all
+
+MQ_RECENT = Order.from
+  .joins(:customer, line_items: :product)
+  .where(status: "paid", placed_at: Spinoff::ARG..)
+  .where(customers: { country: "DK" })
+  .where(products: { category: "Books" })
+  .distinct
+  .order(placed_at: :desc)
+  .limit(10)
+  .query
+
+show "ar_joins", [dyn.map { |o| o.id }, MQ_RECENT.all(MQ_DB, since).map { |o| o.id }, MQ_RECENT.first(MQ_DB, since).id]
+show "ar_chain", [
+  Order.where.not(status: "paid").ids,
+  Order.where.missing(:line_items).ids,
+  Order.where.associated(:line_items).distinct.order(id: :asc).ids,
+  Customer.find(dk.id).name,
+  Customer.find_by(country: "US").name,
+  Customer.find_sole_by(country: "US").name,
+  Customer.order(name: :asc).pluck(:name),
+  Customer.order(name: :desc).pick(:name),
+  Customer.excluding(dk).ids,
+  Customer.exists?(country: "DK")
+]
+
 MQ_DB.close
