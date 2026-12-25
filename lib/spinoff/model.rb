@@ -1081,6 +1081,12 @@ module Spinoff
     def before_destroy = nil
     def after_destroy = nil
 
+    # Post-commit hooks: run only after the outermost transaction commits (never on rollback).
+    def after_create_commit = nil
+    def after_update_commit = nil
+    def after_destroy_commit = nil
+    def after_commit = nil
+
     def valid?
       before_validation
       errors.clear
@@ -1089,6 +1095,7 @@ module Spinoff
         val = stored_value(name)
         next if @new && val.nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
         next if @new && val.nil? && name == lock_col
+        next if val.nil? && self.class.timestamps? && ((@new && name == "created_at") || ((@new || changed?) && name == "updated_at"))
         mapping = self.class.enums[name]
         if mapping
           if val.nil?
@@ -1117,6 +1124,10 @@ module Spinoff
         created ? insert_row : update_row
         created ? after_create : after_update
         after_save
+        self.class.db.after_commit do
+          created ? after_create_commit : after_update_commit
+          after_commit
+        end
       end
       self
     end
@@ -1135,6 +1146,10 @@ module Spinoff
         before_destroy
         delete_row
         after_destroy
+        self.class.db.after_commit do
+          after_destroy_commit
+          after_commit
+        end
       end
       self
     end

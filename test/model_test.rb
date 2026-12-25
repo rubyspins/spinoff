@@ -185,6 +185,47 @@ class ModelTest < Minitest::Test
     assert_equal 0, Loan.count
   end
 
+  def test_valid_with_null_false_timestamps_and_after_commit_hooks
+    db = Spinoff.sqlite(":memory:")
+    db.run("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    events = []
+    note_class = Class.new(Spinoff::Model) do
+      define_singleton_method(:db) { db }
+      table :notes
+      column :id, :integer
+      column :title, :string, null: false
+      column :created_at, :datetime, null: false
+      column :updated_at, :datetime, null: false
+      timestamps
+
+      define_method(:after_create_commit) { events << [:create_commit, id, db.in_transaction?] }
+      define_method(:after_update_commit) { events << [:update_commit, id, db.in_transaction?] }
+      define_method(:after_destroy_commit) { events << [:destroy_commit, id, db.in_transaction?] }
+      define_method(:after_commit) { events << [:commit, id, db.in_transaction?] }
+    end
+
+    # valid? before save must succeed when created_at/updated_at are nil and timestamps is enabled
+    n = note_class.new(title: "Hello")
+    assert n.valid?, "Expected valid? to pass with managed null: false timestamps, got: #{n.errors.full_messages.inspect}"
+
+    n.save
+    assert_equal [[:create_commit, 1, false], [:commit, 1, false]], events
+    events.clear
+
+    n.update(title: "Updated")
+    assert_equal [[:update_commit, 1, false], [:commit, 1, false]], events
+    events.clear
+
+    # Rolled-back transaction must NOT fire after_*_commit hooks
+    db.transaction(rollback: true) do
+      n.update(title: "Rolled Back")
+    end
+    assert_equal [], events
+
+    n.destroy
+    assert_equal [[:destroy_commit, 1, false], [:commit, 1, false]], events
+  end
+
   def test_schema_problems
     assert_equal [], Spinoff::Model.problems
     Library.db.run("ALTER TABLE loans ADD COLUMN due TEXT; ALTER TABLE books DROP COLUMN pages; DROP TABLE portraits;" \

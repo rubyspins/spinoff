@@ -769,6 +769,10 @@ module Spinoff
     def refresh: () -> self
     def destroy: () -> self
     def delete: () -> self
+    def after_create_commit: () -> untyped
+    def after_update_commit: () -> untyped
+    def after_destroy_commit: () -> untyped
+    def after_commit: () -> untyped
     def this: () -> Dataset
   end
 end
