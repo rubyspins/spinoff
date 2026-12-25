@@ -6,6 +6,26 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- Association-driven `joins`, `left_joins` (`left_outer_joins`) and `distinct` on `Spinoff::Model` and
+  `ModelDataset`, supporting nested hashes like `Order.joins(:customer, line_items: :product)`. Bare column names in
+  `ModelDataset` `where`, `exclude` and `order` automatically qualify with the model's table, and declared enum labels
+  work directly in `where`/`exclude`.
+- Direction-hash `order(placed_at: :desc)` and `order(orders: {placed_at: :desc})` on `Dataset` and `ModelDataset`
+  (keeping `{table => :column}` backward-compatible), plus `reorder`, `to_a`, `pluck`, `pick`, and `where.not`.
+- ActiveRecord 8 ergonomics on `Spinoff::Model` and `ModelDataset`: `belongs_to`, `has_many`, `has_one` macros (with
+  inferred `class_name` and `foreign_key`), `where.associated`, `where.missing`, `find`, `find_by`, `find_by!`, `sole`,
+  `find_sole_by` (`Spinoff::SoleRecordExceeded`), `exists?`, `ids`, `excluding`, `group`, `having`, `includes`/`preload`,
+  and `find_each`.
+- `Model.from` and `ModelDataset#query` (`Spinoff::ModelQuery`) for prebuilt reusable model queries with single-pass
+  hydration, plus `Spinoff::Arg#<=>` so `Spinoff::ARG..`, `..Spinoff::ARG` and `Spinoff::ARG..Spinoff::ARG` work in ranges.
+
+### Changed
+
+- Cached per-statement column names, avoided redundant statement resets and LRU re-insertions on repeated hits, cached
+  `Model` join clauses and qualified columns, and streamlined `Model.load` with lazy `@errors`/`@changed`/`@related`.
+
 ## [0.13.0] - 2026-12-25
 
 ### Added

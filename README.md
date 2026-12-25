@@ -103,7 +103,9 @@ items.where(Spinoff[:price] > 100).order(Spinoff.desc(:price)).limit(10).all
 - [Migrations](docs/migrations.md) (compiled-in migrations, backups, Sequel compatibility)
 - [PostgreSQL](docs/postgres.md) (arrays, jsonb, row locks, schemas, notifications)
 - [Upgrading and restoring](docs/recovery.md) (the rehearsed restore runbook)
+- [Models](docs/models.md) (ActiveRecord- and Sequel-style models, joins, associations, validations)
 - [Coming from Sequel](docs/coming-from-sequel.md) (what maps across, and what does not)
+- [Coming from ActiveRecord](docs/coming-from-activerecord.md) (Rails 8 ActiveRecord next to Spinoff)
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
 - [Changelog](CHANGELOG.md)
 

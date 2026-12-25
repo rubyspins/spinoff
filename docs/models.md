@@ -41,16 +41,36 @@ Types are `:integer`, `:string` (255 characters, or `limit:`), `:text`, `:float`
 ## Reading
 
 ```ruby
-Book[1]                                  # or nil; with_pk! raises NoExistingObject
-Book.first(title: "Botchan")
-Book.where(sold: true).order(:title).limit(20).all
-Book.order(:id).eager(:author, :reviews).all   # one query per association
+Book[1]                                  # or nil; Book.find(1) / with_pk! raises NoExistingObject
+Book.find_by(title: "Botchan")           # or find_by!, first, sole, find_sole_by
+Book.where(sold: true).order(title: :asc).limit(20).all
+Book.where.not(sold: true).pluck(:id, :title)
+Book.where.missing(:reviews).ids
+Book.order(:id).includes(:author, :reviews).all   # one query per association (alias: eager, preload)
 Book.where(sold: true).select(:id)       # a plain Dataset of rows, as for where(id: ...)
 book.author, book.reviews, book.reviews_dataset.count
 ```
 
+Associations can also be declared with ActiveRecord names (`belongs_to`, `has_many`, `has_one`),
+which infer `class_name` and `foreign_key` from the name, and joined directly on the model:
+
+```ruby
+Order
+  .joins(:customer, line_items: :product)
+  .where(status: "paid", placed_at: since..)
+  .where(customers: { country: "DK" })
+  .where(products: { category: "Books" })
+  .distinct
+  .order(placed_at: :desc)
+  .limit(10)
+  .all
+```
+
+`left_joins` (`left_outer_joins`), `where.associated`, `where.missing`, `excluding`, `pick`,
+`exists?` and `find_each` work on models too. Bare column names in `where`, `exclude` and `order`
+qualify with the model's table, so joins stay unambiguous. For a hot query built once, use
+`Order.from.joins(...)...query` ([docs/queries.md](queries.md#model-queries)).
 `select`, `select_map`, `count`, `get`, `group_and_count` and the aggregates answer plain values.
-For joins use `Book.rows`, the table's Dataset.
 
 ## Writing
 

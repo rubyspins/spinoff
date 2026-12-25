@@ -23,7 +23,8 @@ shared by threads that each hold their own connection, and each connection prepa
 | `select_map(db, *values)`, `select_rows(db, *values)` | the first column, or every row as an Array |
 | `count`, `any?`, `empty?` | as on a dataset |
 
-`ARG` stands where a value is bound: in a `where` Hash, a `where` or `Spinoff.lit` fragment, an
+`ARG` stands where a value is bound: in a `where` Hash, a range (`Spinoff::ARG..`,
+`..Spinoff::ARG`, `Spinoff::ARG..Spinoff::ARG`), a `where` or `Spinoff.lit` fragment, an
 expression, an array. `limit` and `offset` are part of the SQL, so they take Integers. A
 query's `where(name: Spinoff::ARG)` is `name = ?`, so giving it `nil` matches nothing: ask
 for `IS NULL` with `where(name: nil)`.
@@ -38,6 +39,28 @@ NAMED.all(db, [1, 2, 3])
 
 It holds numbers, text, times, booleans and `nil`, and an empty one matches nothing. SQLite
 reads it with `json_each`, PostgreSQL as an array.
+
+## Model queries
+
+`Model.from` starts a detached `ModelDataset` with no connection. Ending it with `.query` builds
+a `Spinoff::ModelQuery` whose SQL is written once and hydrates records directly in one pass:
+
+```ruby
+RECENT = Order.from
+  .joins(:customer, line_items: :product)
+  .where(status: "paid", placed_at: Spinoff::ARG..)
+  .where(customers: { country: "DK" })
+  .where(products: { category: "Books" })
+  .distinct
+  .order(placed_at: :desc)
+  .limit(10)
+  .query
+
+RECENT.all(db, since)    # Array of Order records
+RECENT.first(db, since)  # first Order or nil
+```
+
+`each`, `count`, `any?`, `empty?` and `includes`/`eager` work on `ModelQuery` too.
 
 ## Answers as JSON
 
