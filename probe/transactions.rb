@@ -152,5 +152,10 @@ migrations = [Spinoff::Migration.new(1) { |s| s.create_table(:notes) { |t| t.pri
 show "migrated to", Spinoff::Migrator.run(DB, migrations)
 show "schema_info", OTHER.single_value("SELECT version FROM schema_info", [])
 show "depth after everything", DB.instance_variable_get(:@depth)
+2.times { DB.create_table?(:drafts) { |t| t.primary_key(:id); t.integer(:note_id); t.index(:note_id) } }
+DB.user_version = DB.user_version + 3
+show "user_version", [DB.user_version, OTHER.user_version]
+show "without_foreign_keys", DB.without_foreign_keys { DB.transaction(immediate: true) { DB[:drafts].insert(note_id: 1) } }
+show "violations", DB.foreign_key_violations
 OTHER.close
 DB.close

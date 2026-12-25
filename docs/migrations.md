@@ -103,3 +103,29 @@ rows, then the new one in the old one's place, with its indexes and triggers.
 Foreign keys are therefore off while migrations run. Each migration is checked as a whole
 (`PRAGMA foreign_key_check`) before it commits, and one that breaks a reference is undone. A
 delete in a migration does not cascade: delete the rows that refer to it as well.
+
+## Without the Migrator
+
+A small file of an app's own can make its table wherever it opens it. `create_table?` creates only
+what is missing, so several processes may do it at once:
+
+```ruby
+db.create_table?(:notices) do |t|
+  t.primary_key :id
+  t.text :body, null: false
+end
+```
+
+An app with migrations of its own, numbered in SQLite's `user_version`, has what they need:
+
+```ruby
+db.without_foreign_keys do                       # off for the block, then as before
+  db.transaction(immediate: true) do
+    MIGRATIONS.drop(db.user_version).each { |sql| db.run(sql) }
+    db.user_version = MIGRATIONS.size
+    raise "a row refers to nothing" if db.foreign_key_violations.any?
+  end
+end
+```
+
+`user_version`, `without_foreign_keys` and `foreign_key_violations` are for SQLite; PostgreSQL raises `ArgumentError`.

@@ -98,7 +98,12 @@ class JoinNamesTest < Minitest::Test
                        .left_join(:notes, kind: Spinoff.lit("'Message'"), record_id: {messages: :id})
     assert_equal [["hi", "Aya", "kept"]],
                  dataset.select_rows({messages: :body}, {users: :name, notes: :text})
-    assert_raises(ArgumentError) { @messages.join(:notes, kind: Spinoff.lit("?", "Message")) }
+    bound = @messages.join(:users, id: :creator_id).join(:notes, kind: Spinoff.lit("?", "Message"), record_id: {messages: :id})
+    assert_equal ["kept"], bound.where(users: {name: "Aya"}).select_map(notes: :text)
+    assert bound.where(users: {name: "Aya"}).any?
+    assert bound.where(users: {name: "Bo"}).empty?
+    numbered = @messages.join(:notes, record_id: 1)
+    assert_equal %(SELECT * FROM "messages" INNER JOIN "notes" ON ("notes"."record_id" = 1)), numbered.sql
     assert_raises(ArgumentError) { @messages.join(:notes, {record_id: :id}, as: :n) }
   end
 

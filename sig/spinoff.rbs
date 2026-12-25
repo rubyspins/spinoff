@@ -41,6 +41,7 @@ module Spinoff
     attr_reader binds: Array[untyped]
 
     def initialize: (String sql, binds binds) -> void
+    def as: (column name) -> (Identifier | Literal)
   end
 
   # A value or condition built from columns, for where, update, insert and order.
@@ -181,7 +182,7 @@ module Spinoff
   # An SQL function: an Identifier over columns, an Expression over values.
   def self.function: (untyped name, *untyped args) -> (Identifier | Expression)
 
-  def self.as: (column column, column name) -> Identifier
+  def self.as: (column column, column name) -> (Identifier | Literal)
   def self.over: (column expression, ?partition: untyped, ?order: untyped, ?frame: untyped) -> Identifier
 
   # A value as an SQL literal, for Dataset#sql and logs.
@@ -335,8 +336,17 @@ module Spinoff
 
     def []: (untyped table) -> Dataset
     def create_table: (column name) { (TableBuilder table) -> void } -> nil
+
+    # Creates what is missing of the table and its indexes.
+    def create_table?: (column name) { (TableBuilder table) -> void } -> nil
     def drop_table: (column name) -> nil
     def add_index: (column table, untyped columns, ?unique: bool, ?name: untyped, ?using: untyped) -> nil
+
+    # SQLite only: each raises ArgumentError on PostgreSQL. without_foreign_keys also does inside a transaction.
+    def user_version: () -> Integer
+    def user_version=: (Integer version) -> untyped
+    def without_foreign_keys: [T] () { () -> T } -> T
+    def foreign_key_violations: () -> Array[row]
 
     # Changes when another connection commits.
     def data_version: () -> Integer
@@ -448,8 +458,8 @@ module Spinoff
     # An EXISTS (SELECT ...) Literal for where or exclude.
     def exists: () -> Literal
 
-    # This query's one value, for another's select. Raises ArgumentError if it has binds.
-    def as: (column name) -> Identifier
+    # This query's one value, for another's select, with the values it binds.
+    def as: (column name) -> (Identifier | Literal)
 
     # count and offset are Integers or nil; untyped because ModelDataset#limit, which
     # Spinel cannot tell apart in a dynamic call, takes them as they come.
@@ -588,6 +598,7 @@ module Spinoff
     def []: (untyped table) -> Dataset
     def run: (String sql) -> nil
     def create_table: (column name) { (TableBuilder table) -> void } -> nil
+    def create_table?: (column name) { (TableBuilder table) -> void } -> nil
     def drop_table: (column name) -> nil
     def rename_table: (column from, column to) -> nil
     def add_column: (column table, column name, untyped type, ?null: bool, ?default: untyped) -> nil

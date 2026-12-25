@@ -281,6 +281,13 @@ module Spinoff
     # The snapshot names the transactions a new query would see, so two equal ones see the same rows.
     def data_version(db) = db.single_value("SELECT hashtextextended(pg_current_snapshot()::text, 0)", [])
 
+    def user_version(_db) = sqlite_only!("user_version")
+    def set_user_version(_db, _version) = sqlite_only!("user_version")
+    def foreign_keys?(_db) = sqlite_only!("without_foreign_keys")
+    def foreign_key_violations(_db) = sqlite_only!("foreign_key_violations")
+    def enforce_foreign_keys(_db, _enforced) = sqlite_only!("without_foreign_keys")
+    def sqlite_only!(name) = raise(ArgumentError, "#{name} needs SQLite")
+
     # The last id any sequence gave this connection, a trigger's included.
     def last_insert_id(db) = db.single_value("SELECT lastval()", [])
 

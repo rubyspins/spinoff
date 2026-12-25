@@ -60,8 +60,9 @@ Inside a class or module with an `SQL` constant of its own, that one wins: write
 
 `join(:owners, item_id: :id)` is `INNER JOIN owners ON owners.item_id = items.id`: each key is
 a column of the joined table, each value a column of the table before it, or of another,
-`{items: :id}`. A constant is SQL without binds, `Spinoff.lit("'Item'")`. `left_join` is the
-same, and `table_alias:` names the joined table (the conditions then need braces).
+`{items: :id}`. A number, `true` or `false` is a value: `join(:seats, room_id: :id, seat: 0)`. A
+String would be a column, so text is an expression, `kind: Spinoff.lit("?", "Item")`. `left_join`
+is the same, and `table_alias:` names the joined table (the conditions then need braces).
 
 Once tables are joined, a Hash names whose column it is, in `where`, `exclude`, `select`,
 `order`, `reverse_order`, `group` and the column readers:
@@ -72,6 +73,18 @@ items.join(:users, {id: :owner_id}, table_alias: :owner)
      .order(owner: :name, items: :id)
      .select(items: :*, owner: {name: :owner_name})   # :*, a column, [columns] or {column => name}
      .all
+```
+
+## Selected values
+
+`as` names a subquery's one value, or an expression, as a column. Both may hold values, bound like
+any other:
+
+```ruby
+sold = Spinoff.from(:sales).where(item_id: Spinoff.qualify(:items, :id), status: "paid")
+              .select(Spinoff.function(:count))
+size = Spinoff.case({(Spinoff[:price] > 500) => "big"}, "small")
+items.select(:id, sold.as(:sold), size.as(:size)).all
 ```
 
 `empty?` and `any?` ask for one row. A query that runs often can be built once: see

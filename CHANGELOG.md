@@ -6,6 +6,17 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `select` takes expressions that hold values, `select(:id, Spinoff.case({{status: "sold"} => 0}, 1).as(:open))`, and
+  a subquery `as(:name)` may hold them too. Both were refused, so a constant had to be written as SQL.
+- `join` takes a number, `true`, `false` or `Spinoff::ARG` as a value, `join(:seats, room_id: :id, seat: 0)`, and an
+  expression with values, `kind: Spinoff.lit("?", "Item")`. A reusable query takes its values in the order of the
+  SQL: `SELECT`, `JOIN`, `WHERE`, `ORDER BY`.
+- `create_table?`, on the database and in a migration: creates what is missing of a table and its indexes.
+- For SQLite: `db.user_version` and `db.user_version = 3`, `db.without_foreign_keys { }`, which has them on again
+  afterwards, and `db.foreign_key_violations`. See [docs/migrations.md](docs/migrations.md#without-the-migrator).
+
 ## [0.12.1] - 2026-12-23
 
 ### Added

@@ -53,6 +53,8 @@ module Spinoff
       @sql = sql
       @binds = binds
     end
+
+    def as(name) = Spinoff.as(self, name)
   end
 
   def self.lit(sql, *binds) = Literal.new(sql, binds)
@@ -517,8 +519,11 @@ module Spinoff
     Expression.new("#{aggregate.sql} FILTER (WHERE #{condition_sql(conditions, binds)})", binds)
   end
 
-  # column AS "name", for select.
-  def self.as(column, name) = Identifier.new("#{quote(column)} AS #{quote(name)}")
+  # column AS "name", for select. An expression keeps its values: as(Spinoff.lit("?", "Pen"), :kind).
+  def self.as(column, name)
+    return Literal.new("#{column.sql} AS #{quote(name)}", column.binds) if column.is_a?(Literal)
+    Identifier.new("#{quote(column)} AS #{quote(name)}")
+  end
 
   # A window expression:
   #   Spinoff.function(:row_number).over(partition: :kind, order: Spinoff.desc(:price))
@@ -581,12 +586,14 @@ module Spinoff
     end
   end
 
-  # Optional rare dataset state (returning, compound FROM, CTEs) kept off hot datasets.
+  # Optional rare dataset state (returning, compound FROM, CTEs, values in SELECT and JOIN) kept off hot datasets.
   class DatasetExtra
-    attr_reader :returning, :from_sql, :from_binds, :ctes, :cte_binds, :lock
+    attr_reader :returning, :from_sql, :from_binds, :ctes, :cte_binds, :lock, :select_binds, :join_binds
 
-    def initialize(returning: nil, from_sql: nil, from_binds: [], ctes: [], cte_binds: [], lock: nil)
+    def initialize(returning: nil, from_sql: nil, from_binds: [], ctes: [], cte_binds: [], lock: nil, select_binds: [], join_binds: [])
       @lock = lock
+      @select_binds = select_binds
+      @join_binds = join_binds
       @returning = returning
       @from_sql = from_sql
       @from_binds = from_binds
@@ -595,8 +602,9 @@ module Spinoff
     end
 
     def with(returning: @returning, from_sql: @from_sql, from_binds: @from_binds, ctes: @ctes, cte_binds: @cte_binds,
-             lock: @lock)
-      DatasetExtra.new(returning: returning, from_sql: from_sql, from_binds: from_binds, ctes: ctes, cte_binds: cte_binds, lock: lock)
+             lock: @lock, select_binds: @select_binds, join_binds: @join_binds)
+      DatasetExtra.new(returning: returning, from_sql: from_sql, from_binds: from_binds, ctes: ctes, cte_binds: cte_binds, lock: lock,
+                       select_binds: select_binds, join_binds: join_binds)
     end
   end
 
@@ -736,6 +744,8 @@ module Spinoff
     # A table, its indexes and constraints without a migration, for scripts and tests:
     #   db.create_table(:items) { |t| t.primary_key :id; t.string :name, null: false }
     def create_table(name, &block) = Schema.new(self).create_table(name, &block)
+    # create_table, for a table that may be there already: it creates what is missing of the table and its indexes.
+    def create_table?(name, &block) = Schema.new(self).create_table?(name, &block)
     def drop_table(name) = Schema.new(self).drop_table(name)
     def add_index(table, columns, unique: false, name: nil, using: nil)
       Schema.new(self).add_index(table, columns, unique: unique, name: name, using: using)
@@ -770,6 +780,36 @@ module Spinoff
     def listen(channels, timeout: nil, loop: false, &block)
       @dialect.listen(self, channels, timeout, loop, block)
     end
+
+    # The version an app keeps in the file for itself (PRAGMA user_version), 0 at first. Migrator has its own table.
+    # SQLite only, as are the foreign key methods below.
+    def user_version = @dialect.user_version(self)
+    def user_version=(version)
+      @dialect.set_user_version(self, version)
+    end
+
+    # Runs the block without the checks of foreign keys, which rebuilding a table needs, and answers its value.
+    # They are on again after it if they were before. SQLite cannot turn them off inside a transaction, so open
+    # it in the block, and look at foreign_key_violations before it commits:
+    #   db.without_foreign_keys do
+    #     db.transaction(immediate: true) do
+    #       ...
+    #       raise "a row refers to nothing" if db.foreign_key_violations.any?
+    #     end
+    #   end
+    def without_foreign_keys
+      raise ArgumentError, "without_foreign_keys has no effect inside a transaction: open it in the block" if in_transaction?
+      enforced = @dialect.foreign_keys?(self)
+      begin
+        @dialect.enforce_foreign_keys(self, false) if enforced
+        yield
+      ensure
+        @dialect.enforce_foreign_keys(self, true) if enforced
+      end
+    end
+
+    # The rows that refer to a row that is not there, each with "table", "rowid", "parent" and "fkid".
+    def foreign_key_violations = @dialect.foreign_key_violations(self)
 
     # Runs SQL without rows (DDL, PRAGMA, several statements).
     def run(sql)
@@ -1546,7 +1586,18 @@ module Spinoff
 
     # Columns of joined tables are written by table:
     #   select(rooms: :*, memberships: [:unread_at], users: {name: :owner})
-    def select(*columns) = copy(columns: Spinoff.expand_columns(columns).map { |c| Spinoff.quote(c) })
+    # An expression may hold values, bound like any other:
+    #   select(:id, Spinoff.case({{status: "sold"} => 0}, 1).as(:open))
+    def select(*columns)
+      binds = []
+      list = Spinoff.expand_columns(columns).map do |column|
+        next Spinoff.quote(column) unless column.is_a?(Literal)
+        binds.concat(column.binds)
+        column.sql
+      end
+      return copy(columns: list) if binds.empty? && (@extra.nil? || @extra.select_binds.empty?)
+      copy(columns: list, extra: (@extra || DatasetExtra.new).with(select_binds: binds))
+    end
 
     # Locks the rows it reads until the transaction ends, so no other can change or lock them:
     #   db.transaction { job = jobs.where(done: false).order(:id).for_update.skip_locked.first ... }
@@ -1586,8 +1637,9 @@ module Spinoff
     # each key is a column of the joined table, each value a column of the table joined
     # before it (or the dataset's own). Qualify columns the tables share:
     #   items.join(:users, id: :user_id).select(items: :*, users: {name: :owner})
-    # A value may name an earlier table, {users: :id}, or be SQL without binds, for a
-    # constant: {kind: Spinoff.lit("'Message'")}. table_alias: names the joined table, as
+    # A value may name an earlier table, {users: :id}, or be a number, true, false or ARG,
+    # which binds: {seat: 0}. A Symbol or String is a column, so text is an expression:
+    # {kind: Spinoff.lit("?", "Message")}. table_alias: names the joined table, as
     # join(:users, {id: :author_id}, table_alias: :author). options is a positional Hash, as
     # in Sequel, so that braceless conditions stay conditions.
     def join(table, conditions, options = {}) = joined("INNER JOIN", table, conditions, options)
@@ -1637,10 +1689,9 @@ module Spinoff
     # This query's one value as a column of another's select:
     #   likes = Spinoff.from(:likes).where(post_id: Spinoff.qualify(:posts, :id)).select(Spinoff.function(:count))
     #   posts.select(:id, likes.as(:like_count))
-    # select binds no values, so compare with columns and Spinoff.lit constants here.
     def as(name)
-      raise ArgumentError, "a subquery in select takes no bound values: write them with Spinoff.lit" unless query_binds.empty?
-      Identifier.new("(#{select_sql}) AS #{Spinoff.quote(name)}")
+      sql = "(#{select_sql}) AS #{Spinoff.quote(name)}"
+      query_binds.empty? ? Identifier.new(sql) : Literal.new(sql, query_binds.dup)
     end
 
     def limit(count, offset = nil) = copy(limit: count, offset: offset || @offset)
@@ -1793,7 +1844,10 @@ module Spinoff
     def count = db.single_value("SELECT count(*) FROM (#{select_sql}) AS \"_spinoff\"", query_binds).to_i
 
     # The value of one column in the first row.
-    def get(column) = db.single_value(select(column).limit(1).select_sql, query_binds)
+    def get(column)
+      scope = select(column).limit(1)
+      db.single_value(scope.select_sql, scope.query_binds)
+    end
 
     # Aggregates over the rows this dataset selects: nil when there are none.
     def max(column) = aggregate("max", column)
@@ -1823,14 +1877,17 @@ module Spinoff
 
     # The SQL that empty? and any? run: SELECT 1 ... LIMIT 1 on the dataset's own tables, or
     # around the whole query where its rows are not those of its WHERE (group, having, limit,
-    # offset, union, CTE, or a selected function, which may be an aggregate).
+    # offset, union, CTE, a selected value, or a selected function, which may be an aggregate).
     def exists_sql
       return "SELECT 1 FROM (#{select_sql}) AS \"_spinoff\" LIMIT 1" unless plain_rows?
       "SELECT 1 FROM #{Spinoff.quote(@table)}#{@joins.join}#{where_clause} LIMIT 1"
     end
 
     # The values of exists_sql's placeholders.
-    def exists_binds = plain_rows? ? @binds : query_binds
+    def exists_binds
+      return query_binds unless plain_rows?
+      @extra.nil? ? @binds : @extra.join_binds + @binds
+    end
 
     # An upsert for the next insert (SQLite ON CONFLICT):
     #   insert_conflict                                   # DO NOTHING
@@ -2011,12 +2068,13 @@ module Spinoff
       JsonQuery.new(query, names, root)
     end
 
-    # The binds of the SELECT: CTE's, FROM's, WHERE's, HAVING's, then ORDER BY's.
+    # The binds of the SELECT, in the order of its placeholders: CTE's, the columns', FROM's, the joins',
+    # WHERE's, HAVING's, then ORDER BY's.
     def query_binds
       if @extra.nil?
         @having_binds.empty? && @order_binds.empty? ? @binds : @binds + @having_binds + @order_binds
       else
-        @extra.cte_binds + @extra.from_binds + @binds + @having_binds + @order_binds
+        @extra.cte_binds + @extra.select_binds + @extra.from_binds + @extra.join_binds + @binds + @having_binds + @order_binds
       end
     end
 
@@ -2076,7 +2134,7 @@ module Spinoff
 
     def plain_rows?
       return false unless @groups.empty? && @having.empty? && @limit.nil? && @offset.nil?
-      return false if @extra && !(@extra.from_sql.nil? && @extra.ctes.empty?)
+      return false if @extra && !(@extra.from_sql.nil? && @extra.ctes.empty? && @extra.select_binds.empty?)
       @columns.none? { |column| column.include?("(") }
     end
 
@@ -2118,22 +2176,28 @@ module Spinoff
       unknown = options.keys - [:table_alias]
       raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
       name = options[:table_alias] || table
+      binds = []
       on = conditions.map do |column, other|
         joined_column = column.is_a?(Identifier) ? column.sql : Spinoff.qualify(name, column).sql
-        "#{joined_column} = #{join_value_sql(other)}"
+        "#{joined_column} = #{join_value_sql(other, binds)}"
       end
       target = options[:table_alias] ? "#{Spinoff.quote(table)} AS #{Spinoff.quote(name)}" : Spinoff.quote(table)
       join = " #{kind} #{target} ON (#{on.empty? ? "1 = 1" : on.join(" AND ")})"
-      copy(joins: @joins + [join], last_table: Spinoff.table_name(name))
+      base = @extra
+      base = (base || DatasetExtra.new).with(join_binds: (base ? base.join_binds : []) + binds) unless binds.empty?
+      copy(joins: @joins + [join], last_table: Spinoff.table_name(name), extra: base)
     end
 
-    # The right side of a join condition: a column of the table before, or as written.
-    def join_value_sql(value)
+    # The right side of a join condition: a column of the table before, an expression or a value.
+    def join_value_sql(value, binds)
       case value
       when Identifier then value.sql
       when Literal
-        raise ArgumentError, "a join condition takes no binds: put #{value.sql} in where" unless value.binds.empty?
+        binds.concat(value.binds)
         value.sql
+      when Numeric, true, false, Arg
+        binds << value
+        "?"
       when Hash then value.map { |table, column| Spinoff.qualify(table, column).sql }.join
       else Spinoff.qualify(@last_table, value).sql
       end
