@@ -20,11 +20,15 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   and `find_each`.
 - `Model.from` and `ModelDataset#query` (`Spinoff::ModelQuery`) for prebuilt reusable model queries with single-pass
   hydration, plus `Spinoff::Arg#<=>` so `Spinoff::ARG..`, `..Spinoff::ARG` and `Spinoff::ARG..Spinoff::ARG` work in ranges.
+- RBS signatures in `sig/spinoff.rbs` for `Spinoff::Model` (instance methods), `ModelDataset`, `ModelQuery`,
+  `ModelWhereChain`, `Errors` and model exceptions.
 
 ### Changed
 
-- Cached per-statement column names, avoided redundant statement resets and LRU re-insertions on repeated hits, cached
-  `Model` join clauses and qualified columns, and streamlined `Model.load` with lazy `@errors`/`@changed`/`@related`.
+- Cached per-statement column names and column-index maps, backed loaded `Spinoff::Model` records with flat value
+  arrays to avoid per-row Hash allocation, avoided redundant statement resets and LRU re-insertions on repeated hits,
+  cached `Model` join clauses and qualified columns, replaced hot `Dataset#copy` calls with direct construction, and
+  streamlined `Model.load` with lazy `@errors`/`@changed`/`@related`.
 
 ## [0.13.0] - 2026-12-25
 

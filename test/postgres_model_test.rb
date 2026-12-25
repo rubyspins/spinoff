@@ -171,4 +171,41 @@ class PostgresModelTest < Minitest::Test
     assert_includes problems, "PostgresModelTest::PgDrift: pg_m_authors.name may not be null"
     assert_includes problems, "PostgresModelTest::PgDrift: pg_m_authors has no column ghost"
   end
+
+  def test_joins_where_chain_finders_and_model_query_on_postgres
+    soseki = PgAuthor.create(code: "soseki", name: "Natsume Soseki")
+    dazai = PgAuthor.create(code: "dazai", name: "Osamu Dazai")
+    orphan = PgAuthor.create(code: "orphan", name: "No Books")
+
+    b1 = PgBook.create(title: "Botchan", author_code: soseki.code, sold: true, pages: 200)
+    b2 = PgBook.create(title: "Kokoro", author_code: soseki.code, sold: true, pages: 320)
+    PgBook.create(title: "No Longer Human", author_code: dazai.code, sold: false, pages: 180)
+
+    joined = PgBook
+      .joins(:author)
+      .where(sold: true, pages: 150..)
+      .where(pg_m_authors: { code: "soseki" })
+      .distinct
+      .order(pages: :desc)
+      .limit(10)
+      .all
+    assert_equal [b2.id, b1.id], joined.map(&:id)
+
+    assert_equal [orphan.code], PgAuthor.where.missing(:books).order(code: :asc).pluck(:code)
+    assert_equal [dazai.code, soseki.code], PgAuthor.where.associated(:books).distinct.order(code: :asc).pluck(:code)
+    assert_equal [dazai.code], PgAuthor.where.not(code: %w[soseki orphan]).ids
+    assert_equal "Osamu Dazai", PgAuthor.find_sole_by(code: "dazai").name
+    assert_equal "Kokoro", PgBook.order(pages: :desc).pick(:title)
+
+    query = PgBook.from
+      .joins(:author)
+      .where(sold: true, pages: Spinoff::ARG..)
+      .where(pg_m_authors: { code: Spinoff::ARG })
+      .distinct
+      .order(pages: :desc)
+      .limit(10)
+      .query
+    assert_equal [b2.id], query.all(@db, 250, "soseki").map(&:id)
+    assert_equal b2.id, query.first(@db, 250, "soseki").id
+  end
 end
