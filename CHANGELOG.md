@@ -6,6 +6,13 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-25
+
+### Changed
+
+- Models and typed date columns build with Spinel's bundled sqlite3 package too (`-D SPINOFF_BUNDLED_SQLITE`),
+  on rubyspins/spinel `7783a8c658` or later, which CI now uses.
+
 ## [0.13.0] - 2026-12-25
 
 ### Added

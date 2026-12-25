@@ -31,7 +31,7 @@ if [[ $mode == rbs ]]; then
 elif [[ ${1:-} == --bundled-sqlite ]]; then
   mode=bundled
   flags+=(-D SPINOFF_BUNDLED_SQLITE)
-  probes=(probe contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries sql_alias data_version schema_dump statement_cache)
+  probes=(probe models date_columns model_queries contention connections with_uri busy_reset recovery nested_reads transactions observer returning queries sql_alias data_version schema_dump statement_cache)
   out=build/bundled
   shift
 elif [[ ${1:-} == --postgres ]]; then
