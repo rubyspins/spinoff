@@ -56,8 +56,8 @@ RECENT = Order.from
   .limit(10)
   .query
 
-RECENT.all(db, since)    # Array of Order records
-RECENT.first(db, since)  # first Order or nil
+RECENT.all(db, SpinSpan[90].days.ago)    # Array of Order records (using spin-span, or any Time)
+RECENT.first(db, SpinSpan[90].days.ago)  # first Order or nil
 ```
 
 `each`, `count`, `any?`, `empty?` and `includes`/`eager` work on `ModelQuery` too.

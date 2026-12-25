@@ -145,7 +145,7 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - Operations: `create_table`, `add_column`, `set_column_not_null`, `add_index`, `run`,
   and `table.date`.
 
-### Models (`spinoff/model`): stable on CRuby and native FFI only
+### Models (`spinoff/model`): stable on all three runtimes (bundled needs Spinel `7783a8c658`+)
 
 - `column` with the types `:integer`, `:string`, `:text`, `:boolean`, `:float`, `:date`,
   `:datetime` and `:json`; `timestamps`; `enum`; `optimistic_locking` (`Spinoff::StaleObject`);
@@ -159,7 +159,6 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - Hooks: `before_validation`, `before_create`, `before_save`, `after_create`,
   `after_update`, `after_save`, `before_destroy`, `after_destroy`.
 - `Model.problems` lists columns missing from the database.
-- **Not supported on the bundled driver**; see above.
 
 ### Conversions for model attributes
 

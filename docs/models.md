@@ -52,18 +52,35 @@ book.author, book.reviews, book.reviews_dataset.count
 ```
 
 Associations can also be declared with ActiveRecord names (`belongs_to`, `has_many`, `has_one`),
-which infer `class_name` and `foreign_key` from the name, and joined directly on the model:
+which infer `class_name` and `foreign_key` from the name, and joined directly on the model.
+Pair with [`spin-span`](https://github.com/rubyspins/spin-span) (`include SpinSpan` / `SpinSpan[90].days.ago`)
+for readable time ranges without monkey-patching `Integer`:
 
 ```ruby
-Order
-  .joins(:customer, line_items: :product)
-  .where(status: "paid", placed_at: since..)
-  .where(customers: { country: "DK" })
-  .where(products: { category: "Books" })
-  .distinct
-  .order(placed_at: :desc)
-  .limit(10)
-  .all
+require "spin_span"
+
+class Order < Record
+  extend SpinSpan
+
+  table :orders
+  column :id, :integer
+  column :customer_id, :integer, null: false
+  column :status, :string, null: false
+  column :placed_at, :datetime, null: false
+
+  belongs_to :customer
+  has_many :line_items
+
+  def self.recent_danish_books
+    joins(:customer, line_items: :product)
+      .where(status: "paid", placed_at: about(90).days.ago..)
+      .where(customers: { country: "DK" })
+      .where(products: { category: "Books" })
+      .distinct
+      .order(placed_at: :desc)
+      .limit(10)
+  end
+end
 ```
 
 `left_joins` (`left_outer_joins`), `where.associated`, `where.missing`, `excluding`, `pick`,

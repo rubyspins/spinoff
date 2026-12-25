@@ -9,7 +9,7 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | Schema inferred at boot | Declare `table :orders` and `column :name, :type` explicitly; check drift with `Spinoff::Model.problems` |
 | `Order.joins(:customer, line_items: :product)` | Same (selects `"orders".*` and qualifies bare model columns automatically) |
 | `Order.left_joins(:line_items)` / `left_outer_joins` | Same |
-| `Order.where(status: "paid", placed_at: since..)` | Same (plain Ruby `Time.now.utc - 90 * 86_400` instead of `90.days.ago`) |
+| `Order.where(status: "paid", placed_at: 90.days.ago..)` | `Order.where(status: "paid", placed_at: about(90).days.ago..)` composed with [`spin-span`](https://github.com/rubyspins/spin-span) (`include SpinSpan` or `SpinSpan[90].days.ago`, no monkey patches) |
 | `Order.where(customers: { country: "DK" })` | Same |
 | `Order.where.not(...)`, `where.associated(:line_items)`, `where.missing(:line_items)` | Same |
 | `Order.distinct.order(placed_at: :desc).limit(10)` | Same (call `.all` or `.to_a` to run) |
@@ -20,5 +20,6 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | `scope :paid, -> { where(status: "paid") }` | Class method: `def self.paid = where(status: "paid")` |
 | Prebuilt reusable query (hot paths) | `Order.from.joins(...)...where(placed_at: Spinoff::ARG..).query` ([docs/queries.md](queries.md#model-queries)) |
 
-Left out on purpose: `Arel`, dynamic `find_by_*` methods, `ActiveSupport` core extensions
-(`90.days.ago`), STI, polymorphic associations, `default_scope`, and nested attributes.
+Left out on purpose: `Arel`, dynamic `find_by_*` methods, `ActiveSupport` monkey patches on
+core classes (use `spin-span`'s `about(90).days.ago` instead of `90.days.ago`), STI, polymorphic
+associations, `default_scope`, and nested attributes.

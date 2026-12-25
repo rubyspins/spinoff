@@ -15,6 +15,15 @@ module ModelJoinsFixtures
     column :country, :string, null: false
     column :status, :string, null: false, default: "active" # intentionally shares name with orders.status
     has_many :orders
+    has_one :profile
+  end
+
+  class Profile < Base
+    table :profiles
+    column :id, :integer
+    column :customer_id, :integer, null: false
+    column :tier, :string, null: false
+    belongs_to :customer
   end
 
   class Product < Base
@@ -61,6 +70,7 @@ end
 MODEL_JOINS_CLASSES = [
   ModelJoinsFixtures::Base,
   ModelJoinsFixtures::Customer,
+  ModelJoinsFixtures::Profile,
   ModelJoinsFixtures::Product,
   ModelJoinsFixtures::LineItem,
   ModelJoinsFixtures::Tag,
@@ -79,6 +89,11 @@ class ModelJoinsTest < Minitest::Test
         name TEXT NOT NULL,
         country TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'active'
+      );
+      CREATE TABLE profiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL REFERENCES customers(id),
+        tier TEXT NOT NULL
       );
       CREATE TABLE products (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -249,5 +264,12 @@ class ModelJoinsTest < Minitest::Test
     seen = []
     ModelJoinsFixtures::Order.find_each(batch_size: 2) { |o| seen << o.id }
     assert_equal ModelJoinsFixtures::Order.order(id: :asc).ids, seen
+  end
+
+  def test_has_one_association_and_join
+    profile = ModelJoinsFixtures::Profile.create(customer_id: @dk.id, tier: "gold")
+    assert_equal profile.id, @dk.profile.id
+    assert_nil @us.profile
+    assert_equal [@dk.id], ModelJoinsFixtures::Customer.joins(:profile).where(profiles: { tier: "gold" }).ids
   end
 end
