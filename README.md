@@ -49,9 +49,10 @@ the differences from SQLite).
 
 The gem ships RBS signatures in `sig/spinoff.rbs` for the stable surface of
 [docs/contract.md](docs/contract.md): the SQLite connection and its statements, `Database`,
-`Dataset`, the expression helpers, the errors, migrations and the schema builder.
-`Spinoff::Model` and the PostgreSQL driver have none yet. Editors and type checkers that
-read RBS pick them up from the installed gem, and `rbs -I sig validate` checks them.
+`Dataset`, the expression helpers, the errors, migrations, the schema builder and
+`Spinoff::Model` (`ModelDataset`, `ModelQuery`). The PostgreSQL driver has none yet.
+Editors and type checkers that read RBS pick them up from the installed gem, and
+`rbs -I sig validate` checks them.
 
 Spinel can take them too. It trusts a signature and emits native code from it, so pass
 `--strict-rbs` with it, which refuses a build where the code contradicts or silently
