@@ -20,6 +20,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   and `find_each`.
 - `Model.from` and `ModelDataset#query` (`Spinoff::ModelQuery`) for prebuilt reusable model queries with single-pass
   hydration, plus `Spinoff::Arg#<=>` so `Spinoff::ARG..`, `..Spinoff::ARG` and `Spinoff::ARG..Spinoff::ARG` work in ranges.
+- Model hooks that run once the outermost transaction commits, and never after a rollback: `after_create_commit`,
+  `after_update_commit`, `after_destroy_commit` and `after_commit`.
 - RBS signatures in `sig/spinoff.rbs` for `Spinoff::Model` (instance methods), `ModelDataset`, `ModelQuery`,
   `ModelWhereChain`, `Errors` and model exceptions.
 
@@ -29,6 +31,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   arrays to avoid per-row Hash allocation, avoided redundant statement resets and LRU re-insertions on repeated hits,
   cached `Model` join clauses and qualified columns, replaced hot `Dataset#copy` calls with direct construction, and
   streamlined `Model.load` with lazy `@errors`/`@changed`/`@related`.
+
+### Fixed
+
+- `valid?` on a new model with `timestamps` no longer reports `null: false` `created_at` and `updated_at` as missing:
+  `save` fills them.
 
 ## [0.13.1] - 2026-12-25
 

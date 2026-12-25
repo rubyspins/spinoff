@@ -19,6 +19,7 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | `find_each(batch_size: 1000)` | Same (keyset-paged by primary key, never `OFFSET`) |
 | `scope :paid, -> { where(status: "paid") }` | Class method: `def self.paid = where(status: "paid")` |
 | Prebuilt reusable query (hot paths) | `Order.from.joins(...)...where(placed_at: Spinoff::ARG..).query` ([docs/queries.md](queries.md#model-queries)) |
+| `after_create_commit :notify`, and the update, destroy and plain `after_commit` ones | Methods of the same names to override, run once the outermost transaction commits |
 
 Left out on purpose: `Arel`, dynamic `find_by_*` methods, `ActiveSupport` monkey patches on
 core classes (use `spin-span`'s `about(90).days.ago` instead of `90.days.ago`), STI, polymorphic

@@ -107,6 +107,10 @@ Hooks are methods to override: `before_validation`, `before_create`, `before_sav
 `after_update`, `after_save`, `before_destroy`, `after_destroy`. They run in the save's
 transaction, so raising in one undoes the write.
 
+`after_create_commit`, `after_update_commit`, `after_destroy_commit`, then `after_commit`, run once the
+outermost transaction commits, and never after a rollback. Use them to notify others: the row is already
+written, so raising in one reaches the caller but undoes nothing.
+
 `primary_key :code` names another key column, `primary_key :list_id, :word_id` a composite one:
 `ListItem[list_id, word_id]`.
 

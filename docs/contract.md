@@ -157,7 +157,9 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - `save` raises `ValidationFailed`. A database constraint error passes through unchanged,
   for example `UniqueConstraintViolation`.
 - Hooks: `before_validation`, `before_create`, `before_save`, `after_create`,
-  `after_update`, `after_save`, `before_destroy`, `after_destroy`.
+  `after_update`, `after_save`, `before_destroy`, `after_destroy`, inside the transaction;
+  `after_create_commit`, `after_update_commit`, `after_destroy_commit` and `after_commit` after the
+  outermost one commits.
 - `Model.problems` lists columns missing from the database.
 
 ### Conversions for model attributes

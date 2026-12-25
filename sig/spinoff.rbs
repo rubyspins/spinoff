@@ -396,7 +396,7 @@ module Spinoff
 
   # The class of ARG, which stands for a value a Query is given when it runs.
   class Arg
-    def <=>: (untyped other) -> Integer
+    def <=>: (untyped other) -> untyped
   end
 
   ARG: Arg

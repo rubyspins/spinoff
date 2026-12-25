@@ -229,4 +229,37 @@ show "ar_chain", [
   Customer.exists?(country: "DK")
 ]
 
+# Commit hooks: after the outermost transaction, never after a rollback; and valid? before touch.
+MQ_DB.run("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, " \
+          "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+MQ_EVENTS = []
+
+class MqNote < MqBase
+  table :notes
+  column :id, :integer
+  column :title, :string, null: false
+  column :created_at, :datetime, null: false
+  column :updated_at, :datetime, null: false
+  timestamps
+
+  def after_create_commit = log("create")
+  def after_update_commit = log("update")
+  def after_destroy_commit = log("destroy")
+  def after_commit = log("commit")
+  def log(event) = MQ_EVENTS << "#{event} #{id} #{title} #{MQ_DB.in_transaction?}"
+end
+
+note = MqNote.new(title: "one")
+show "valid_before_touch", note.valid?
+MQ_DB.transaction do
+  note.save
+  MqNote.create(title: "two")
+  MQ_EVENTS << "still inside"
+end
+MQ_DB.transaction(rollback: true) { note.update(title: "undone") }
+note.refresh
+note.update(title: "three")
+note.destroy
+show "commit_hooks", MQ_EVENTS
+
 MQ_DB.close
