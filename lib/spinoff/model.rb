@@ -809,9 +809,7 @@ module Spinoff
 
     # The record of a row read from the table.
     def self.load(row)
-      record = new
-      record.adopt(row)
-      record
+      new(row, true)
     end
 
     # Ruby values as they are stored, for a write that goes past the records.
@@ -900,18 +898,26 @@ module Spinoff
     end
 
     # A record that is not saved yet, with the defaults of its columns.
-    def initialize(values = {})
+    def initialize(values = nil, loaded = false)
+      if loaded
+        @new = false
+        @stored = values
+        @changed = nil
+        @related = nil
+        @errors = nil
+        return
+      end
       @new = true
       @stored = {}
       @changed = []
-      @related = {}
-      @errors = Errors.new
+      @related = nil
+      @errors = nil
       self.class.columns.each { |name, column| @stored[name] = column.dump(column.default) unless column.default.nil? }
       @changed = @stored.keys
-      set(values)
+      set(values) unless values.nil?
     end
 
-    attr_reader :errors
+    def errors = (@errors ||= Errors.new)
 
     def new? = @new
 
@@ -955,8 +961,8 @@ module Spinoff
       save
     end
 
-    def changed? = !@changed.empty?
-    def changed_columns = @changed.map { |name| name.to_sym }
+    def changed? = !@changed.nil? && !@changed.empty?
+    def changed_columns = @changed.nil? ? [] : @changed.map { |name| name.to_sym }
 
     # The app's rules: add to errors. The columns' own (present, type, length) come first.
     def validate = nil
@@ -1040,12 +1046,12 @@ module Spinoff
     # For Model: takes a row as read, and what an eager load found.
     def adopt(row)
       @stored = row
-      @changed = []
-      @related = {}
+      @changed = nil
+      @related = nil
       @new = false
     end
 
-    def remember(name, found) = @related[name] = found
+    def remember(name, found) = ((@related ||= {})[name] = found)
 
     private
 
@@ -1063,8 +1069,8 @@ module Spinoff
       stored = self.class.dump_column(name, value)
       return if @stored.key?(name) && col.same?(@stored[name], stored)
       @stored[name] = stored
-      @changed |= [name]
-      @related = {}
+      @changed = (@changed || []) | [name]
+      @related = nil
     end
 
     # created_at and updated_at, when the class keeps them.
@@ -1072,7 +1078,7 @@ module Spinoff
       return unless self.class.timestamps? && (@new || changed?)
       now = Time.now
       write("created_at", now) if @new && @stored["created_at"].nil?
-      write("updated_at", now) if self.class.columns.key?("updated_at") && !@changed.include?("updated_at")
+      write("updated_at", now) if self.class.columns.key?("updated_at") && !(@changed && @changed.include?("updated_at"))
     end
 
     def insert_row
@@ -1085,7 +1091,7 @@ module Spinoff
     end
 
     def update_row
-      return if @changed.empty?
+      return if @changed.nil? || @changed.empty?
       values = {}
       @changed.each { |name| values[name] = @stored[name] }
       lock_col = self.class.lock_column
@@ -1101,7 +1107,7 @@ module Spinoff
         raise NoExistingObject, "#{self.class.name} #{pk.inspect} is gone"
       end
       literal = values.values.any? { |value| value.is_a?(Literal) }
-      literal ? refresh : @changed = []
+      literal ? refresh : @changed = nil
     end
 
     def delete_row
@@ -1117,7 +1123,7 @@ module Spinoff
     end
 
     def related(name)
-      return @related[name] if @related.key?(name)
+      return @related[name] if @related && @related.key?(name)
       self.class.load_association([self], name)
       @related[name]
     end

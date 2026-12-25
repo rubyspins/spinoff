@@ -28,11 +28,11 @@ class ResetAfterErrorTest < Minitest::Test
 
   def test_write_resets_a_statement_that_raised
     assert_raises(Spinoff::DatabaseBusy) { @db.write("INSERT INTO t VALUES (1)", []) }
-    assert_equal 2, @connection.statement.resets # before binding, and after the error
+    assert_equal 1, @connection.statement.resets # reset on release after the error
   end
 
   def test_single_value_resets_a_statement_that_raised
     assert_raises(Spinoff::DatabaseBusy) { @db.single_value("SELECT 1", []) }
-    assert_equal 2, @connection.statement.resets
+    assert_equal 1, @connection.statement.resets
   end
 end

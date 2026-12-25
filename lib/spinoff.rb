@@ -697,6 +697,8 @@ module Spinoff
       @commit_hooks = []
       @rollback_hooks = []
       @statements = {}
+      @statement_columns = {}
+      @last_sql = nil
       @leased = {} # SQL text whose cached statement a running query is still stepping
       @observer = nil
       @observer_errors = 0
@@ -757,8 +759,10 @@ module Spinoff
       keys.each do |sql|
         next if @leased[sql]
         st = @statements.delete(sql)
+        @statement_columns.delete(sql)
         st.close if close_handles && st
       end
+      @last_sql = nil
       nil
     end
 
@@ -850,6 +854,7 @@ module Spinoff
       if sink.nil?
         begin
           @connection.exec(sql)
+          @statement_columns.clear
           @dialect.on_run(self, sql)
         rescue Exception => e # rubocop:disable Lint/RescueException
           @dialect.after_error(self, e)
@@ -857,11 +862,12 @@ module Spinoff
         end
         return nil
       end
-      key = sql.dup
+      key = sql.frozen? ? sql : sql.dup
       notify_query_start(sink, key, "unknown")
       outcome = "ok"
       begin
         @connection.exec(key)
+        @statement_columns.clear
         @dialect.on_run(self, key)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
@@ -1043,6 +1049,8 @@ module Spinoff
       raise @dialect.error_class, "close called while a query is running" unless @leased.empty?
       @statements.each_value { |st| st.close }
       @statements.clear
+      @statement_columns.clear
+      @last_sql = nil
       @statement_ids.clear
       @statement_ops.clear
       @connection.close
@@ -1051,7 +1059,7 @@ module Spinoff
 
     # Each row of sql with binds, as an Array of its values in SELECT order.
     def each_values(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = 0
@@ -1059,7 +1067,7 @@ module Spinoff
       begin
         while st.step
           rows += 1
-          yield_row(sink, (0...st.column_count).map { |i| value_at(st, i) }) { |values| yield values }
+          yield_row(sink, row_values(st)) { |values| yield values }
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
@@ -1073,7 +1081,7 @@ module Spinoff
 
     # Each row of sql with binds, as a Hash keyed by column name.
     def each_row(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       names = nil
@@ -1081,7 +1089,7 @@ module Spinoff
       outcome = "ok"
       begin
         while st.step
-          names ||= column_names(st)
+          names ||= cached_column_names(sql, st)
           rows += 1
           yield_row(sink, row_hash(st, names)) { |row| yield row }
         end
@@ -1100,7 +1108,7 @@ module Spinoff
     # into the SQL text. It holds the whole result in memory: use each_row to stream a
     # large one, and a dataset (db[:table].where(...).all) when the query fits one.
     def fetch_all(sql, binds = [])
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       names = nil
@@ -1108,7 +1116,7 @@ module Spinoff
       outcome = "ok"
       begin
         while st.step
-          names ||= column_names(st)
+          names ||= cached_column_names(sql, st)
           rows << row_hash(st, names)
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
@@ -1124,13 +1132,13 @@ module Spinoff
     # Every row of sql with binds, in order, as an Array of value Arrays. Used by Dataset
     # column readers so materializing reads emit one query span without per-row callback phases.
     def fetch_values(sql, binds = [])
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = []
       outcome = "ok"
       begin
-        rows << (0...st.column_count).map { |i| value_at(st, i) } while st.step
+        rows << row_values(st) while st.step
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         @dialect.after_error(self, e)
@@ -1143,7 +1151,7 @@ module Spinoff
 
     # The first column of the first row, or nil.
     def single_value(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = 0
@@ -1190,7 +1198,7 @@ module Spinoff
     end
 
     def write_statement(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = -1
@@ -1477,12 +1485,20 @@ module Spinoff
     def acquire(sql)
       @dialect.prepare_for_query(self)
       return @connection.prepare(@dialect.translate_sql(sql)) if @leased[sql]
+      if sql == @last_sql
+        st = @statements[sql]
+        unless st.nil?
+          @leased[sql] = true
+          return st
+        end
+      end
       st = @statements.delete(sql)
-      st = @connection.prepare(@dialect.translate_sql(sql)) if st.nil?
+      missed = st.nil?
+      st = @connection.prepare(@dialect.translate_sql(sql)) if missed
       @statements[sql] = st
-      st.reset
+      @last_sql = sql
       @leased[sql] = true
-      evict_statements
+      evict_statements if missed
       st
     end
 
@@ -1498,6 +1514,8 @@ module Spinoff
           break
         end
         return nil if victim.nil?
+        @last_sql = nil if victim == @last_sql
+        @statement_columns.delete(victim)
         @statements.delete(victim).close
       end
       nil
@@ -1540,11 +1558,46 @@ module Spinoff
       end
     end
 
-    def column_names(st) = (0...st.column_count).map { |i| st.column_name(i) }
+    def column_names(st)
+      count = st.column_count
+      names = Array.new(count)
+      i = 0
+      while i < count
+        names[i] = st.column_name(i).freeze
+        i += 1
+      end
+      names.freeze
+    end
+
+    def cached_column_names(sql, st)
+      cached = @statement_columns[sql]
+      return cached if !cached.nil? && cached.length == st.column_count
+      names = column_names(st)
+      @statement_columns[sql] = names if @statements[sql] == st
+      names
+    end
+
+    def row_values(st)
+      count = st.column_count
+      values = Array.new(count)
+      dialect = @dialect
+      i = 0
+      while i < count
+        values[i] = dialect.read_value(st, i)
+        i += 1
+      end
+      values
+    end
 
     def row_hash(st, names)
       row = {}
-      names.each_with_index { |name, i| row[name] = value_at(st, i) }
+      dialect = @dialect
+      i = 0
+      n = names.length
+      while i < n
+        row[names[i]] = dialect.read_value(st, i)
+        i += 1
+      end
       row
     end
 
@@ -1563,10 +1616,12 @@ module Spinoff
 
     # The index is counted here, so it stays an Integer however binds is typed (sig/spinoff.rbs).
     def bind(st, binds)
-      index = 0
-      binds.each do |value|
-        index += 1
-        @dialect.bind_value(st, index, value)
+      i = 0
+      n = binds.length
+      dialect = @dialect
+      while i < n
+        dialect.bind_value(st, i + 1, binds[i])
+        i += 1
       end
       nil
     end
