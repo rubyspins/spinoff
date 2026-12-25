@@ -200,7 +200,7 @@ module Spinoff
     qualified
   end
 
-  # select's and order's arguments with each {table => columns} Hash written out: a column, an
+  # select's arguments with each {table => columns} Hash written out: a column, an
   # Array of them, :* for all, or {column => name} to rename.
   def self.expand_columns(list)
     return list unless list.any? { |item| item.is_a?(Hash) }
@@ -214,6 +214,38 @@ module Spinoff
       when Hash then columns.map { |column, name| as(qualify(table, column), name) }
       when Array then columns.map { |column| qualify(table, column) }
       else [qualify(table, columns)]
+      end
+    end
+  end
+
+  # order's arguments: columns, Order, Literal, direction Hashes ({placed_at: :desc}),
+  # table-qualified direction Hashes ({orders: {placed_at: :desc}}), or {table => columns}.
+  def self.expand_order(list)
+    return list unless list.any? { |item| item.is_a?(Hash) }
+    list.flat_map { |item| item.is_a?(Hash) ? order_hash_items(item) : [item] }
+  end
+
+  def self.order_direction(value)
+    return :asc if value == :asc || (value.is_a?(String) && value.downcase == "asc")
+    return :desc if value == :desc || (value.is_a?(String) && value.downcase == "desc")
+    nil
+  end
+
+  def self.order_hash_items(hash)
+    hash.flat_map do |key, value|
+      dir = order_direction(value)
+      if !dir.nil?
+        [Order.new(key, dir == :desc)]
+      elsif value.is_a?(Hash)
+        value.map do |column, nested_dir|
+          d = order_direction(nested_dir)
+          raise ArgumentError, "unknown order direction: #{nested_dir.inspect}" if d.nil?
+          Order.new(qualify(key, column), d == :desc)
+        end
+      elsif value.is_a?(Array)
+        value.map { |column| qualify(key, column) }
+      else
+        [qualify(key, value)]
       end
     end
   end
@@ -1544,6 +1576,15 @@ module Spinoff
     end
   end
 
+  # Returned by Dataset#where with no arguments: dataset.where.not(status: "draft").
+  class WhereChain
+    def initialize(dataset)
+      @dataset = dataset
+    end
+
+    def not(conditions) = @dataset.exclude(conditions)
+  end
+
   # A query on one table. Every method that narrows it returns a new Dataset.
   class Dataset
     attr_reader :table
@@ -1575,8 +1616,9 @@ module Spinoff
     # where(price: 100..200), where(day: from...to), where(price: 100..),
     # where(id: tagged.select(:product_id)) is IN (SELECT ...),
     # where("price > ? AND price < ?", 100, 200), where(Spinoff.like(:name, "pen%")),
-    # where(Spinoff.or({status: "sold"}, {price: 0}))
+    # where(Spinoff.or({status: "sold"}, {price: 0})), or where.not(status: "draft").
     def where(conditions = nil, *args)
+      return WhereChain.new(self) if conditions.nil? && args.empty?
       return where_sql(conditions, args) if conditions.is_a?(String)
       filtered(conditions, false)
     end
@@ -1617,10 +1659,11 @@ module Spinoff
     # SELECT DISTINCT: select(:status).distinct.
     def distinct = copy(distinct: true)
 
-    # order(:name), order(:name, Spinoff.desc(:price)), order(rooms: :name),
+    # order(:name), order(:name, Spinoff.desc(:price)), order(placed_at: :desc),
+    # order(orders: {placed_at: :desc}), order(rooms: :name),
     # order(Spinoff.lit("length(\"name\")")). Replaces any earlier order.
     def order(*columns)
-      columns = Spinoff.expand_columns(columns)
+      columns = Spinoff.expand_order(columns)
       binds = []
       orders = columns.map do |c|
         if c.is_a?(Literal)
@@ -1632,6 +1675,9 @@ module Spinoff
       end
       copy(orders: orders, order_binds: binds, order_items: columns)
     end
+
+    # Alias of order, for ActiveRecord-style call sites.
+    def reorder(*columns) = order(*columns)
 
     # join(:users, id: :user_id) is INNER JOIN "users" ON ("users"."id" = "items"."user_id"):
     # each key is a column of the joined table, each value a column of the table joined
@@ -1700,6 +1746,8 @@ module Spinoff
     def all
       db.fetch_all(select_sql, query_binds)
     end
+
+    def to_a = all
 
     def each(&block)
       db.each_row(select_sql, query_binds, &block)
@@ -1802,6 +1850,18 @@ module Spinoff
     # [[1, "Pen"], [2, "Ink"]]. Sequel's select_map([:id, :name]).
     def select_rows(*columns)
       fetch_selected(columns)
+    end
+
+    # ActiveRecord-style pluck: one column returns a flat Array, several return row Arrays.
+    def pluck(*columns)
+      raise ArgumentError, "pluck needs a column" if columns.empty?
+      columns.length == 1 ? select_map(columns[0]) : select_rows(*columns)
+    end
+
+    # ActiveRecord-style pick: the first row's plucked value (or values Array), or nil.
+    def pick(*columns)
+      raise ArgumentError, "pick needs a column" if columns.empty?
+      limit(1).pluck(*columns).first
     end
 
     # One column's values by another's: select_hash(:id, :name) => {1 => "Pen"}. The last row

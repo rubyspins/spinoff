@@ -172,6 +172,9 @@ module Spinoff
   def self.table_conditions: (untyped table, untyped conditions) -> Hash[untyped, untyped]
   def self.expand_columns: (untyped list) -> untyped
   def self.table_columns: (untyped tables) -> untyped
+  def self.expand_order: (untyped list) -> untyped
+  def self.order_direction: (untyped value) -> Symbol?
+  def self.order_hash_items: (Hash[untyped, untyped] hash) -> Array[untyped]
 
   def self.qualify: (column table, column column) -> Identifier
   def self.all_columns: (column table) -> Identifier
@@ -391,6 +394,7 @@ module Spinoff
 
   # The class of ARG, which stands for a value a Query is given when it runs.
   class Arg
+    def <=>: (untyped other) -> Integer
   end
 
   ARG: Arg
@@ -426,6 +430,12 @@ module Spinoff
     def first: (Database db, *untyped values) -> untyped
   end
 
+  # Returned by Dataset#where with no arguments: dataset.where.not(status: "draft").
+  class WhereChain
+    def initialize: (Dataset dataset) -> void
+    def not: (untyped conditions) -> Dataset
+  end
+
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
@@ -436,7 +446,7 @@ module Spinoff
     # Raises ArgumentError without selected columns, or for an expression without a name.
     def json_query: (untyped root) -> JsonQuery
 
-    def where: (?untyped conditions, *untyped args) -> Dataset
+    def where: (?untyped conditions, *untyped args) -> untyped
     def exclude: (untyped conditions) -> Dataset
     def select: (*column columns) -> Dataset
     def distinct: () -> Dataset
@@ -448,6 +458,7 @@ module Spinoff
     def skip_locked: () -> Dataset
     def nowait: () -> Dataset
     def order: (*untyped columns) -> Dataset
+    def reorder: (*untyped columns) -> Dataset
     def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def reverse_order: (*column columns) -> Dataset
@@ -467,6 +478,7 @@ module Spinoff
     def offset: (Integer? count) -> Dataset
 
     def all: () -> Array[row]
+    def to_a: () -> Array[row]
     def each: () { (row row) -> void } -> self
 
     # Pages by key, never OFFSET. Raises ArgumentError without a column order, with limit
@@ -478,6 +490,8 @@ module Spinoff
     def to_hash_groups: (column column) -> Hash[untyped, Array[row]]
     def select_map: (column column) -> Array[untyped]
     def select_rows: (*column columns) -> Array[Array[untyped]]
+    def pluck: (*column columns) -> Array[untyped]
+    def pick: (*column columns) -> untyped
     def select_hash: (column key, column value) -> Hash[untyped, untyped]
     def select_hash_groups: (column key, column value) -> Hash[untyped, Array[untyped]]
 

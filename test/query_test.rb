@@ -107,4 +107,17 @@ class QueryTest < Minitest::Test
     error = assert_raises(ArgumentError) { ITEMS.where(id: 1).all }
     assert_match(/no connection/, error.message)
   end
+
+  def test_arg_works_inside_open_and_closed_ranges
+    at_least = ITEMS.where(price: Spinoff::ARG..).select(:name).order(:id).query
+    assert_equal %(SELECT "name" FROM "items" WHERE ("price" >= ?) ORDER BY "id"), at_least.sql
+    assert_equal %w[Ink Pad], at_least.select_map(@db, 80)
+
+    up_to = ITEMS.where(price: ..Spinoff::ARG).select(:name).order(:id).query
+    assert_equal %w[Pen Pad], up_to.select_map(@db, 80)
+
+    between = ITEMS.where(price: Spinoff::ARG..Spinoff::ARG).select(:name).order(:id).query
+    assert_equal %w[Pen Pad], between.select_map(@db, 50, 100)
+    refute_equal Spinoff::ARG, 50
+  end
 end

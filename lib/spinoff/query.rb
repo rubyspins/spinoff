@@ -8,8 +8,9 @@
 #
 # It is a plain class of plain methods, with nothing for Spinel to refuse.
 module Spinoff
-  # The class of ARG.
+  # The class of ARG. Implements <=> so ranges like Spinoff::ARG.. and ..Spinoff::ARG work.
   class Arg
+    def <=>(_other) = 0
   end
 
   # A value a Query is given when it runs, in the order the placeholders come in the SQL.
