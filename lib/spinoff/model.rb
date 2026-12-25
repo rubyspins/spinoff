@@ -206,24 +206,32 @@ module Spinoff
   end
 
   # A dataset whose rows are records. Narrowing it returns another one; select gives a plain
-  # Dataset of rows, and so does rows, for what models do not cover (joins, grouping).
+  # Dataset of rows, and so does rows, for what models do not cover.
   class ModelDataset
     attr_reader :model, :rows
 
-    def initialize(model, rows, eager = [])
+    def initialize(model, rows, eager = [], joined_tables = nil)
       @model = model
       @rows = rows
       @eager = eager
+      @joined_tables = joined_tables
     end
 
     def where(conditions = nil, *args)
       return with(@rows.where(conditions, *args)) if conditions.is_a?(String)
-      with(@rows.where(conditions))
+      with(@rows.where(qualify_conditions(conditions)))
     end
 
-    def exclude(conditions) = with(@rows.exclude(conditions))
-    def order(*columns) = with(@rows.order(*columns))
-    def reverse_order(*columns) = with(@rows.reverse_order(*columns))
+    def exclude(conditions) = with(@rows.exclude(qualify_conditions(conditions)))
+    def distinct = with(@rows.distinct)
+
+    def joins(*specs) = apply_joins(:inner, specs)
+    def left_joins(*specs) = apply_joins(:left, specs)
+    def left_outer_joins(*specs) = apply_joins(:left, specs)
+
+    def order(*columns) = with(@rows.order(*qualify_order(columns)))
+    def reorder(*columns) = order(*columns)
+    def reverse_order(*columns) = with(@rows.reverse_order(*qualify_columns(columns)))
     def limit(count, offset = nil) = with(@rows.limit(count, offset))
     def offset(count) = with(@rows.offset(count))
     def for_update = with(@rows.for_update)
@@ -232,7 +240,7 @@ module Spinoff
     def nowait = with(@rows.nowait)
 
     # Loads these associations for all the records in one query each.
-    def eager(*names) = ModelDataset.new(@model, @rows, @eager + names)
+    def eager(*names) = ModelDataset.new(@model, @rows, @eager + names, @joined_tables)
 
     def all
       records = @rows.all.map { |row| @model.load(row) }
@@ -266,7 +274,7 @@ module Spinoff
 
     # The last record (or last count records, in reverse order); requires an order.
     def last(count = nil)
-      inverted = ModelDataset.new(@model, @rows.invert_order, @eager)
+      inverted = ModelDataset.new(@model, @rows.invert_order, @eager, @joined_tables)
       count.nil? ? inverted.first : inverted.limit(count).all
     end
 
@@ -306,7 +314,121 @@ module Spinoff
 
     private
 
-    def with(rows) = ModelDataset.new(@model, rows, @eager)
+    def with(rows) = ModelDataset.new(@model, rows, @eager, @joined_tables)
+
+    def apply_joins(kind, specs)
+      raise ArgumentError, "joins needs at least one association" if specs.empty?
+      seen = @joined_tables ? @joined_tables.dup : [@model.table_name.to_s]
+      rows = @joined_tables.nil? ? @rows.select(@model.table_name => :*) : @rows
+      rows = walk_joins(rows, @model, kind, specs, seen)
+      ModelDataset.new(@model, rows, @eager, seen)
+    end
+
+    def walk_joins(rows, from_model, kind, specs, seen)
+      specs.each do |spec|
+        if spec.is_a?(Array)
+          rows = walk_joins(rows, from_model, kind, spec, seen)
+        elsif spec.is_a?(Hash)
+          spec.each do |assoc_name, nested|
+            rows, other = join_one(rows, from_model, kind, assoc_name, seen)
+            rows = walk_joins(rows, other, kind, nested.is_a?(Array) ? nested : [nested], seen)
+          end
+        else
+          rows, = join_one(rows, from_model, kind, spec, seen)
+        end
+      end
+      rows
+    end
+
+    def join_one(rows, from_model, kind, assoc_name, seen)
+      assoc = from_model.associations[assoc_name.to_s]
+      raise ArgumentError, "#{from_model.name} has no association #{assoc_name}" if assoc.nil?
+      other = from_model.related_class(assoc)
+      from_table = from_model.table_name
+      other_table = other.table_name
+      if assoc.kind == :many_to_one
+        unless seen.include?(other_table.to_s)
+          rows = add_join(rows, kind, other_table, { other.key_columns.first => { from_table => assoc.key } })
+          seen << other_table.to_s
+        end
+      elsif assoc.kind == :many_to_many
+        jt = assoc.join_table
+        unless seen.include?(jt.to_s)
+          rows = add_join(rows, kind, jt, { assoc.left_key => { from_table => from_model.key_columns.first } })
+          seen << jt.to_s
+        end
+        unless seen.include?(other_table.to_s)
+          rows = add_join(rows, kind, other_table, { other.key_columns.first => { jt => assoc.right_key } })
+          seen << other_table.to_s
+        end
+      else
+        unless seen.include?(other_table.to_s)
+          rows = add_join(rows, kind, other_table, { assoc.key => { from_table => from_model.key_columns.first } })
+          seen << other_table.to_s
+        end
+      end
+      [rows, other]
+    end
+
+    def add_join(rows, kind, table, conditions)
+      kind == :left ? rows.left_join(table, conditions) : rows.join(table, conditions)
+    end
+
+    def qualify_conditions(conditions)
+      return conditions unless conditions.is_a?(Hash)
+      table = @model.table_name
+      enums = @model.enums
+      qualified = {}
+      conditions.each do |key, value|
+        if value.is_a?(Hash)
+          qualified[key] = value
+        elsif key.is_a?(Symbol) || key.is_a?(String)
+          col_name = key.to_s
+          val = enums.key?(col_name) ? map_enum_condition(enums[col_name], value) : value
+          qualified[Spinoff.qualify(table, key)] = val
+        else
+          qualified[key] = value
+        end
+      end
+      qualified
+    end
+
+    def map_enum_condition(mapping, value)
+      if value.is_a?(Symbol)
+        key = value.to_s
+        mapping.key?(key) ? mapping[key] : value
+      elsif value.is_a?(Array)
+        value.map { |v| v.is_a?(Symbol) && mapping.key?(v.to_s) ? mapping[v.to_s] : v }
+      else
+        value
+      end
+    end
+
+    def qualify_columns(columns)
+      table = @model.table_name
+      columns.map do |col|
+        (col.is_a?(Symbol) || col.is_a?(String)) ? Spinoff.qualify(table, col) : col
+      end
+    end
+
+    def qualify_order(columns)
+      table = @model.table_name
+      columns.flat_map do |col|
+        if col.is_a?(Symbol) || col.is_a?(String)
+          [Spinoff.qualify(table, col)]
+        elsif col.is_a?(Order)
+          c = (col.column.is_a?(Symbol) || col.column.is_a?(String)) ? Spinoff.qualify(table, col.column) : col.column
+          [Order.new(c, col.descending)]
+        elsif col.is_a?(Hash)
+          col.map do |k, v|
+            dir = Spinoff.order_direction(v)
+            dir.nil? ? { k => v } : Order.new(Spinoff.qualify(table, k), dir == :desc)
+          end
+        else
+          [col]
+        end
+      end
+    end
   end
 
   class Model
@@ -484,9 +606,15 @@ module Spinoff
     end
 
     def self.exclude(conditions) = dataset.exclude(conditions)
+    def self.distinct = dataset.distinct
+    def self.joins(*specs) = dataset.joins(*specs)
+    def self.left_joins(*specs) = dataset.left_joins(*specs)
+    def self.left_outer_joins(*specs) = dataset.left_outer_joins(*specs)
     def self.order(*names) = dataset.order(*names)
+    def self.reorder(*names) = dataset.reorder(*names)
     def self.reverse_order(*names) = dataset.reverse_order(*names)
     def self.limit(count) = dataset.limit(count)
+    def self.offset(count) = dataset.offset(count)
     def self.eager(*names) = dataset.eager(*names)
     def self.where_enum(column, label) = dataset.where_enum(column, label)
     def self.all = dataset.all
