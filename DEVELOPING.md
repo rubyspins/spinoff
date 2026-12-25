@@ -28,11 +28,9 @@ signatures in `sig/` (`--no-inline-rbs --rbs sig --strict-rbs`, and the C compil
 `-DSP_RBS_CHECK`), so a signature the code contradicts or drops fails the build, and a
 value that reaches a signed slot with another type aborts the run; its outputs go to
 build/rbs. The default probe covers datasets, migrations,
-models and typed date columns. The bundled adapter probe covers datasets and migrations and
-requires the compiler's sqlite3 C extension. On [Spinoff’s CI revision](https://github.com/rubyspins/spinel/commit/4179478788f298873e8206d07c503f664bd90723),
-the bundled package refuses models and date columns: Spinel's date package, which it loads
-with `Date`, has conditional defs (`packages/date/date/time.rb`). Use the default adapter
-for native models. docs/contract.md lists the exact bundled subset. The two modes write to
+models and typed date columns. The bundled adapter probe covers the same but for threads, shared
+writers and checkpoints, and requires the compiler's sqlite3 C extension. docs/contract.md lists
+the exact bundled subset. The two modes write to
 build/ffi and build/bundled, so both sets of outputs survive a run of the other.
 
 CI runs the tests and the CRuby side of the probe on Ruby 3.3, 3.4 and 4.0, and both
