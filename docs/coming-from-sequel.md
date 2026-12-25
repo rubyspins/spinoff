@@ -59,6 +59,6 @@ and so on.
 | `Sequel::UniqueConstraintViolation` and the other constraint errors | `Spinoff::UniqueConstraintViolation`, ... |
 | `Sequel::SerializationFailure` and other "database is locked" errors (`Sequel::DatabaseError`) | `Spinoff::DatabaseBusy`, for every busy or locked case; see [concurrency.md](concurrency.md) |
 | `DateTime :at` columns, read as `Time` | `t.datetime :at`; a `Time` is written in UTC, and `Spinoff.time(row["at"])` reads it |
-| `TrueClass` columns, read as `true`/`false` | `t.boolean`; rows hold `1` or `0` |
+| `TrueClass` columns, read as `true`/`false` | `t.boolean`; rows hold `1` or `0`. Ruby treats `0` as true, so test `row["sold"] == 1`. Models give `true` and `false` |
 | `Sequel.connect(url, readonly: true)` | `Spinoff.sqlite(path, readonly: true)` |
 | Many adapters | SQLite, and experimental PostgreSQL |
