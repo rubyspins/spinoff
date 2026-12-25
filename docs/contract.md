@@ -22,43 +22,41 @@ CHANGELOG names every break.
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
-Spinoff CI uses Spinel `4179478788` for these checks.
+Spinoff CI uses rubyspins/spinel `7783a8c658` for these checks.
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against Spinel 4179478788 on 2026-12-17. Every bundled build
-reports two refusals deferred to run time. Both are in Spinel's own
-`packages/sqlite3/sqlite3/database.rb:477,481` (`define_method` with a non-literal
-block), and the listed passing probes do not reach them.
+Checked on macOS arm64 against rubyspins/spinel `7783a8c658` on 2026-12-25. Every bundled build
+reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqlite3/database.rb`
+(`define_method` with a non-literal block), which the probes do not reach.
 
 | Probe | What it uses | Bundled |
 |---|---|---|
 | probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 89 lines match |
 | contention | `DatabaseBusy`, busy timeout, retry, cursors | ✓ 55 |
-| connections | connection settings, per-process connections | ✓ 23 |
+| connections | connection settings, per-process connections | ✓ 27 |
 | with_uri | `file:` URIs | ✓ 3 |
 | busy_reset | a connection that can write again after `database is locked` | ✓ 6 |
 | recovery | migrations (add_column, run, set_column_not_null, create_table), restore drill, two migrators racing | ✓ 31 |
 | nested_reads | a query run from another one's row callback, bind and close errors | ✓ 14 |
-| transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 32 |
+| transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 35 |
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
-| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 18 |
-| sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 (Spinel 02ef1de782, 2026-12-22) |
+| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 50 |
+| sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
 | statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
-| models | `Spinoff::Model` | ✗ refused, 7 refusals, nothing written |
-| date_columns | `:date` and `:datetime` columns, `Date` | ✗ refused, 4 refusals, nothing written |
+| models | `Spinoff::Model` | ✓ 25 |
+| model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each` on models | ✓ 11 |
+| data_version | `Spinoff::DataVersion`, across connections and a forked process | ✓ 4 |
+| date_columns | `:date` and `:datetime` columns, `Date`, through a model | ✓ 1 |
 
-The refusals in models and date_columns come from Spinel's date package
-(`packages/date/date/time.rb:8,16,25`, conditional defs), which the bundled sqlite3
-package loads together with `Date`. Under the FFI driver both probes pass.
+Models and date columns need that revision or later: earlier compilers refuse them, or stop with
+an internal error. The probes for threads, shared writers, the file write lock and checkpoints run
+under the FFI driver only.
 
-**So the bundled driver supports datasets, raw statements, transactions and migrations.
-Use FFI for models, including typed date and datetime attributes.** The date probe
-uses a model. Declaring a SQL column and reading its raw value through a dataset
-does not imply automatic conversion to a Ruby Date or Time. The README says
-the same.
+Declaring a SQL column and reading its raw value through a dataset does not imply automatic
+conversion to a Ruby Date or Time.
 
 ## API
 
