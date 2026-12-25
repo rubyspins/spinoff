@@ -245,6 +245,50 @@ module Spinoff
     end
   end
 
+  # A prebuilt model query made by ModelDataset#query. Keeps its SQL written once and
+  # hydrates Model records directly on any connection, with Spinoff::ARG / LIST placeholders:
+  #
+  #   RECENT = Order.from
+  #     .joins(:customer, line_items: :product)
+  #     .where(status: "paid", placed_at: Spinoff::ARG..)
+  #     .where(customers: { country: "DK" })
+  #     .where(products: { category: "Books" })
+  #     .distinct.order(placed_at: :desc).limit(10).query
+  #
+  #   RECENT.all(db, since)
+  class ModelQuery
+    attr_reader :model
+
+    def initialize(model, query, eager = [])
+      @model = model
+      @query = query
+      @eager = eager.dup.freeze
+    end
+
+    def sql = @query.sql
+
+    def all(db, *values)
+      records = db.fetch_all_into(@query.written(db, @query.sql), @query.values_for(db, values), @model)
+      @eager.each { |name| @model.load_association(records, name) } unless @eager.empty?
+      records
+    end
+
+    def first(db, *values)
+      records = db.fetch_all_into(@query.written(db, @query.first_sql), @query.values_for(db, values), @model)
+      @eager.each { |name| @model.load_association(records, name) } unless @eager.empty? || records.empty?
+      records[0]
+    end
+
+    def each(db, *values)
+      all(db, *values).each { |record| yield record }
+      self
+    end
+
+    def count(db, *values) = @query.count(db, *values)
+    def any?(db, *values) = @query.any?(db, *values)
+    def empty?(db, *values) = @query.empty?(db, *values)
+  end
+
   # A dataset whose rows are records. Narrowing it returns another one; select gives a plain
   # Dataset of rows, and so does rows, for what models do not cover.
   class ModelDataset
@@ -300,12 +344,15 @@ module Spinoff
     def preload(*names) = eager(*names)
 
     def all
-      records = @rows.all.map { |row| @model.load(row) }
-      @eager.each { |name| @model.load_association(records, name) }
+      records = @rows.fetch_into(@model)
+      @eager.each { |name| @model.load_association(records, name) } unless @eager.empty?
       records
     end
 
     def to_a = all
+
+    # Builds a reusable ModelQuery whose SQL is written once and run on any connection.
+    def query = ModelQuery.new(@model, @rows.query, @eager)
 
     def each
       all.each { |record| yield record }
@@ -734,6 +781,9 @@ module Spinoff
     # The rows of its table, and the records of them.
     def self.rows = db[table_name]
     def self.dataset = ModelDataset.new(self, rows)
+
+    # A ModelDataset on no connection, to build a reusable ModelQuery at class-load time.
+    def self.from = ModelDataset.new(self, Spinoff.from(table_name))
 
     def self.where(conditions = nil, *args)
       return dataset.where if conditions.nil? && args.empty?

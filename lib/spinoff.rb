@@ -473,7 +473,7 @@ module Spinoff
 
   # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000". This is the text Sequel writes
   # in a process whose zone is UTC, and it sorts in time order.
-  def self.timestamp(time) = time.getutc.strftime("%Y-%m-%d %H:%M:%S.%6N")
+  def self.timestamp(time) = (time.utc? ? time : time.getutc).strftime("%Y-%m-%d %H:%M:%S.%6N")
 
   # The Time of a stored timestamp, in UTC, or nil for nil. The fraction may be missing.
   def self.time(text)
@@ -1127,6 +1127,30 @@ module Spinoff
         finish_statement(sink, sql, st, rows.length, outcome)
       end
       rows
+    end
+
+    # Like fetch_all, but transforms each row Hash through loader.load(row) in one pass,
+    # avoiding an intermediate rows Array allocation (used by ModelDataset and ModelQuery).
+    def fetch_all_into(sql, binds, loader)
+      sql = sql.frozen? ? sql : sql.dup
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      names = nil
+      results = []
+      outcome = "ok"
+      begin
+        while st.step
+          names ||= cached_column_names(sql, st)
+          results << loader.load(row_hash(st, names))
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        @dialect.after_error(self, e)
+        raise e
+      ensure
+        finish_statement(sink, sql, st, results.length, outcome)
+      end
+      results
     end
 
     # Every row of sql with binds, in order, as an Array of value Arrays. Used by Dataset
@@ -1803,6 +1827,10 @@ module Spinoff
     end
 
     def to_a = all
+
+    def fetch_into(loader)
+      db.fetch_all_into(select_sql, query_binds, loader)
+    end
 
     def each(&block)
       db.each_row(select_sql, query_binds, &block)

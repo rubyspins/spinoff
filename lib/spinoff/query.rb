@@ -45,55 +45,77 @@ module Spinoff
       @count_sql = "SELECT count(*) FROM (#{sql}) AS \"_spinoff\"".freeze
       @arity = 0
       @lists = false
-      binds.each do |bind|
-        @arity += 1 if bind.is_a?(Arg)
+      @arg_positions = []
+      @exists_arg_positions = []
+      binds.each_with_index do |bind, i|
+        if bind.is_a?(Arg)
+          @arity += 1
+          @arg_positions << i
+        end
         @lists = true if bind.is_a?(ListArg)
       end
+      exists_binds.each_with_index do |bind, i|
+        @exists_arg_positions << i if bind.is_a?(Arg)
+      end
+      @arg_positions.freeze
+      @exists_arg_positions.freeze
     end
 
-    def all(db, *values) = db.fetch_all(written(db, @sql), bound(db, @binds, values))
+    def all(db, *values) = db.fetch_all(written(db, @sql), bound(db, @binds, @arg_positions, values))
 
     def each(db, *values, &block)
-      db.each_row(written(db, @sql), bound(db, @binds, values), &block)
+      db.each_row(written(db, @sql), bound(db, @binds, @arg_positions, values), &block)
       self
     end
 
     # The first row, or nil.
-    def first(db, *values) = db.fetch_all(written(db, @first_sql), bound(db, @binds, values)).first
+    def first(db, *values) = db.fetch_all(written(db, @first_sql), bound(db, @binds, @arg_positions, values)).first
 
     # The first column of the first row, or nil: select one column.
-    def get(db, *values) = db.single_value(written(db, @first_sql), bound(db, @binds, values))
+    def get(db, *values) = db.single_value(written(db, @first_sql), bound(db, @binds, @arg_positions, values))
 
     # The first column of every row.
-    def select_map(db, *values) = db.fetch_values(written(db, @sql), bound(db, @binds, values)).map { |row| row[0] }
+    def select_map(db, *values) = db.fetch_values(written(db, @sql), bound(db, @binds, @arg_positions, values)).map { |row| row[0] }
 
     # Every row as an Array of its values.
-    def select_rows(db, *values) = db.fetch_values(written(db, @sql), bound(db, @binds, values))
+    def select_rows(db, *values) = db.fetch_values(written(db, @sql), bound(db, @binds, @arg_positions, values))
 
-    def count(db, *values) = db.single_value(written(db, @count_sql), bound(db, @binds, values)).to_i
+    def count(db, *values) = db.single_value(written(db, @count_sql), bound(db, @binds, @arg_positions, values)).to_i
 
-    def empty?(db, *values) = db.single_value(written(db, @exists_sql), bound(db, @exists_binds, values)).nil?
-    def any?(db, *values) = !db.single_value(written(db, @exists_sql), bound(db, @exists_binds, values)).nil?
+    def empty?(db, *values) = db.single_value(written(db, @exists_sql), bound(db, @exists_binds, @exists_arg_positions, values)).nil?
+    def any?(db, *values) = !db.single_value(written(db, @exists_sql), bound(db, @exists_binds, @exists_arg_positions, values)).nil?
 
-    # What a JsonQuery needs to run the same SELECT.
+    # What a JsonQuery or ModelQuery needs to run the same SELECT.
     attr_reader :first_sql
 
-    def values_for(db, values) = bound(db, @binds, values)
+    def values_for(db, values) = bound(db, @binds, @arg_positions, values)
     def written(db, sql) = @lists ? db.dialect.list_sql(sql) : sql
 
     private
 
     # template with each ARG and LIST replaced by the next of values. exists_binds is the start of
     # binds (an order's values are not in it), so both take the same values.
-    def bound(db, template, values)
+    def bound(db, template, positions, values)
       raise ArgumentError, "the query takes #{@arity} values, got #{values.size}" unless values.size == @arity
+      return template if @arity == 0
       return values if !@lists && template.size == @arity && @binds.size == @arity
-      used = -1
-      template.map do |bind|
-        next bind unless bind.is_a?(Arg)
-        value = values[used += 1]
-        bind.is_a?(ListArg) ? db.dialect.list_value(value) : value
+      out = template.dup
+      i = 0
+      n = positions.length
+      if @lists
+        while i < n
+          pos = positions[i]
+          val = values[i]
+          out[pos] = template[pos].is_a?(ListArg) ? db.dialect.list_value(val) : val
+          i += 1
+        end
+      else
+        while i < n
+          out[positions[i]] = values[i]
+          i += 1
+        end
       end
+      out
     end
   end
 

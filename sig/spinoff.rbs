@@ -380,6 +380,7 @@ module Spinoff
     def each_row: (String sql, binds binds) { (row row) -> void } -> nil
 
     def fetch_all: (String sql, ?binds binds) -> Array[row]
+    def fetch_all_into: (String sql, binds binds, untyped loader) -> Array[untyped]
     def fetch_values: (String sql, ?binds binds) -> Array[Array[untyped]]
 
     # The first column of the first row, or nil.
@@ -479,6 +480,7 @@ module Spinoff
 
     def all: () -> Array[row]
     def to_a: () -> Array[row]
+    def fetch_into: (untyped loader) -> Array[untyped]
     def each: () { (row row) -> void } -> self
 
     # Pages by key, never OFFSET. Raises ArgumentError without a column order, with limit
