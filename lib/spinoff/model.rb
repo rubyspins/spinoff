@@ -74,6 +74,7 @@ module Spinoff
     end
 
     def clear = @list.clear
+    def entries = @list
   end
 
   # One column of a model: its type, whether it may be null, its default and its longest text.
@@ -169,10 +170,18 @@ module Spinoff
   # :many_to_many; key is the column that holds the other table's primary key (for
   # many_to_many, join_table, left_key and right_key name the join table and its columns).
   class Association
-    attr_reader :name, :kind, :class_name, :key, :join_table, :left_key, :right_key
+    attr_reader :name, :kind, :class_name, :key, :join_table, :left_key, :right_key, :dependent
 
     def initialize(name, kind, class_name, key, order = nil, reverse_order = nil,
-                   join_table = nil, left_key = nil, right_key = nil)
+                   join_table = nil, left_key = nil, right_key = nil, dependent = nil)
+      unless dependent.nil?
+        unless kind == :one_to_many || kind == :one_to_one
+          raise ArgumentError, "dependent: is not supported on #{kind}"
+        end
+        unless dependent == :destroy
+          raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
+        end
+      end
       @name = name
       @kind = kind
       @class_name = class_name
@@ -182,6 +191,7 @@ module Spinoff
       @join_table = join_table
       @left_key = left_key
       @right_key = right_key
+      @dependent = dependent
     end
 
     # scope in this association's order. When table is given, plain column names are qualified
@@ -716,31 +726,39 @@ module Spinoff
     # The record this one's key column points at: many_to_one :author, class_name: "Author"
     # reads author_id, or the column key: names. The class is given by name, since the two
     # often refer to each other: in full, or as seen from this class's own module.
-    def self.many_to_one(name, class_name:, key: nil)
-      association_arguments[name.to_s] = [:many_to_one, class_name, (key || "#{name}_id").to_s, nil, nil]
+    def self.many_to_one(name, class_name:, key: nil, dependent: nil)
+      raise ArgumentError, "dependent: is not supported on many_to_one" unless dependent.nil?
+      association_arguments[name.to_s] = [:many_to_one, class_name, (key || "#{name}_id").to_s, nil, nil, nil, nil, nil, nil]
       define_method(name) { related(name.to_s) }
     end
 
     # The records whose key column points at this one, and the dataset of them:
     # one_to_many :items, class_name: "Item", key: :list_id, order: :position gives items
     # and items_dataset. order: takes one column or several; reverse_order: is descending.
-    def self.one_to_many(name, class_name:, key:, order: nil, reverse_order: nil)
-      association_arguments[name.to_s] = [:one_to_many, class_name, key.to_s, order, reverse_order]
+    def self.one_to_many(name, class_name:, key:, order: nil, reverse_order: nil, dependent: nil)
+      unless dependent.nil? || dependent == :destroy
+        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
+      end
+      association_arguments[name.to_s] = [:one_to_many, class_name, key.to_s, order, reverse_order, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
     end
 
     # The one record whose key column points at this one, or nil.
-    def self.one_to_one(name, class_name:, key:)
-      association_arguments[name.to_s] = [:one_to_one, class_name, key.to_s, nil, nil, nil, nil, nil]
+    def self.one_to_one(name, class_name:, key:, dependent: nil)
+      unless dependent.nil? || dependent == :destroy
+        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
+      end
+      association_arguments[name.to_s] = [:one_to_one, class_name, key.to_s, nil, nil, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
     end
 
     # The records linked through join_table (left_key points to this table's primary key,
     # right_key points to the associated table's primary key). Supports eager loading.
-    def self.many_to_many(name, class_name:, join_table:, left_key:, right_key:, order: nil, reverse_order: nil)
+    def self.many_to_many(name, class_name:, join_table:, left_key:, right_key:, order: nil, reverse_order: nil, dependent: nil)
+      raise ArgumentError, "dependent: is not supported on many_to_many" unless dependent.nil?
       association_arguments[name.to_s] = [
-        :many_to_many, class_name, nil, order, reverse_order, join_table.to_s, left_key.to_s, right_key.to_s
+        :many_to_many, class_name, nil, order, reverse_order, join_table.to_s, left_key.to_s, right_key.to_s, nil
       ]
       define_method(name) { related(name.to_s) }
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
@@ -748,19 +766,26 @@ module Spinoff
 
     # ActiveRecord-style association macros. Missing class_name and foreign_key are inferred
     # lazily from the association/model name, so the macros only record literals for Spinel.
-    def self.belongs_to(name, class_name: nil, key: nil, foreign_key: nil)
-      association_arguments[name.to_s] = [:many_to_one, class_name, foreign_key || key, nil, nil]
+    def self.belongs_to(name, class_name: nil, key: nil, foreign_key: nil, dependent: nil)
+      raise ArgumentError, "dependent: is not supported on belongs_to" unless dependent.nil?
+      association_arguments[name.to_s] = [:many_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil, nil]
       define_method(name) { related(name.to_s) }
     end
 
-    def self.has_many(name, class_name: nil, key: nil, foreign_key: nil, order: nil, reverse_order: nil)
-      association_arguments[name.to_s] = [:one_to_many, class_name, foreign_key || key, order, reverse_order]
+    def self.has_many(name, class_name: nil, key: nil, foreign_key: nil, order: nil, reverse_order: nil, dependent: nil)
+      unless dependent.nil? || dependent == :destroy
+        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
+      end
+      association_arguments[name.to_s] = [:one_to_many, class_name, foreign_key || key, order, reverse_order, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
     end
 
-    def self.has_one(name, class_name: nil, key: nil, foreign_key: nil)
-      association_arguments[name.to_s] = [:one_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil]
+    def self.has_one(name, class_name: nil, key: nil, foreign_key: nil, dependent: nil)
+      unless dependent.nil? || dependent == :destroy
+        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
+      end
+      association_arguments[name.to_s] = [:one_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
     end
 
@@ -786,7 +811,7 @@ module Spinoff
              elsif kind == :one_to_many || kind == :one_to_one
                infer_foreign_key
              end
-        found[name] = Association.new(name, kind, klass, fk, args[3], args[4], args[5], args[6], args[7])
+        found[name] = Association.new(name, kind, klass, fk, args[3], args[4], args[5], args[6], args[7], args[8])
       end
       @associations = found
     end
@@ -1163,6 +1188,7 @@ module Spinoff
       before_validation
       errors.clear
       lock_col = self.class.lock_column
+      col_problems = []
       self.class.columns.each do |name, column|
         val = stored_value(name)
         next if @new && val.nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
@@ -1171,16 +1197,28 @@ module Spinoff
         mapping = self.class.enums[name]
         if mapping
           if val.nil?
-            errors.add(name, "is not present") unless column.null
+            col_problems << [name, "is not present", true] unless column.null
           elsif !mapping.values.include?(val)
-            errors.add(name, "must be one of #{mapping.keys.join(", ")}")
+            col_problems << [name, "must be one of #{mapping.keys.join(", ")}", false]
           end
           next
         end
         problem = column.problem(val)
-        errors.add(name, problem) if problem
+        col_problems << [name, problem, val.nil?] if problem
       end
-      validate if errors.empty?
+      validate
+      unless col_problems.empty?
+        app_entries = errors.entries.dup
+        errors.clear
+        col_problems.each do |entry|
+          name = entry[0]
+          problem = entry[1]
+          missing = entry[2]
+          next if missing && missing_covered_by_app?(app_entries, name)
+          errors.add(name, problem)
+        end
+        app_entries.each { |entry| errors.add(entry[0], entry[1]) }
+      end
       errors.empty?
     end
 
@@ -1212,16 +1250,28 @@ module Spinoff
       self
     end
 
-    # Deletes the row, with the destroy hooks; delete goes without them.
+    # Deletes the row, with the destroy hooks and dependent: :destroy children (in the same
+    # transaction: before_destroy runs first, then children are destroyed one by one, then the
+    # row is deleted, then after_destroy and commit hooks). delete goes without hooks or children.
     def destroy
-      self.class.db.transaction do
-        before_destroy
-        delete_row
-        after_destroy
-        self.class.db.after_commit do
-          after_destroy_commit
-          after_commit
+      db = self.class.db
+      set = db.destroying_set
+      key = "#{self.class.table_name}:#{pk.inspect}"
+      return self if set[key]
+      set[key] = true
+      begin
+        db.transaction do
+          before_destroy
+          destroy_dependents
+          delete_row
+          after_destroy
+          db.after_commit do
+            after_destroy_commit
+            after_commit
+          end
         end
+      ensure
+        set.delete(key)
       end
       self
     end
@@ -1247,6 +1297,32 @@ module Spinoff
     def remember(name, found) = ((@related ||= {})[name] = found)
 
     private
+
+    def missing_covered_by_app?(app_entries, name)
+      return true if app_entries.any? { |entry| entry[0] == name }
+      self.class.associations.each_value do |assoc|
+        if assoc.kind == :many_to_one && assoc.key == name
+          return true if app_entries.any? { |entry| entry[0] == assoc.name }
+        end
+      end
+      false
+    end
+
+    def destroy_dependents
+      pk_val = stored_value(self.class.key_columns.first)
+      return if pk_val.nil?
+      self.class.associations.each_value do |assoc|
+        next unless assoc.dependent == :destroy
+        if assoc.kind == :one_to_many
+          related_dataset(assoc.name).all.each { |child| child.destroy }
+        elsif assoc.kind == :one_to_one
+          other = self.class.related_class(assoc)
+          child = other.first({ assoc.key => pk_val })
+          child.destroy if child
+        end
+      end
+      nil
+    end
 
     def stored_value(name)
       s = @stored

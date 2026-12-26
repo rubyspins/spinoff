@@ -150,6 +150,7 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - `column` with the types `:integer`, `:string`, `:text`, `:boolean`, `:float`, `:date`,
   `:datetime` and `:json`; `timestamps`; `enum`; `optimistic_locking` (`Spinoff::StaleObject`);
   associations (`many_to_one`/`belongs_to`, `one_to_many`/`has_many`, `one_to_one`/`has_one`,
+  with `dependent: :destroy` on `has_many`/`has_one`/`one_to_many`/`one_to_one`,
   `many_to_many` with `eager`/`includes`/`preload`); `ModelDataset` (`joins`, `left_joins`,
   `distinct`, `where.not`/`associated`/`missing`, `find`, `find_by`, `find_by!`, `sole`,
   `find_sole_by`, `exists?`, `pluck`, `pick`, `ids`, `excluding`, `paged_each`, `find_each`,
