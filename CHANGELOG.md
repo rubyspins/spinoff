@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-26
+
 ### Added
 
 - Association-driven `joins`, `left_joins` (`left_outer_joins`) and `distinct` on `Spinoff::Model` and
