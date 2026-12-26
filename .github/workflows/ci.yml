@@ -4,8 +4,8 @@
 #         supported CRuby.
 # native: bin/probe (FFI to the system libsqlite3), bin/probe --rbs (the FFI probes built
 #         with sig/ under --strict-rbs and SP_RBS_CHECK) and, on main only,
-#         bin/probe --bundled-sqlite, each CRuby output against its native output byte for byte. The compiler is the
-#         Spinel revision set in SPINEL_REV, cached per runner image.
+#         bin/probe --bundled-sqlite, each CRuby output against its native output byte for byte. The compiler is
+#         what .spinel-version names.
 #         Each mode keeps its own artifact directory (build/ffi, build/rbs, build/bundled).
 name: CI
 on:
@@ -17,8 +17,6 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  SPINEL_REV: 7783a8c658624987a17529aa9d43abe7e44e7f15
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -48,7 +46,6 @@ jobs:
       SPINOFF_SHARD: ${{ matrix.shard }}
       SP_TIMING: "1"
       LANG: en_US.UTF-8
-      SPINEL_ROOT: ${{ github.workspace }}/build/spinel
     steps:
       - uses: actions/checkout@v6
       - if: runner.os == 'Linux'
@@ -57,21 +54,10 @@ jobs:
         with:
           ruby-version: "4.0"
           bundler-cache: true
-      - id: cache
-        uses: actions/cache@v5
+      - uses: rubyspins/spinel-check@main # reads .spinel-version
         with:
-          path: ${{ env.SPINEL_ROOT }}
-          key: spinel-${{ matrix.os }}-${{ env.SPINEL_REV }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          git clone --filter=blob:none https://github.com/rubyspins/spinel.git "$SPINEL_ROOT"
-          git -C "$SPINEL_ROOT" checkout --detach "$SPINEL_REV"
-          make -C "$SPINEL_ROOT" deps
-          make -C "$SPINEL_ROOT" -j4
-      - name: Check compiler revision
-        run: |
-          test "$(git -C "$SPINEL_ROOT" rev-parse HEAD)" = "$SPINEL_REV"
-          "$SPINEL_ROOT/bin/spinel" --version | grep -F "${SPINEL_REV:0:8}"
+          checkout: true
+          command: ""
       - name: Check FFI parity
         id: ffi
         run: bundle exec bin/probe
@@ -113,7 +99,6 @@ jobs:
           --health-retries 5
     env:
       LANG: en_US.UTF-8
-      SPINEL_ROOT: ${{ github.workspace }}/build/spinel
       SPINOFF_PG_URL: postgres://spinoff:spinoff@127.0.0.1:5432/spinoff_test
     steps:
       - uses: actions/checkout@v6
@@ -123,21 +108,10 @@ jobs:
           ruby-version: "4.0"
           bundler-cache: true
       - run: bundle exec rake test
-      - id: cache
-        uses: actions/cache@v5
+      - uses: rubyspins/spinel-check@main # reads .spinel-version
         with:
-          path: ${{ env.SPINEL_ROOT }}
-          key: spinel-ubuntu-24.04-${{ env.SPINEL_REV }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          git clone --filter=blob:none https://github.com/rubyspins/spinel.git "$SPINEL_ROOT"
-          git -C "$SPINEL_ROOT" checkout --detach "$SPINEL_REV"
-          make -C "$SPINEL_ROOT" deps
-          make -C "$SPINEL_ROOT" -j4
-      - name: Check compiler revision
-        run: |
-          test "$(git -C "$SPINEL_ROOT" rev-parse HEAD)" = "$SPINEL_REV"
-          "$SPINEL_ROOT/bin/spinel" --version | grep -F "${SPINEL_REV:0:8}"
+          checkout: true
+          command: ""
       - name: Check PostgreSQL FFI parity
         run: bundle exec bin/probe --postgres
       - if: always()

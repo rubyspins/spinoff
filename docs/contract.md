@@ -22,7 +22,7 @@ CHANGELOG names every break.
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
-Spinoff CI uses rubyspins/spinel `7783a8c658` for these checks.
+Spinoff CI uses rubyspins/spinel [`edge`](https://github.com/rubyspins/spinel/tree/edge) for these checks.
 
 ### The bundled subset (exact)
 
@@ -145,7 +145,7 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - Operations: `create_table`, `add_column`, `set_column_not_null`, `add_index`, `run`,
   and `table.date`.
 
-### Models (`spinoff/model`): stable on all three runtimes (bundled needs Spinel `7783a8c658`+)
+### Models (`spinoff/model`): stable on all three runtimes (bundled needs rubyspins/spinel `edge`)
 
 - `column` with the types `:integer`, `:string`, `:text`, `:boolean`, `:float`, `:date`,
   `:datetime` and `:json`; `timestamps`; `enum`; `optimistic_locking` (`Spinoff::StaleObject`);
