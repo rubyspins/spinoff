@@ -14,6 +14,7 @@
 # Hashes keyed by column name whose values are Integer, Float, String or nil.
 module Spinoff
   VERSION: String
+  NO_ARG: Object
 
   # A column name: a Symbol, a String, or an Identifier written as SQL.
   type column = untyped
@@ -463,7 +464,7 @@ module Spinoff
     def reorder: (*untyped columns) -> Dataset
     def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
-    def append_joins: (untyped clauses, untyped last_table, ?untyped default_columns) -> Dataset
+    def append_joins: (untyped clauses, untyped last_table, ?untyped default_columns, ?untyped replacements) -> Dataset
     def reverse_order: (*column columns) -> Dataset
     def union: (Dataset other, ?all: bool) -> Dataset
     def with: (column name, Dataset dataset, ?args: Array[column]?, ?recursive: bool) -> Dataset
@@ -729,7 +730,7 @@ module Spinoff
     def empty?: () -> bool
     def any?: () -> bool
     def none?: () -> bool
-    def exists?: (?untyped conditions) -> bool
+    def exists?: (?untyped conditions, *untyped args) -> bool
     def get: (column column) -> untyped
     def max: (column column) -> untyped
     def min: (column column) -> untyped

@@ -27,6 +27,15 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Changed
 
+- `Dataset#update`, `Dataset#delete` (and their `ModelDataset` counterparts) now raise `ArgumentError` when `limit`
+  or `offset` is set, instead of silently updating or deleting every matching row. Select the primary keys first
+  (e.g. `where(id: select_map(:id)).delete`).
+- `Model.[]` / `with_pk!` / `find` validate key count and reject Array values instead of silently returning one row;
+  `where(nil)` raises `ArgumentError` (only no-arg `where` starts a `WhereChain`); `ModelDataset#where`/`exclude`
+  reject `Spinoff::Model` record values with an error pointing to `.id`; `ModelDataset#exists?` accepts a single
+  primary key value; `ModelDataset` joins refuse two associations targeting the same table and self-joins (including
+  `where.missing`/`where.associated`), and `left_joins` followed by `joins` on the same association upgrades to an
+  inner join.
 - Cached per-statement column names and column-index maps, backed loaded `Spinoff::Model` records with flat value
   arrays to avoid per-row Hash allocation, avoided redundant statement resets and LRU re-insertions on repeated hits,
   cached `Model` join clauses and qualified columns, replaced hot `Dataset#copy` calls with direct construction, and

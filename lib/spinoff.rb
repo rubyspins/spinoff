@@ -31,6 +31,8 @@ require_relative "spinoff/migration"
 require_relative "spinoff/query"
 
 module Spinoff
+  NO_ARG = Object.new.freeze
+
   # A column in ORDER BY, ascending or descending.
   class Order
     attr_reader :column, :descending
@@ -1765,8 +1767,9 @@ module Spinoff
     # where(id: tagged.select(:product_id)) is IN (SELECT ...),
     # where("price > ? AND price < ?", 100, 200), where(Spinoff.like(:name, "pen%")),
     # where(Spinoff.or({status: "sold"}, {price: 0})), or where.not(status: "draft").
-    def where(conditions = nil, *args)
-      return WhereChain.new(self) if conditions.nil? && args.empty?
+    def where(conditions = NO_ARG, *args)
+      return WhereChain.new(self) if conditions.equal?(NO_ARG) && args.empty?
+      raise ArgumentError, "where condition cannot be nil" if conditions.nil?
       return where_sql(conditions, args) if conditions.is_a?(String)
       filtered(conditions, false)
     end
@@ -1845,10 +1848,12 @@ module Spinoff
     def left_join(table, conditions, options = {}) = joined("LEFT JOIN", table, conditions, options)
 
     # Internal fast path used by ModelDataset#joins with prebuilt frozen join SQL clauses.
-    def append_joins(clauses, last_table, default_columns = nil)
+    def append_joins(clauses, last_table, default_columns = nil, replacements = nil)
       cols = default_columns && @columns.empty? ? default_columns : @columns
+      base_joins = replacements ? @joins.map { |j| replacements[j] || j } : @joins
+      new_joins = clauses.empty? ? base_joins : base_joins + clauses
       Dataset.new(@db, @table, cols, @conditions, @binds, @orders, @limit, @offset, @conflict,
-                  @joins + clauses, last_table, @groups, @having, @having_binds, @order_binds,
+                  new_joins, last_table, @groups, @having, @having_binds, @order_binds,
                   @distinct, @order_items, @extra)
     end
 
@@ -2267,6 +2272,7 @@ module Spinoff
     def update(values, &block)
       refuse_compound("update")
       refuse_joined("update")
+      refuse_limited("update")
       binds = []
       sets = values.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(v, binds)}" }
       sql = "UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}"
@@ -2280,6 +2286,7 @@ module Spinoff
     def delete(&block)
       refuse_compound("delete")
       refuse_joined("delete")
+      refuse_limited("delete")
       sql = "DELETE FROM #{Spinoff.quote(@table)}#{where_clause}"
       ret = @extra&.returning
       return returning_rows(sql, @binds, ret, &block) if ret
@@ -2444,6 +2451,11 @@ module Spinoff
 
     def refuse_joined(action)
       raise ArgumentError, "#{action} on a joined dataset is not supported by SQLite" unless @joins.empty?
+    end
+
+    def refuse_limited(action)
+      return if @limit.nil? && @offset.nil?
+      raise ArgumentError, "#{action} with limit or offset is not supported: select the primary keys first (e.g. where(id: select_map(:id)).#{action})"
     end
 
     def refuse_compound(action)

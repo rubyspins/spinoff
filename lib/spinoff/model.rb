@@ -301,9 +301,13 @@ module Spinoff
       @joined_tables = joined_tables
     end
 
-    def where(conditions = nil, *args)
-      return ModelWhereChain.new(self) if conditions.nil? && args.empty?
-      return with(@rows.where(conditions, *args)) if conditions.is_a?(String)
+    def where(conditions = NO_ARG, *args)
+      return ModelWhereChain.new(self) if conditions.equal?(NO_ARG) && args.empty?
+      raise ArgumentError, "where condition cannot be nil" if conditions.nil?
+      if conditions.is_a?(String)
+        check_condition_args(args)
+        return with(@rows.where(conditions, *args))
+      end
       with(@rows.where(qualify_conditions(conditions)))
     end
 
@@ -423,7 +427,19 @@ module Spinoff
     def empty? = @rows.empty?
     def any? = !@rows.empty?
     def none? = @rows.empty?
-    def exists?(conditions = nil) = conditions.nil? ? any? : where(conditions).any?
+    def exists?(conditions = NO_ARG, *args)
+      return any? if conditions.equal?(NO_ARG) && args.empty?
+      return false if conditions.nil? || conditions == false
+      if conditions.is_a?(Hash) || conditions.is_a?(Literal)
+        where(conditions).any?
+      elsif conditions.is_a?(String)
+        where(conditions, *args).any?
+      elsif args.empty? && @model.key_columns.length == 1 && !conditions.is_a?(Array) && !conditions.is_a?(Model)
+        where({ @model.key_columns.first => conditions }).any?
+      else
+        raise ArgumentError, "exists? takes a Hash, SQL string, or single primary key value (got #{conditions.inspect})"
+      end
+    end
     def get(column) = @rows.get(column)
     def max(column) = @rows.max(column)
     def min(column) = @rows.min(column)
@@ -449,43 +465,62 @@ module Spinoff
 
     def apply_joins(kind, specs)
       raise ArgumentError, "joins needs at least one association" if specs.empty?
-      seen = @joined_tables ? @joined_tables.dup : [@model.table_name.to_s]
+      base_table = @model.table_name.to_s
+      seen = @joined_tables ? @joined_tables.dup : { base_table => [base_table, :base, nil] }
       clauses = []
-      walk_joins(clauses, @model, kind, specs, seen)
+      replacements = {}
+      last_table = [base_table]
+      walk_joins(clauses, replacements, @model, kind, specs, seen, last_table)
       default_cols = @joined_tables.nil? ? @model.select_all_columns : nil
-      rows = clauses.empty? && default_cols.nil? ? @rows : @rows.append_joins(clauses, seen.last, default_cols)
+      reps = replacements.empty? ? nil : replacements
+      rows = if clauses.empty? && reps.nil? && default_cols.nil?
+               @rows
+             else
+               @rows.append_joins(clauses, last_table[0], default_cols, reps)
+             end
       ModelDataset.new(@model, rows, @eager, seen)
     end
 
-    def walk_joins(clauses, from_model, kind, specs, seen)
+    def walk_joins(clauses, replacements, from_model, kind, specs, seen, last_table)
       specs.each do |spec|
         if spec.is_a?(Array)
-          walk_joins(clauses, from_model, kind, spec, seen)
+          walk_joins(clauses, replacements, from_model, kind, spec, seen, last_table)
         elsif spec.is_a?(Hash)
           spec.each do |assoc_name, nested|
-            other = join_one(clauses, from_model, kind, assoc_name, seen)
-            walk_joins(clauses, other, kind, nested.is_a?(Array) ? nested : [nested], seen)
+            other = join_one(clauses, replacements, from_model, kind, assoc_name, seen, last_table)
+            walk_joins(clauses, replacements, other, kind, nested.is_a?(Array) ? nested : [nested], seen, last_table)
           end
         else
-          join_one(clauses, from_model, kind, spec, seen)
+          join_one(clauses, replacements, from_model, kind, spec, seen, last_table)
         end
       end
       nil
     end
 
-    def join_one(clauses, from_model, kind, assoc_name, seen)
+    def join_one(clauses, replacements, from_model, kind, assoc_name, seen, last_table)
       plan = from_model.join_plan(assoc_name, kind)
       other = plan[0]
       steps = plan[1]
+      origin = plan[2]
       i = 0
       n = steps.length
       while i < n
         step = steps[i]
         table = step[0]
-        unless seen.include?(table)
-          clauses << step[1]
-          seen << table
+        sql = step[1]
+        prev = seen[table]
+        if prev.nil?
+          clauses << sql
+          seen[table] = [origin, kind, sql]
+        elsif prev[1] == :base
+          raise ArgumentError, "cannot self-join #{origin} onto #{table} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
+        elsif prev[0] != origin
+          raise ArgumentError, "cannot join #{origin} onto table #{table}: already joined via #{prev[0]} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
+        elsif prev[1] == :left && kind == :inner
+          replacements[prev[2]] = sql
+          seen[table] = [origin, :inner, sql]
         end
+        last_table[0] = table
         i += 1
       end
       other
@@ -499,8 +534,10 @@ module Spinoff
       qualified = {}
       conditions.each do |key, value|
         if value.is_a?(Hash)
+          value.each { |sub_k, sub_v| check_condition_value(sub_k, sub_v) }
           qualified[key] = value
         elsif key.is_a?(Symbol) || key.is_a?(String)
+          check_condition_value(key, value)
           val = if has_enums
                   col_name = key.to_s
                   enums.key?(col_name) ? map_enum_condition(enums[col_name], value) : value
@@ -509,10 +546,30 @@ module Spinoff
                 end
           qualified[model.qualified_column(key)] = val
         else
+          check_condition_value(key, value)
           qualified[key] = value
         end
       end
       qualified
+    end
+
+    def check_condition_args(args)
+      args.each do |val|
+        check_condition_value("SQL parameter", val)
+      end
+      nil
+    end
+
+    def check_condition_value(key, value)
+      if value.is_a?(Model)
+        raise ArgumentError, "cannot pass #{value.class.name} record for #{key}: pass its primary key (e.g. record.id)"
+      elsif value.is_a?(Array)
+        value.each { |v| check_condition_value(key, v) if v.is_a?(Model) }
+      elsif value.is_a?(Range)
+        check_condition_value(key, value.begin) if value.begin.is_a?(Model)
+        check_condition_value(key, value.end) if value.end.is_a?(Model)
+      end
+      nil
     end
 
     def map_enum_condition(mapping, value)
@@ -811,7 +868,7 @@ module Spinoff
           sql = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(assoc.key)} = #{from_q}.#{Spinoff.quote(key_columns.first)})".freeze
           [[other_t, sql]]
         end
-      cache[key] = [other, steps.freeze].freeze
+      cache[key] = [other, steps.freeze, "#{name}##{assoc_name}".freeze].freeze
     end
 
     # The rows of its table, and the records of them.
@@ -821,8 +878,8 @@ module Spinoff
     # A ModelDataset on no connection, to build a reusable ModelQuery at class-load time.
     def self.from = ModelDataset.new(self, Spinoff.from(table_name))
 
-    def self.where(conditions = nil, *args)
-      return dataset.where if conditions.nil? && args.empty?
+    def self.where(conditions = NO_ARG, *args)
+      return dataset.where if conditions.equal?(NO_ARG) && args.empty?
       conditions.is_a?(String) ? dataset.where(conditions, *args) : dataset.where(conditions)
     end
 
@@ -853,7 +910,10 @@ module Spinoff
     def self.count = rows.count
     def self.empty? = rows.empty?
     def self.any? = !rows.empty?
-    def self.exists?(conditions = nil) = dataset.exists?(conditions)
+    def self.exists?(conditions = NO_ARG, *args)
+      return dataset.exists? if conditions.equal?(NO_ARG) && args.empty?
+      dataset.exists?(conditions, *args)
+    end
     def self.select_map(column) = dataset.select_map(column)
     def self.pluck(*columns) = dataset.pluck(*columns)
     def self.pick(*columns) = dataset.pick(*columns)
@@ -862,8 +922,9 @@ module Spinoff
 
     # The record with this primary key, or nil: Book[1], ListItem[list_id, word_id].
     def self.[](*key)
+      conds = key_conditions(key)
       return nil if key.include?(nil)
-      first(key_conditions(key))
+      first(conds)
     end
 
     # As [], but raises NoExistingObject.
@@ -872,8 +933,19 @@ module Spinoff
     end
 
     def self.key_conditions(key)
+      expected = key_columns.length
+      if key.length != expected
+        hint = expected == 1 ? " (use where(#{key_columns.first}: [...]).all for multiple records)" : ""
+        raise ArgumentError, "#{name} has #{expected} primary key column(s), got #{key.length}#{hint}"
+      end
       conditions = {}
-      key_columns.each_with_index { |column, i| conditions[column] = key[i] }
+      key_columns.each_with_index do |column, i|
+        val = key[i]
+        if val.is_a?(Array)
+          raise ArgumentError, "#{name} primary key lookup takes a single value, not an Array (use where(#{column}: ids).all)"
+        end
+        conditions[column] = val
+      end
       conditions
     end
 

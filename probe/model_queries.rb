@@ -262,4 +262,69 @@ note.update(title: "three")
 note.destroy
 show "commit_hooks", MQ_EVENTS
 
+# Quiet-answer guards: same-table multi-join, self-join, left->inner upgrade, find arity,
+# Model record in where, where(nil), exists?(id), and limit on update/delete.
+MQ_DB.run(<<~SQL)
+  CREATE TABLE mq_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+  CREATE TABLE mq_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_id INTEGER, recipient_id INTEGER, parent_id INTEGER, body TEXT);
+  CREATE TABLE mq_mtags (id INTEGER PRIMARY KEY AUTOINCREMENT, mq_message_id INTEGER NOT NULL);
+SQL
+
+class MqUser < MqBase
+  table :mq_users
+  column :id, :integer
+  column :name, :string, null: false
+end
+
+class MqMtag < MqBase
+  table :mq_mtags
+  column :id, :integer
+  column :mq_message_id, :integer, null: false
+end
+
+class MqMessage < MqBase
+  table :mq_messages
+  column :id, :integer
+  column :sender_id, :integer
+  column :recipient_id, :integer
+  column :parent_id, :integer
+  column :body, :string
+  belongs_to :sender, class_name: "MqUser"
+  belongs_to :recipient, class_name: "MqUser"
+  belongs_to :parent, class_name: "MqMessage"
+  has_many :mq_mtags, class_name: "MqMtag", key: :mq_message_id
+end
+
+def expect_arg_error
+  yield
+  "no_error"
+rescue ArgumentError
+  "arg_error"
+end
+
+u1 = MqUser.create(name: "ann")
+u2 = MqUser.create(name: "bob")
+m1 = MqMessage.create(sender_id: u1.id, recipient_id: u2.id, body: "b")
+m2 = MqMessage.create(sender_id: u2.id, recipient_id: u1.id, parent_id: m1.id, body: "a")
+MqMessage.create(sender_id: nil, recipient_id: u1.id, body: "a")
+MqMtag.create(mq_message_id: m1.id)
+MqMtag.create(mq_message_id: m1.id)
+
+show "quiet_guards", [
+  expect_arg_error { MqMessage.joins(:sender, :recipient).ids },
+  expect_arg_error { MqMessage.joins(:parent).ids },
+  expect_arg_error { MqMessage.where.missing(:parent).ids },
+  expect_arg_error { MqMessage.where.associated(:parent).ids },
+  MqMessage.left_joins(:mq_mtags).joins(:mq_mtags).order(:id).ids,
+  expect_arg_error { MqMessage.find([m1.id, m2.id]) },
+  expect_arg_error { MqMessage.find(m1.id, m2.id) },
+  expect_arg_error { MqMessage.where(sender_id: u1).ids },
+  expect_arg_error { MqMessage.where(nil) },
+  MqMessage.exists?(m1.id),
+  MqMessage.exists?(999_999),
+  expect_arg_error { MqMessage.limit(1).delete },
+  expect_arg_error { MqMessage.limit(1).update(body: "q") },
+  MqMessage.count
+]
+
 MQ_DB.close
