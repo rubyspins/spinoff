@@ -42,12 +42,12 @@ reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqli
 | transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 35 |
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
-| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`) and window `over` | ✓ 50 |
+| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`), window `over`, direction-hash `order`, `where.not`, `pluck`/`pick`, and `ARG` ranges | ✓ 52 |
 | sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
 | statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
 | models | `Spinoff::Model` | ✓ 25 |
-| model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each` on models | ✓ 11 |
+| model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each`, ActiveRecord-style `joins`/`WhereChain`/finders/`ModelQuery`, commit hooks, `validate`-all, `dependent: :destroy`, and quiet-answer guards | ✓ 18 |
 | data_version | `Spinoff::DataVersion`, across connections and a forked process | ✓ 4 |
 | date_columns | `:date` and `:datetime` columns, `Date`, through a model | ✓ 1 |
 
