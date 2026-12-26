@@ -219,29 +219,34 @@ class ModelAdditionsTest < Minitest::Test
   end
 
   def test_dependent_validation_refuses_unsupported_options_and_belongs_to
-    assert_raises(ArgumentError) do
-      Class.new(ModelAdditionsFixtures::Base) do
-        table :articles
-        has_many :comments, dependent: :delete_all
+    before = Spinoff::Model.subclasses_seen.length
+    begin
+      assert_raises(ArgumentError) do
+        Class.new(ModelAdditionsFixtures::Base) do
+          table :articles
+          has_many :comments, dependent: :delete_all
+        end
       end
-    end
-    assert_raises(ArgumentError) do
-      Class.new(ModelAdditionsFixtures::Base) do
-        table :articles
-        has_one :summary, dependent: :nullify
+      assert_raises(ArgumentError) do
+        Class.new(ModelAdditionsFixtures::Base) do
+          table :articles
+          has_one :summary, dependent: :nullify
+        end
       end
-    end
-    assert_raises(ArgumentError) do
-      Class.new(ModelAdditionsFixtures::Base) do
-        table :comments
-        belongs_to :article, dependent: :destroy
+      assert_raises(ArgumentError) do
+        Class.new(ModelAdditionsFixtures::Base) do
+          table :comments
+          belongs_to :article, dependent: :destroy
+        end
       end
-    end
-    assert_raises(ArgumentError) do
-      Class.new(ModelAdditionsFixtures::Base) do
-        table :comments
-        many_to_one :article, class_name: "Article", dependent: :destroy
+      assert_raises(ArgumentError) do
+        Class.new(ModelAdditionsFixtures::Base) do
+          table :comments
+          many_to_one :article, class_name: "Article", dependent: :destroy
+        end
       end
+    ensure
+      Spinoff::Model.subclasses_seen.slice!(before..)
     end
   end
 end
