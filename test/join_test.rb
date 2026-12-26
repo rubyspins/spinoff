@@ -122,4 +122,30 @@ class JoinNamesTest < Minitest::Test
   def test_a_join_with_no_condition_is_every_pair
     assert_equal 2, @messages.join(:notes, {}).count
   end
+
+  def test_order_accepts_direction_hashes_and_table_qualified_directions
+    @db[:users].insert(name: "Cal", role: 1)
+    assert_equal %w[Cal Aya], @db[:users].order(name: :desc).select_map(:name)
+    assert_equal %w[Aya Cal], @db[:users].order(name: :asc).select_map(:name)
+    assert_equal %w[Cal Aya], @db[:users].order(name: "DESC").select_map(:name)
+    assert_equal %w[Aya Cal], @db[:users].order(role: :asc, name: :desc).select_map(:name)
+    assert_equal "Aya", @db[:users].order(name: :desc).last["name"]
+
+    joined = @messages.join(:users, id: :creator_id)
+    assert_includes joined.order(users: { name: :desc }, messages: { id: :asc }).sql,
+                    %(ORDER BY "users"."name" DESC, "messages"."id")
+    assert_raises(ArgumentError) { joined.order(users: { name: :sideways }) }
+  end
+
+  def test_where_not_to_a_pluck_pick_and_reorder
+    @db[:users].insert(name: "Cal", role: 1)
+    assert_equal ["Cal"], @db[:users].where.not(role: 0).pluck(:name)
+    assert_equal [[2, "Cal"], [1, "Aya"]], @db[:users].order(id: :asc).reorder(id: :desc).pluck(:id, :name)
+    assert_equal "Cal", @db[:users].order(id: :desc).pick(:name)
+    assert_equal [2, "Cal"], @db[:users].order(id: :desc).pick(:id, :name)
+    assert_nil @db[:users].where(role: 99).pick(:name)
+    assert_equal @db[:users].order(:id).all, @db[:users].order(:id).to_a
+    assert_raises(ArgumentError) { @db[:users].pluck }
+    assert_raises(ArgumentError) { @db[:users].pick }
+  end
 end

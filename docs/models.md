@@ -41,16 +41,53 @@ Types are `:integer`, `:string` (255 characters, or `limit:`), `:text`, `:float`
 ## Reading
 
 ```ruby
-Book[1]                                  # or nil; with_pk! raises NoExistingObject
-Book.first(title: "Botchan")
-Book.where(sold: true).order(:title).limit(20).all
-Book.order(:id).eager(:author, :reviews).all   # one query per association
+Book[1]                                  # or nil; Book.find(1) / with_pk! raises NoExistingObject
+Book.find_by(title: "Botchan")           # or find_by!, first, sole, find_sole_by
+Book.where(sold: true).order(title: :asc).limit(20).all
+Book.where.not(sold: true).pluck(:id, :title)
+Book.where.missing(:reviews).ids
+Book.order(:id).includes(:author, :reviews).all   # one query per association (alias: eager, preload)
 Book.where(sold: true).select(:id)       # a plain Dataset of rows, as for where(id: ...)
 book.author, book.reviews, book.reviews_dataset.count
 ```
 
+Associations can also be declared with ActiveRecord names (`belongs_to`, `has_many`, `has_one`),
+which infer `class_name` and `foreign_key` from the name, and joined directly on the model.
+Pair with [`spin-span`](https://github.com/rubyspins/spin-span) (`include SpinSpan` / `SpinSpan[90].days.ago`)
+for readable time ranges without monkey-patching `Integer`:
+
+```ruby
+require "spin_span"
+
+class Order < Record
+  extend SpinSpan
+
+  table :orders
+  column :id, :integer
+  column :customer_id, :integer, null: false
+  column :status, :string, null: false
+  column :placed_at, :datetime, null: false
+
+  belongs_to :customer
+  has_many :line_items
+
+  def self.recent_danish_books
+    joins(:customer, line_items: :product)
+      .where(status: "paid", placed_at: about(90).days.ago..)
+      .where(customers: { country: "DK" })
+      .where(products: { category: "Books" })
+      .distinct
+      .order(placed_at: :desc)
+      .limit(10)
+  end
+end
+```
+
+`left_joins` (`left_outer_joins`), `where.associated`, `where.missing`, `excluding`, `pick`,
+`exists?` and `find_each` work on models too. Bare column names in `where`, `exclude` and `order`
+qualify with the model's table, so joins stay unambiguous. For a hot query built once, use
+`Order.from.joins(...)...query` ([docs/queries.md](queries.md#model-queries)).
 `select`, `select_map`, `count`, `get`, `group_and_count` and the aggregates answer plain values.
-For joins use `Book.rows`, the table's Dataset.
 
 ## Writing
 
@@ -69,6 +106,10 @@ says what is wrong. Constraint errors of the database (`UniqueConstraintViolatio
 Hooks are methods to override: `before_validation`, `before_create`, `before_save`, `after_create`,
 `after_update`, `after_save`, `before_destroy`, `after_destroy`. They run in the save's
 transaction, so raising in one undoes the write.
+
+`after_create_commit`, `after_update_commit`, `after_destroy_commit`, then `after_commit`, run once the
+outermost transaction commits, and never after a rollback. Use them to notify others: the row is already
+written, so raising in one reaches the caller but undoes nothing.
 
 `primary_key :code` names another key column, `primary_key :list_id, :word_id` a composite one:
 `ListItem[list_id, word_id]`.

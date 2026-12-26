@@ -5,8 +5,8 @@
 # probes with them under --strict-rbs and -DSP_RBS_CHECK).
 #
 # They cover the stable surface of docs/contract.md: the connection and its statements,
-# datasets, transactions, migrations and the schema builder. Spinoff::Model and the
-# optional PostgreSQL driver have none yet.
+# datasets, transactions, migrations, the schema builder and models. The optional
+# PostgreSQL driver has none yet.
 #
 # Values that Spinoff takes in several shapes (a column as a Symbol, a String or an
 # Identifier; a where condition as a Hash or a Literal; a bound value) are `untyped`:
@@ -14,6 +14,7 @@
 # Hashes keyed by column name whose values are Integer, Float, String or nil.
 module Spinoff
   VERSION: String
+  NO_ARG: Object
 
   # A column name: a Symbol, a String, or an Identifier written as SQL.
   type column = untyped
@@ -172,6 +173,9 @@ module Spinoff
   def self.table_conditions: (untyped table, untyped conditions) -> Hash[untyped, untyped]
   def self.expand_columns: (untyped list) -> untyped
   def self.table_columns: (untyped tables) -> untyped
+  def self.expand_order: (untyped list) -> untyped
+  def self.order_direction: (untyped value) -> Symbol?
+  def self.order_hash_items: (Hash[untyped, untyped] hash) -> Array[untyped]
 
   def self.qualify: (column table, column column) -> Identifier
   def self.all_columns: (column table) -> Identifier
@@ -377,6 +381,8 @@ module Spinoff
     def each_row: (String sql, binds binds) { (row row) -> void } -> nil
 
     def fetch_all: (String sql, ?binds binds) -> Array[row]
+    def fetch_all_into: (String sql, binds binds, untyped loader) -> Array[untyped]
+    def fetch_all_values_into: (String sql, binds binds, untyped loader) -> Array[untyped]
     def fetch_values: (String sql, ?binds binds) -> Array[Array[untyped]]
 
     # The first column of the first row, or nil.
@@ -391,6 +397,7 @@ module Spinoff
 
   # The class of ARG, which stands for a value a Query is given when it runs.
   class Arg
+    def <=>: (untyped other) -> untyped
   end
 
   ARG: Arg
@@ -426,6 +433,12 @@ module Spinoff
     def first: (Database db, *untyped values) -> untyped
   end
 
+  # Returned by Dataset#where with no arguments: dataset.where.not(status: "draft").
+  class WhereChain
+    def initialize: (Dataset dataset) -> void
+    def not: (untyped conditions) -> Dataset
+  end
+
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
@@ -436,7 +449,7 @@ module Spinoff
     # Raises ArgumentError without selected columns, or for an expression without a name.
     def json_query: (untyped root) -> JsonQuery
 
-    def where: (?untyped conditions, *untyped args) -> Dataset
+    def where: (?untyped conditions, *untyped args) -> untyped
     def exclude: (untyped conditions) -> Dataset
     def select: (*column columns) -> Dataset
     def distinct: () -> Dataset
@@ -448,8 +461,10 @@ module Spinoff
     def skip_locked: () -> Dataset
     def nowait: () -> Dataset
     def order: (*untyped columns) -> Dataset
+    def reorder: (*untyped columns) -> Dataset
     def join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
     def left_join: (column table, Hash[untyped, untyped] conditions, ?Hash[Symbol, untyped] options) -> Dataset
+    def append_joins: (untyped clauses, untyped last_table, ?untyped default_columns, ?untyped replacements) -> Dataset
     def reverse_order: (*column columns) -> Dataset
     def union: (Dataset other, ?all: bool) -> Dataset
     def with: (column name, Dataset dataset, ?args: Array[column]?, ?recursive: bool) -> Dataset
@@ -467,6 +482,9 @@ module Spinoff
     def offset: (Integer? count) -> Dataset
 
     def all: () -> Array[row]
+    def to_a: () -> Array[row]
+    def fetch_into: (untyped loader) -> Array[untyped]
+    def fetch_values_into: (untyped loader) -> Array[untyped]
     def each: () { (row row) -> void } -> self
 
     # Pages by key, never OFFSET. Raises ArgumentError without a column order, with limit
@@ -478,6 +496,8 @@ module Spinoff
     def to_hash_groups: (column column) -> Hash[untyped, Array[row]]
     def select_map: (column column) -> Array[untyped]
     def select_rows: (*column columns) -> Array[Array[untyped]]
+    def pluck: (*column columns) -> Array[untyped]
+    def pick: (*column columns) -> untyped
     def select_hash: (column key, column value) -> Hash[untyped, untyped]
     def select_hash_groups: (column key, column value) -> Hash[untyped, Array[untyped]]
 
@@ -616,5 +636,144 @@ module Spinoff
 
     # Ruby code recreating the user tables and indexes as one migration.
     def self.dump: (Database db) -> String
+  end
+
+  # Models (require "spinoff/model")
+
+  class ValidationFailed < StandardError
+    attr_reader errors: Errors
+
+    def initialize: (Errors errors) -> void
+  end
+
+  class NoExistingObject < StandardError
+  end
+
+  class SoleRecordExceeded < StandardError
+  end
+
+  class StaleObject < NoExistingObject
+  end
+
+  class Errors
+    def initialize: () -> void
+    def add: (untyped column, untyped problem) -> nil
+    def empty?: () -> bool
+    def on: (untyped column) -> Array[untyped]
+    def full_messages: () -> Array[untyped]
+    def clear: () -> untyped
+  end
+
+  class ModelWhereChain
+    def initialize: (ModelDataset dataset) -> void
+    def not: (untyped conditions) -> ModelDataset
+    def associated: (*untyped associations) -> ModelDataset
+    def missing: (*untyped associations) -> ModelDataset
+  end
+
+  class ModelQuery
+    attr_reader model: untyped
+
+    def initialize: (untyped model, Query query, ?Array[untyped] eager) -> void
+    def sql: () -> String
+    def all: (Database db, *untyped values) -> Array[untyped]
+    def first: (Database db, *untyped values) -> untyped
+    def each: (Database db, *untyped values) { (untyped record) -> void } -> self
+    def count: (Database db, *untyped values) -> Integer
+    def any?: (Database db, *untyped values) -> bool
+    def empty?: (Database db, *untyped values) -> bool
+  end
+
+  class ModelDataset
+    attr_reader model: untyped
+    attr_reader rows: Dataset
+
+    def initialize: (untyped model, Dataset rows, ?Array[untyped] eager, ?untyped joined_tables) -> void
+    def where: (?untyped conditions, *untyped args) -> untyped
+    def exclude: (untyped conditions) -> ModelDataset
+    def excluding: (*untyped records) -> ModelDataset
+    def distinct: () -> ModelDataset
+    def group: (*column columns) -> ModelDataset
+    def having: (untyped conditions, *untyped args) -> ModelDataset
+    def joins: (*untyped specs) -> ModelDataset
+    def left_joins: (*untyped specs) -> ModelDataset
+    def left_outer_joins: (*untyped specs) -> ModelDataset
+    def order: (*untyped columns) -> ModelDataset
+    def reorder: (*untyped columns) -> ModelDataset
+    def reverse_order: (*column columns) -> ModelDataset
+    def limit: (untyped count, ?untyped offset) -> ModelDataset
+    def offset: (Integer? count) -> ModelDataset
+    def for_update: () -> ModelDataset
+    def for_share: () -> ModelDataset
+    def skip_locked: () -> ModelDataset
+    def nowait: () -> ModelDataset
+    def eager: (*untyped names) -> ModelDataset
+    def includes: (*untyped names) -> ModelDataset
+    def preload: (*untyped names) -> ModelDataset
+    def all: () -> Array[untyped]
+    def to_a: () -> Array[untyped]
+    def query: () -> ModelQuery
+    def each: () { (untyped record) -> void } -> self
+    def paged_each: (?rows_per_fetch: Integer) { (untyped record) -> void } -> self
+    def find_each: (?batch_size: Integer) { (untyped record) -> void } -> self
+    def map: [T] () { (untyped record) -> T } -> Array[T]
+    def first: (?untyped conditions) -> untyped
+    def find_by: (untyped conditions) -> untyped
+    def find_by!: (untyped conditions) -> untyped
+    def sole: () -> untyped
+    def find_sole_by: (untyped conditions) -> untyped
+    def last: (?Integer? count) -> untyped
+    def where_enum: (untyped column, untyped label) -> ModelDataset
+    def as_hash: (column column) -> Hash[untyped, untyped]
+    def select: (*column columns) -> Dataset
+    def count: () -> Integer
+    def empty?: () -> bool
+    def any?: () -> bool
+    def none?: () -> bool
+    def exists?: (?untyped conditions, *untyped args) -> bool
+    def get: (column column) -> untyped
+    def max: (column column) -> untyped
+    def min: (column column) -> untyped
+    def sum: (column column) -> untyped
+    def avg: (column column) -> untyped
+    def select_map: (column column) -> Array[untyped]
+    def select_rows: (*column columns) -> Array[Array[untyped]]
+    def pluck: (*column columns) -> Array[untyped]
+    def pick: (*column columns) -> untyped
+    def ids: () -> Array[untyped]
+    def select_hash: (column key, column value) -> Hash[untyped, untyped]
+    def select_hash_groups: (column key, column value) -> Hash[untyped, Array[untyped]]
+    def group_and_count: (*column columns) -> Dataset
+    def sql: () -> String
+    def update: (Hash[untyped, untyped] values) -> untyped
+    def delete: () -> untyped
+  end
+
+  # Instance surface of Spinoff::Model. Class methods are left unsigned because Spinel
+  # only applies a class-method return signature when every subclass declares the same one.
+  class Model
+    def initialize: (?untyped values, ?untyped loaded) -> void
+    def errors: () -> Errors
+    def new?: () -> bool
+    def pk: () -> untyped
+    def []: (untyped name) -> untyped
+    def stored: (untyped name) -> untyped
+    def to_h: () -> Hash[Symbol, untyped]
+    def enum?: (untyped column, untyped label) -> bool
+    def ==: (untyped other) -> bool
+    def set: (Hash[untyped, untyped] values) -> self
+    def update: (Hash[untyped, untyped] values) -> self
+    def changed?: () -> bool
+    def changed_columns: () -> Array[untyped]
+    def valid?: () -> bool
+    def save: () -> self
+    def refresh: () -> self
+    def destroy: () -> self
+    def delete: () -> self
+    def after_create_commit: () -> untyped
+    def after_update_commit: () -> untyped
+    def after_destroy_commit: () -> untyped
+    def after_commit: () -> untyped
+    def this: () -> Dataset
   end
 end

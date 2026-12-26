@@ -31,6 +31,8 @@ require_relative "spinoff/migration"
 require_relative "spinoff/query"
 
 module Spinoff
+  NO_ARG = Object.new.freeze
+
   # A column in ORDER BY, ascending or descending.
   class Order
     attr_reader :column, :descending
@@ -182,15 +184,25 @@ module Spinoff
       binds.concat(condition.binds)
       return "(#{condition.sql})"
     end
+    return "(1 = 1)" if condition.empty?
     parts = condition.map do |column, value|
-      next condition_sql(table_conditions(column, value), binds) if value.is_a?(Hash)
+      next table_condition_sql(column, value, binds) if value.is_a?(Hash)
       if column.is_a?(Literal)
         binds.concat(column.binds)
         next comparison_sql(column.sql, value, binds)
       end
       comparison_sql(quote(column), value, binds)
     end
-    parts.empty? ? "(1 = 1)" : "(#{parts.join(" AND ")})"
+    "(#{parts.join(" AND ")})"
+  end
+
+  def self.table_condition_sql(table, conditions, binds)
+    return "(1 = 1)" if conditions.empty?
+    prefix = "#{quote(table)}."
+    parts = conditions.map do |column, value|
+      comparison_sql("#{prefix}#{quote(column)}", value, binds)
+    end
+    "(#{parts.join(" AND ")})"
   end
 
   # {memberships: {user_id: 1}} with its columns qualified.
@@ -200,7 +212,7 @@ module Spinoff
     qualified
   end
 
-  # select's and order's arguments with each {table => columns} Hash written out: a column, an
+  # select's arguments with each {table => columns} Hash written out: a column, an
   # Array of them, :* for all, or {column => name} to rename.
   def self.expand_columns(list)
     return list unless list.any? { |item| item.is_a?(Hash) }
@@ -214,6 +226,38 @@ module Spinoff
       when Hash then columns.map { |column, name| as(qualify(table, column), name) }
       when Array then columns.map { |column| qualify(table, column) }
       else [qualify(table, columns)]
+      end
+    end
+  end
+
+  # order's arguments: columns, Order, Literal, direction Hashes ({placed_at: :desc}),
+  # table-qualified direction Hashes ({orders: {placed_at: :desc}}), or {table => columns}.
+  def self.expand_order(list)
+    return list unless list.any? { |item| item.is_a?(Hash) }
+    list.flat_map { |item| item.is_a?(Hash) ? order_hash_items(item) : [item] }
+  end
+
+  def self.order_direction(value)
+    return :asc if value == :asc || (value.is_a?(String) && value.downcase == "asc")
+    return :desc if value == :desc || (value.is_a?(String) && value.downcase == "desc")
+    nil
+  end
+
+  def self.order_hash_items(hash)
+    hash.flat_map do |key, value|
+      dir = order_direction(value)
+      if !dir.nil?
+        [Order.new(key, dir == :desc)]
+      elsif value.is_a?(Hash)
+        value.map do |column, nested_dir|
+          d = order_direction(nested_dir)
+          raise ArgumentError, "unknown order direction: #{nested_dir.inspect}" if d.nil?
+          Order.new(qualify(key, column), d == :desc)
+        end
+      elsif value.is_a?(Array)
+        value.map { |column| qualify(key, column) }
+      else
+        [qualify(key, value)]
       end
     end
   end
@@ -441,7 +485,7 @@ module Spinoff
 
   # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000". This is the text Sequel writes
   # in a process whose zone is UTC, and it sorts in time order.
-  def self.timestamp(time) = time.getutc.strftime("%Y-%m-%d %H:%M:%S.%6N")
+  def self.timestamp(time) = (time.utc? ? time : time.getutc).strftime("%Y-%m-%d %H:%M:%S.%6N")
 
   # The Time of a stored timestamp, in UTC, or nil for nil. The fraction may be missing.
   def self.time(text)
@@ -460,7 +504,8 @@ module Spinoff
     return name.sql if name.is_a?(Identifier)
     raise ArgumentError, "not a column name: #{name.inspect}" if name.is_a?(Hash)
     raise ArgumentError, "an SQL literal is not a column here: #{name.sql}" if name.is_a?(Literal)
-    "\"#{name.to_s.gsub("\"", "\"\"")}\""
+    s = name.to_s
+    s.include?("\"") ? "\"#{s.gsub("\"", "\"\"")}\"" : "\"#{s}\""
   end
 
   # A column name already written as SQL: a qualified column, an alias or table.*.
@@ -665,6 +710,9 @@ module Spinoff
       @commit_hooks = []
       @rollback_hooks = []
       @statements = {}
+      @statement_columns = {}
+      @statement_col_maps = {}
+      @last_sql = nil
       @leased = {} # SQL text whose cached statement a running query is still stepping
       @observer = nil
       @observer_errors = 0
@@ -725,8 +773,11 @@ module Spinoff
       keys.each do |sql|
         next if @leased[sql]
         st = @statements.delete(sql)
+        @statement_columns.delete(sql)
+        @statement_col_maps.delete(sql)
         st.close if close_handles && st
       end
+      @last_sql = nil
       nil
     end
 
@@ -818,6 +869,8 @@ module Spinoff
       if sink.nil?
         begin
           @connection.exec(sql)
+          @statement_columns.clear
+          @statement_col_maps.clear
           @dialect.on_run(self, sql)
         rescue Exception => e # rubocop:disable Lint/RescueException
           @dialect.after_error(self, e)
@@ -825,11 +878,13 @@ module Spinoff
         end
         return nil
       end
-      key = sql.dup
+      key = sql.frozen? ? sql : sql.dup
       notify_query_start(sink, key, "unknown")
       outcome = "ok"
       begin
         @connection.exec(key)
+        @statement_columns.clear
+        @statement_col_maps.clear
         @dialect.on_run(self, key)
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
@@ -1011,6 +1066,9 @@ module Spinoff
       raise @dialect.error_class, "close called while a query is running" unless @leased.empty?
       @statements.each_value { |st| st.close }
       @statements.clear
+      @statement_columns.clear
+      @statement_col_maps.clear
+      @last_sql = nil
       @statement_ids.clear
       @statement_ops.clear
       @connection.close
@@ -1019,7 +1077,7 @@ module Spinoff
 
     # Each row of sql with binds, as an Array of its values in SELECT order.
     def each_values(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = 0
@@ -1027,7 +1085,7 @@ module Spinoff
       begin
         while st.step
           rows += 1
-          yield_row(sink, (0...st.column_count).map { |i| value_at(st, i) }) { |values| yield values }
+          yield_row(sink, row_values(st)) { |values| yield values }
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
@@ -1041,7 +1099,7 @@ module Spinoff
 
     # Each row of sql with binds, as a Hash keyed by column name.
     def each_row(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       names = nil
@@ -1049,7 +1107,7 @@ module Spinoff
       outcome = "ok"
       begin
         while st.step
-          names ||= column_names(st)
+          names ||= cached_column_names(sql, st)
           rows += 1
           yield_row(sink, row_hash(st, names)) { |row| yield row }
         end
@@ -1068,7 +1126,7 @@ module Spinoff
     # into the SQL text. It holds the whole result in memory: use each_row to stream a
     # large one, and a dataset (db[:table].where(...).all) when the query fits one.
     def fetch_all(sql, binds = [])
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       names = nil
@@ -1076,7 +1134,7 @@ module Spinoff
       outcome = "ok"
       begin
         while st.step
-          names ||= column_names(st)
+          names ||= cached_column_names(sql, st)
           rows << row_hash(st, names)
         end
       rescue Exception => e # rubocop:disable Lint/RescueException
@@ -1089,16 +1147,76 @@ module Spinoff
       rows
     end
 
+    # Like fetch_all, but transforms each row Hash through loader.load(row) in one pass,
+    # avoiding an intermediate rows Array allocation (used by ModelDataset and ModelQuery).
+    def fetch_all_into(sql, binds, loader)
+      sql = sql.frozen? ? sql : sql.dup
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      names = nil
+      results = []
+      outcome = "ok"
+      begin
+        while st.step
+          names ||= cached_column_names(sql, st)
+          results << loader.load(row_hash(st, names))
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        @dialect.after_error(self, e)
+        raise e
+      ensure
+        finish_statement(sink, sql, st, results.length, outcome)
+      end
+      results
+    end
+
+    # Like fetch_all_into, but reads each row into a flat value Array paired with a shared
+    # frozen {column_name => index} map and passes them to loader.load_values(values, col_map),
+    # eliminating per-row Hash allocation for Spinoff::Model loads.
+    def fetch_all_values_into(sql, binds, loader)
+      sql = sql.frozen? ? sql : sql.dup
+      sink = active_observer
+      st = start_statement(sink, sql, binds)
+      col_map = nil
+      count = 0
+      results = []
+      outcome = "ok"
+      dialect = @dialect
+      begin
+        while st.step
+          if col_map.nil?
+            col_map = cached_column_map(sql, st)
+            count = st.column_count
+          end
+          values = Array.new(count)
+          i = 0
+          while i < count
+            values[i] = dialect.read_value(st, i)
+            i += 1
+          end
+          results << loader.load_values(values, col_map)
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        outcome = "error"
+        @dialect.after_error(self, e)
+        raise e
+      ensure
+        finish_statement(sink, sql, st, results.length, outcome)
+      end
+      results
+    end
+
     # Every row of sql with binds, in order, as an Array of value Arrays. Used by Dataset
     # column readers so materializing reads emit one query span without per-row callback phases.
     def fetch_values(sql, binds = [])
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = []
       outcome = "ok"
       begin
-        rows << (0...st.column_count).map { |i| value_at(st, i) } while st.step
+        rows << row_values(st) while st.step
       rescue Exception => e # rubocop:disable Lint/RescueException
         outcome = "error"
         @dialect.after_error(self, e)
@@ -1111,7 +1229,7 @@ module Spinoff
 
     # The first column of the first row, or nil.
     def single_value(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = 0
@@ -1158,7 +1276,7 @@ module Spinoff
     end
 
     def write_statement(sql, binds)
-      sql = sql.dup
+      sql = sql.frozen? ? sql : sql.dup
       sink = active_observer
       st = start_statement(sink, sql, binds)
       rows = -1
@@ -1445,12 +1563,20 @@ module Spinoff
     def acquire(sql)
       @dialect.prepare_for_query(self)
       return @connection.prepare(@dialect.translate_sql(sql)) if @leased[sql]
+      if sql == @last_sql
+        st = @statements[sql]
+        unless st.nil?
+          @leased[sql] = true
+          return st
+        end
+      end
       st = @statements.delete(sql)
-      st = @connection.prepare(@dialect.translate_sql(sql)) if st.nil?
+      missed = st.nil?
+      st = @connection.prepare(@dialect.translate_sql(sql)) if missed
       @statements[sql] = st
-      st.reset
+      @last_sql = sql
       @leased[sql] = true
-      evict_statements
+      evict_statements if missed
       st
     end
 
@@ -1466,6 +1592,9 @@ module Spinoff
           break
         end
         return nil if victim.nil?
+        @last_sql = nil if victim == @last_sql
+        @statement_columns.delete(victim)
+        @statement_col_maps.delete(victim)
         @statements.delete(victim).close
       end
       nil
@@ -1508,11 +1637,62 @@ module Spinoff
       end
     end
 
-    def column_names(st) = (0...st.column_count).map { |i| st.column_name(i) }
+    def column_names(st)
+      count = st.column_count
+      names = Array.new(count)
+      i = 0
+      while i < count
+        names[i] = st.column_name(i).freeze
+        i += 1
+      end
+      names.freeze
+    end
+
+    def cached_column_names(sql, st)
+      cached = @statement_columns[sql]
+      return cached if !cached.nil? && cached.length == st.column_count
+      names = column_names(st)
+      @statement_columns[sql] = names if @statements[sql] == st
+      names
+    end
+
+    def cached_column_map(sql, st)
+      cached = @statement_col_maps[sql]
+      return cached if !cached.nil? && cached.size == st.column_count
+      names = cached_column_names(sql, st)
+      map = {}
+      i = 0
+      n = names.length
+      while i < n
+        map[names[i]] = i
+        i += 1
+      end
+      map.freeze
+      @statement_col_maps[sql] = map if @statements[sql] == st
+      map
+    end
+
+    def row_values(st)
+      count = st.column_count
+      values = Array.new(count)
+      dialect = @dialect
+      i = 0
+      while i < count
+        values[i] = dialect.read_value(st, i)
+        i += 1
+      end
+      values
+    end
 
     def row_hash(st, names)
       row = {}
-      names.each_with_index { |name, i| row[name] = value_at(st, i) }
+      dialect = @dialect
+      i = 0
+      n = names.length
+      while i < n
+        row[names[i]] = dialect.read_value(st, i)
+        i += 1
+      end
       row
     end
 
@@ -1531,10 +1711,12 @@ module Spinoff
 
     # The index is counted here, so it stays an Integer however binds is typed (sig/spinoff.rbs).
     def bind(st, binds)
-      index = 0
-      binds.each do |value|
-        index += 1
-        @dialect.bind_value(st, index, value)
+      i = 0
+      n = binds.length
+      dialect = @dialect
+      while i < n
+        dialect.bind_value(st, i + 1, binds[i])
+        i += 1
       end
       nil
     end
@@ -1542,6 +1724,15 @@ module Spinoff
     def value_at(st, i)
       @dialect.read_value(st, i)
     end
+  end
+
+  # Returned by Dataset#where with no arguments: dataset.where.not(status: "draft").
+  class WhereChain
+    def initialize(dataset)
+      @dataset = dataset
+    end
+
+    def not(conditions) = @dataset.exclude(conditions)
   end
 
   # A query on one table. Every method that narrows it returns a new Dataset.
@@ -1575,8 +1766,10 @@ module Spinoff
     # where(price: 100..200), where(day: from...to), where(price: 100..),
     # where(id: tagged.select(:product_id)) is IN (SELECT ...),
     # where("price > ? AND price < ?", 100, 200), where(Spinoff.like(:name, "pen%")),
-    # where(Spinoff.or({status: "sold"}, {price: 0}))
-    def where(conditions = nil, *args)
+    # where(Spinoff.or({status: "sold"}, {price: 0})), or where.not(status: "draft").
+    def where(conditions = NO_ARG, *args)
+      return WhereChain.new(self) if conditions.equal?(NO_ARG) && args.empty?
+      raise ArgumentError, "where condition cannot be nil" if conditions.nil?
       return where_sql(conditions, args) if conditions.is_a?(String)
       filtered(conditions, false)
     end
@@ -1595,8 +1788,9 @@ module Spinoff
         binds.concat(column.binds)
         column.sql
       end
-      return copy(columns: list) if binds.empty? && (@extra.nil? || @extra.select_binds.empty?)
-      copy(columns: list, extra: (@extra || DatasetExtra.new).with(select_binds: binds))
+      extra = binds.empty? && (@extra.nil? || @extra.select_binds.empty?) ? @extra : (@extra || DatasetExtra.new).with(select_binds: binds)
+      Dataset.new(@db, @table, list, @conditions, @binds, @orders, @limit, @offset, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, @order_binds, @distinct, @order_items, extra)
     end
 
     # Locks the rows it reads until the transaction ends, so no other can change or lock them:
@@ -1615,12 +1809,16 @@ module Spinoff
     def nowait = lock_option("NOWAIT")
 
     # SELECT DISTINCT: select(:status).distinct.
-    def distinct = copy(distinct: true)
+    def distinct
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, @limit, @offset, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, @order_binds, true, @order_items, @extra)
+    end
 
-    # order(:name), order(:name, Spinoff.desc(:price)), order(rooms: :name),
+    # order(:name), order(:name, Spinoff.desc(:price)), order(placed_at: :desc),
+    # order(orders: {placed_at: :desc}), order(rooms: :name),
     # order(Spinoff.lit("length(\"name\")")). Replaces any earlier order.
     def order(*columns)
-      columns = Spinoff.expand_columns(columns)
+      columns = Spinoff.expand_order(columns)
       binds = []
       orders = columns.map do |c|
         if c.is_a?(Literal)
@@ -1630,8 +1828,12 @@ module Spinoff
           c.is_a?(Order) ? c.to_sql : Spinoff.quote(c)
         end
       end
-      copy(orders: orders, order_binds: binds, order_items: columns)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, orders, @limit, @offset, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, binds, @distinct, columns, @extra)
     end
+
+    # Alias of order, for ActiveRecord-style call sites.
+    def reorder(*columns) = order(*columns)
 
     # join(:users, id: :user_id) is INNER JOIN "users" ON ("users"."id" = "items"."user_id"):
     # each key is a column of the joined table, each value a column of the table joined
@@ -1644,6 +1846,16 @@ module Spinoff
     # in Sequel, so that braceless conditions stay conditions.
     def join(table, conditions, options = {}) = joined("INNER JOIN", table, conditions, options)
     def left_join(table, conditions, options = {}) = joined("LEFT JOIN", table, conditions, options)
+
+    # Internal fast path used by ModelDataset#joins with prebuilt frozen join SQL clauses.
+    def append_joins(clauses, last_table, default_columns = nil, replacements = nil)
+      cols = default_columns && @columns.empty? ? default_columns : @columns
+      base_joins = replacements ? @joins.map { |j| replacements[j] || j } : @joins
+      new_joins = clauses.empty? ? base_joins : base_joins + clauses
+      Dataset.new(@db, @table, cols, @conditions, @binds, @orders, @limit, @offset, @conflict,
+                  new_joins, last_table, @groups, @having, @having_binds, @order_binds,
+                  @distinct, @order_items, @extra)
+    end
 
     # reverse_order(:day, :id) is order(Spinoff.desc(:day), Spinoff.desc(:id)).
     def reverse_order(*columns)
@@ -1694,11 +1906,28 @@ module Spinoff
       query_binds.empty? ? Identifier.new(sql) : Literal.new(sql, query_binds.dup)
     end
 
-    def limit(count, offset = nil) = copy(limit: count, offset: offset || @offset)
-    def offset(count) = copy(offset: count)
+    def limit(count, offset = nil)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, count, offset || @offset, @conflict, @joins,
+                  @last_table, @groups, @having, @having_binds, @order_binds, @distinct, @order_items, @extra)
+    end
+
+    def offset(count)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, @limit, count, @conflict, @joins, @last_table,
+                  @groups, @having, @having_binds, @order_binds, @distinct, @order_items, @extra)
+    end
 
     def all
       db.fetch_all(select_sql, query_binds)
+    end
+
+    def to_a = all
+
+    def fetch_into(loader)
+      db.fetch_all_into(select_sql, query_binds, loader)
+    end
+
+    def fetch_values_into(loader)
+      db.fetch_all_values_into(select_sql, query_binds, loader)
     end
 
     def each(&block)
@@ -1802,6 +2031,18 @@ module Spinoff
     # [[1, "Pen"], [2, "Ink"]]. Sequel's select_map([:id, :name]).
     def select_rows(*columns)
       fetch_selected(columns)
+    end
+
+    # ActiveRecord-style pluck: one column returns a flat Array, several return row Arrays.
+    def pluck(*columns)
+      raise ArgumentError, "pluck needs a column" if columns.empty?
+      columns.length == 1 ? select_map(columns[0]) : select_rows(*columns)
+    end
+
+    # ActiveRecord-style pick: the first row's plucked value (or values Array), or nil.
+    def pick(*columns)
+      raise ArgumentError, "pick needs a column" if columns.empty?
+      limit(1).pluck(*columns).first
     end
 
     # One column's values by another's: select_hash(:id, :name) => {1 => "Pen"}. The last row
@@ -2031,6 +2272,7 @@ module Spinoff
     def update(values, &block)
       refuse_compound("update")
       refuse_joined("update")
+      refuse_limited("update")
       binds = []
       sets = values.map { |k, v| "#{Spinoff.quote(k)} = #{value_sql(v, binds)}" }
       sql = "UPDATE #{Spinoff.quote(@table)} SET #{sets.join(", ")}#{where_clause}"
@@ -2044,6 +2286,7 @@ module Spinoff
     def delete(&block)
       refuse_compound("delete")
       refuse_joined("delete")
+      refuse_limited("delete")
       sql = "DELETE FROM #{Spinoff.quote(@table)}#{where_clause}"
       ret = @extra&.returning
       return returning_rows(sql, @binds, ret, &block) if ret
@@ -2173,8 +2416,10 @@ module Spinoff
     end
 
     def joined(kind, table, conditions, options)
-      unknown = options.keys - [:table_alias]
-      raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
+      unless options.empty?
+        unknown = options.keys - [:table_alias]
+        raise ArgumentError, "unknown join option: #{unknown.first}" unless unknown.empty?
+      end
       name = options[:table_alias] || table
       binds = []
       on = conditions.map do |column, other|
@@ -2185,7 +2430,8 @@ module Spinoff
       join = " #{kind} #{target} ON (#{on.empty? ? "1 = 1" : on.join(" AND ")})"
       base = @extra
       base = (base || DatasetExtra.new).with(join_binds: (base ? base.join_binds : []) + binds) unless binds.empty?
-      copy(joins: @joins + [join], last_table: Spinoff.table_name(name), extra: base)
+      Dataset.new(@db, @table, @columns, @conditions, @binds, @orders, @limit, @offset, @conflict, @joins + [join],
+                  Spinoff.table_name(name), @groups, @having, @having_binds, @order_binds, @distinct, @order_items, base)
     end
 
     # The right side of a join condition: a column of the table before, an expression or a value.
@@ -2205,6 +2451,11 @@ module Spinoff
 
     def refuse_joined(action)
       raise ArgumentError, "#{action} on a joined dataset is not supported by SQLite" unless @joins.empty?
+    end
+
+    def refuse_limited(action)
+      return if @limit.nil? && @offset.nil?
+      raise ArgumentError, "#{action} with limit or offset is not supported: select the primary keys first (e.g. where(id: select_map(:id)).#{action})"
     end
 
     def refuse_compound(action)
@@ -2262,14 +2513,20 @@ module Spinoff
     def where_clause = @conditions.empty? ? "" : " WHERE #{@conditions.join(" AND ")}"
 
     def where_sql(fragment, args)
-      copy(conditions: @conditions + ["(#{fragment})"], binds: @binds + args)
+      next_binds = @binds.empty? ? args : @binds + args
+      Dataset.new(@db, @table, @columns, @conditions + ["(#{fragment})"], next_binds, @orders, @limit, @offset,
+                  @conflict, @joins, @last_table, @groups, @having, @having_binds, @order_binds, @distinct,
+                  @order_items, @extra)
     end
 
     def filtered(conditions, negate)
       return self if conditions.is_a?(Hash) && conditions.empty?
       binds = []
       clause = Spinoff.condition_sql(conditions, binds)
-      copy(conditions: @conditions + [negate ? "NOT #{clause}" : clause], binds: @binds + binds)
+      next_binds = @binds.empty? ? binds : @binds + binds
+      Dataset.new(@db, @table, @columns, @conditions + [negate ? "NOT #{clause}" : clause], next_binds, @orders,
+                  @limit, @offset, @conflict, @joins, @last_table, @groups, @having, @having_binds, @order_binds,
+                  @distinct, @order_items, @extra)
     end
 
     def returning_rows(sql, binds, ret, &block)

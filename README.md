@@ -47,9 +47,10 @@ the differences from SQLite).
 
 The gem ships RBS signatures in `sig/spinoff.rbs` for the stable surface of
 [docs/contract.md](docs/contract.md): the SQLite connection and its statements, `Database`,
-`Dataset`, the expression helpers, the errors, migrations and the schema builder.
-`Spinoff::Model` and the PostgreSQL driver have none yet. Editors and type checkers that
-read RBS pick them up from the installed gem, and `rbs -I sig validate` checks them.
+`Dataset`, the expression helpers, the errors, migrations, the schema builder and
+`Spinoff::Model` (`ModelDataset`, `ModelQuery`). The PostgreSQL driver has none yet.
+Editors and type checkers that read RBS pick them up from the installed gem, and
+`rbs -I sig validate` checks them.
 
 Spinel can take them too. It trusts a signature and emits native code from it, so pass
 `--strict-rbs` with it, which refuses a build where the code contradicts or silently
@@ -101,7 +102,9 @@ items.where(Spinoff[:price] > 100).order(Spinoff.desc(:price)).limit(10).all
 - [Migrations](docs/migrations.md) (compiled-in migrations, backups, Sequel compatibility)
 - [PostgreSQL](docs/postgres.md) (arrays, jsonb, row locks, schemas, notifications)
 - [Upgrading and restoring](docs/recovery.md) (the rehearsed restore runbook)
+- [Models](docs/models.md) (ActiveRecord- and Sequel-style models, joins, associations, validations)
 - [Coming from Sequel](docs/coming-from-sequel.md) (what maps across, and what does not)
+- [Coming from ActiveRecord](docs/coming-from-activerecord.md) (Rails 8 ActiveRecord next to Spinoff)
 - [Developing](DEVELOPING.md) (how it stays compilable, verification, releases)
 - [Changelog](CHANGELOG.md)
 

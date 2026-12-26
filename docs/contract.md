@@ -76,8 +76,8 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 |---|---|
 | `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:`, `synchronous:`, `cache_size:`, `mmap_size:`, `temp_store:` and `locking_mode:` |
 | `db.transaction(immediate: false, rollback: false)`, `db.after_commit`, `db.after_rollback` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints, and savepoint-aware commit/rollback hooks |
-| `where`, `exclude`, `order`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join`, `union`, `with`, `with_recursive` | |
-| `all`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET`, and needs an order that ends in a unique column |
+| `where`, `where.not`, `exclude`, `order` (including `{col: :desc}`), `reorder`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join`, `union`, `with`, `with_recursive` | |
+| `all`, `to_a`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_rows`, `pluck`, `pick`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET`, and needs an order that ends in a unique column |
 | `insert`, `multi_insert`, `import`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. `multi_insert`/`import` split at the dialect bind limit inside one transaction. Chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
@@ -145,18 +145,22 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
 - Operations: `create_table`, `add_column`, `set_column_not_null`, `add_index`, `run`,
   and `table.date`.
 
-### Models (`spinoff/model`): stable on CRuby and native FFI only
+### Models (`spinoff/model`): stable on all three runtimes (bundled needs Spinel `7783a8c658`+)
 
 - `column` with the types `:integer`, `:string`, `:text`, `:boolean`, `:float`, `:date`,
   `:datetime` and `:json`; `timestamps`; `enum`; `optimistic_locking` (`Spinoff::StaleObject`);
-  associations (`many_to_one`, `one_to_many`, `one_to_one`, `many_to_many` with `eager`);
-  `ModelDataset` (`paged_each`, `avg`, `last`, `where_enum`); `validate`; `errors`.
+  associations (`many_to_one`/`belongs_to`, `one_to_many`/`has_many`, `one_to_one`/`has_one`,
+  `many_to_many` with `eager`/`includes`/`preload`); `ModelDataset` (`joins`, `left_joins`,
+  `distinct`, `where.not`/`associated`/`missing`, `find`, `find_by`, `find_by!`, `sole`,
+  `find_sole_by`, `exists?`, `pluck`, `pick`, `ids`, `excluding`, `paged_each`, `find_each`,
+  `avg`, `last`, `where_enum`, `query`); `ModelQuery` (`Model.from...query`); `validate`; `errors`.
 - `save` raises `ValidationFailed`. A database constraint error passes through unchanged,
   for example `UniqueConstraintViolation`.
 - Hooks: `before_validation`, `before_create`, `before_save`, `after_create`,
-  `after_update`, `after_save`, `before_destroy`, `after_destroy`.
+  `after_update`, `after_save`, `before_destroy`, `after_destroy`, inside the transaction;
+  `after_create_commit`, `after_update_commit`, `after_destroy_commit` and `after_commit` after the
+  outermost one commits.
 - `Model.problems` lists columns missing from the database.
-- **Not supported on the bundled driver**; see above.
 
 ### Conversions for model attributes
 

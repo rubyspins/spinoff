@@ -43,6 +43,9 @@ module Spinoff
   # No row with this key any more.
   class NoExistingObject < StandardError; end
 
+  # sole / find_sole_by matched more than one row.
+  class SoleRecordExceeded < StandardError; end
+
   # Update or destroy refused because another writer changed the row's lock version.
   class StaleObject < NoExistingObject; end
 
@@ -205,25 +208,133 @@ module Spinoff
     end
   end
 
+  # Returned by Model.where / ModelDataset#where with no arguments:
+  #   Order.where.not(status: "draft")
+  #   Order.where.associated(:line_items)
+  #   Order.where.missing(:line_items)
+  class ModelWhereChain
+    def initialize(dataset)
+      @dataset = dataset
+    end
+
+    def not(conditions) = @dataset.exclude(conditions)
+
+    def associated(*associations)
+      filter_presence(associations, present: true)
+    end
+
+    def missing(*associations)
+      filter_presence(associations, present: false)
+    end
+
+    private
+
+    def filter_presence(associations, present:)
+      raise ArgumentError, "association name required" if associations.empty?
+      scope = @dataset
+      model = @dataset.model
+      associations.each do |name|
+        assoc = model.associations[name.to_s]
+        raise ArgumentError, "#{model.name} has no association #{name}" if assoc.nil?
+        other = model.related_class(assoc)
+        scope = scope.left_joins(name)
+        cond = { other.table_name => { other.key_columns.first => nil } }
+        scope = present ? scope.exclude(cond) : scope.where(cond)
+      end
+      scope
+    end
+  end
+
+  # A prebuilt model query made by ModelDataset#query. Keeps its SQL written once and
+  # hydrates Model records directly on any connection, with Spinoff::ARG / LIST placeholders:
+  #
+  #   RECENT = Order.from
+  #     .joins(:customer, line_items: :product)
+  #     .where(status: "paid", placed_at: Spinoff::ARG..)
+  #     .where(customers: { country: "DK" })
+  #     .where(products: { category: "Books" })
+  #     .distinct.order(placed_at: :desc).limit(10).query
+  #
+  #   RECENT.all(db, since)
+  class ModelQuery
+    attr_reader :model
+
+    def initialize(model, query, eager = [])
+      @model = model
+      @query = query
+      @eager = eager.dup.freeze
+    end
+
+    def sql = @query.sql
+
+    def all(db, *values)
+      records = db.fetch_all_values_into(@query.written(db, @query.sql), @query.values_for(db, values), @model)
+      @eager.each { |name| @model.load_association(records, name) } unless @eager.empty?
+      records
+    end
+
+    def first(db, *values)
+      records = db.fetch_all_values_into(@query.written(db, @query.first_sql), @query.values_for(db, values), @model)
+      @eager.each { |name| @model.load_association(records, name) } unless @eager.empty? || records.empty?
+      records[0]
+    end
+
+    def each(db, *values)
+      all(db, *values).each { |record| yield record }
+      self
+    end
+
+    def count(db, *values) = @query.count(db, *values)
+    def any?(db, *values) = @query.any?(db, *values)
+    def empty?(db, *values) = @query.empty?(db, *values)
+  end
+
   # A dataset whose rows are records. Narrowing it returns another one; select gives a plain
-  # Dataset of rows, and so does rows, for what models do not cover (joins, grouping).
+  # Dataset of rows, and so does rows, for what models do not cover.
   class ModelDataset
     attr_reader :model, :rows
 
-    def initialize(model, rows, eager = [])
+    def initialize(model, rows, eager = [], joined_tables = nil)
       @model = model
       @rows = rows
       @eager = eager
+      @joined_tables = joined_tables
     end
 
-    def where(conditions = nil, *args)
-      return with(@rows.where(conditions, *args)) if conditions.is_a?(String)
-      with(@rows.where(conditions))
+    def where(conditions = NO_ARG, *args)
+      return ModelWhereChain.new(self) if conditions.equal?(NO_ARG) && args.empty?
+      raise ArgumentError, "where condition cannot be nil" if conditions.nil?
+      if conditions.is_a?(String)
+        check_condition_args(args)
+        return with(@rows.where(conditions, *args))
+      end
+      with(@rows.where(qualify_conditions(conditions)))
     end
 
-    def exclude(conditions) = with(@rows.exclude(conditions))
-    def order(*columns) = with(@rows.order(*columns))
-    def reverse_order(*columns) = with(@rows.reverse_order(*columns))
+    def exclude(conditions) = with(@rows.exclude(qualify_conditions(conditions)))
+    def distinct = with(@rows.distinct)
+    def group(*columns) = with(@rows.group(*qualify_columns(columns)))
+
+    def having(conditions, *args)
+      return with(@rows.having(conditions, *args)) if conditions.is_a?(String)
+      with(@rows.having(conditions))
+    end
+
+    def excluding(*records)
+      list = records.flatten.compact
+      return self if list.empty?
+      pk_col = @model.key_columns.first
+      pks = list.map { |r| r.is_a?(Model) ? r.stored(pk_col) : r }
+      exclude({ pk_col => pks })
+    end
+
+    def joins(*specs) = apply_joins(:inner, specs)
+    def left_joins(*specs) = apply_joins(:left, specs)
+    def left_outer_joins(*specs) = apply_joins(:left, specs)
+
+    def order(*columns) = with(@rows.order(*qualify_order(columns)))
+    def reorder(*columns) = order(*columns)
+    def reverse_order(*columns) = with(@rows.reverse_order(*qualify_columns(columns)))
     def limit(count, offset = nil) = with(@rows.limit(count, offset))
     def offset(count) = with(@rows.offset(count))
     def for_update = with(@rows.for_update)
@@ -232,13 +343,20 @@ module Spinoff
     def nowait = with(@rows.nowait)
 
     # Loads these associations for all the records in one query each.
-    def eager(*names) = ModelDataset.new(@model, @rows, @eager + names)
+    def eager(*names) = ModelDataset.new(@model, @rows, @eager + names, @joined_tables)
+    def includes(*names) = eager(*names)
+    def preload(*names) = eager(*names)
 
     def all
-      records = @rows.all.map { |row| @model.load(row) }
-      @eager.each { |name| @model.load_association(records, name) }
+      records = @rows.fetch_values_into(@model)
+      @eager.each { |name| @model.load_association(records, name) } unless @eager.empty?
       records
     end
+
+    def to_a = all
+
+    # Builds a reusable ModelQuery whose SQL is written once and run on any connection.
+    def query = ModelQuery.new(@model, @rows.query, @eager)
 
     def each
       all.each { |record| yield record }
@@ -256,6 +374,11 @@ module Spinoff
       self
     end
 
+    # ActiveRecord-style batched iteration in primary-key order (never OFFSET).
+    def find_each(batch_size: 1000, &block)
+      order(*@model.key_columns).paged_each(rows_per_fetch: batch_size, &block)
+    end
+
     def map = all.map { |record| yield record }
 
     # The first record, or nil: first, first(slug: "pen").
@@ -264,9 +387,24 @@ module Spinoff
       limit(1).all.first
     end
 
+    def find_by(conditions) = where(conditions).first
+
+    def find_by!(conditions)
+      find_by(conditions) || raise(NoExistingObject, "no #{@model.name} matching #{conditions.inspect}")
+    end
+
+    def sole
+      found = limit(2).all
+      raise NoExistingObject, "no #{@model.name} found" if found.empty?
+      raise SoleRecordExceeded, "more than one #{@model.name} found" if found.length > 1
+      found[0]
+    end
+
+    def find_sole_by(conditions) = where(conditions).sole
+
     # The last record (or last count records, in reverse order); requires an order.
     def last(count = nil)
-      inverted = ModelDataset.new(@model, @rows.invert_order, @eager)
+      inverted = ModelDataset.new(@model, @rows.invert_order, @eager, @joined_tables)
       count.nil? ? inverted.first : inverted.limit(count).all
     end
 
@@ -289,12 +427,29 @@ module Spinoff
     def empty? = @rows.empty?
     def any? = !@rows.empty?
     def none? = @rows.empty?
+    def exists?(conditions = NO_ARG, *args)
+      return any? if conditions.equal?(NO_ARG) && args.empty?
+      return false if conditions.nil? || conditions == false
+      if conditions.is_a?(Hash) || conditions.is_a?(Literal)
+        where(conditions).any?
+      elsif conditions.is_a?(String)
+        where(conditions, *args).any?
+      elsif args.empty? && @model.key_columns.length == 1 && !conditions.is_a?(Array) && !conditions.is_a?(Model)
+        where({ @model.key_columns.first => conditions }).any?
+      else
+        raise ArgumentError, "exists? takes a Hash, SQL string, or single primary key value (got #{conditions.inspect})"
+      end
+    end
     def get(column) = @rows.get(column)
     def max(column) = @rows.max(column)
     def min(column) = @rows.min(column)
     def sum(column) = @rows.sum(column)
     def avg(column) = @rows.avg(column)
-    def select_map(column) = @rows.select_map(column)
+    def select_map(column) = @rows.select_map(qualify_column(column))
+    def select_rows(*columns) = @rows.select_rows(*qualify_columns(columns))
+    def pluck(*columns) = @rows.pluck(*qualify_columns(columns))
+    def pick(*columns) = @rows.pick(*qualify_columns(columns))
+    def ids = select_map(@model.key_columns.first)
     def select_hash(key, value) = @rows.select_hash(key, value)
     def select_hash_groups(key, value) = @rows.select_hash_groups(key, value)
     def group_and_count(*columns) = @rows.group_and_count(*columns)
@@ -306,7 +461,154 @@ module Spinoff
 
     private
 
-    def with(rows) = ModelDataset.new(@model, rows, @eager)
+    def with(rows) = ModelDataset.new(@model, rows, @eager, @joined_tables)
+
+    def apply_joins(kind, specs)
+      raise ArgumentError, "joins needs at least one association" if specs.empty?
+      base_table = @model.table_name.to_s
+      seen = @joined_tables ? @joined_tables.dup : { base_table => [base_table, :base, nil] }
+      clauses = []
+      replacements = {}
+      last_table = [base_table]
+      walk_joins(clauses, replacements, @model, kind, specs, seen, last_table)
+      default_cols = @joined_tables.nil? ? @model.select_all_columns : nil
+      reps = replacements.empty? ? nil : replacements
+      rows = if clauses.empty? && reps.nil? && default_cols.nil?
+               @rows
+             else
+               @rows.append_joins(clauses, last_table[0], default_cols, reps)
+             end
+      ModelDataset.new(@model, rows, @eager, seen)
+    end
+
+    def walk_joins(clauses, replacements, from_model, kind, specs, seen, last_table)
+      specs.each do |spec|
+        if spec.is_a?(Array)
+          walk_joins(clauses, replacements, from_model, kind, spec, seen, last_table)
+        elsif spec.is_a?(Hash)
+          spec.each do |assoc_name, nested|
+            other = join_one(clauses, replacements, from_model, kind, assoc_name, seen, last_table)
+            walk_joins(clauses, replacements, other, kind, nested.is_a?(Array) ? nested : [nested], seen, last_table)
+          end
+        else
+          join_one(clauses, replacements, from_model, kind, spec, seen, last_table)
+        end
+      end
+      nil
+    end
+
+    def join_one(clauses, replacements, from_model, kind, assoc_name, seen, last_table)
+      plan = from_model.join_plan(assoc_name, kind)
+      other = plan[0]
+      steps = plan[1]
+      origin = plan[2]
+      i = 0
+      n = steps.length
+      while i < n
+        step = steps[i]
+        table = step[0]
+        sql = step[1]
+        prev = seen[table]
+        if prev.nil?
+          clauses << sql
+          seen[table] = [origin, kind, sql]
+        elsif prev[1] == :base
+          raise ArgumentError, "cannot self-join #{origin} onto #{table} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
+        elsif prev[0] != origin
+          raise ArgumentError, "cannot join #{origin} onto table #{table}: already joined via #{prev[0]} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
+        elsif prev[1] == :left && kind == :inner
+          replacements[prev[2]] = sql
+          seen[table] = [origin, :inner, sql]
+        end
+        last_table[0] = table
+        i += 1
+      end
+      other
+    end
+
+    def qualify_conditions(conditions)
+      return conditions unless conditions.is_a?(Hash)
+      model = @model
+      enums = model.enums
+      has_enums = !enums.empty?
+      qualified = {}
+      conditions.each do |key, value|
+        if value.is_a?(Hash)
+          value.each { |sub_k, sub_v| check_condition_value(sub_k, sub_v) }
+          qualified[key] = value
+        elsif key.is_a?(Symbol) || key.is_a?(String)
+          check_condition_value(key, value)
+          val = if has_enums
+                  col_name = key.to_s
+                  enums.key?(col_name) ? map_enum_condition(enums[col_name], value) : value
+                else
+                  value
+                end
+          qualified[model.qualified_column(key)] = val
+        else
+          check_condition_value(key, value)
+          qualified[key] = value
+        end
+      end
+      qualified
+    end
+
+    def check_condition_args(args)
+      args.each do |val|
+        check_condition_value("SQL parameter", val)
+      end
+      nil
+    end
+
+    def check_condition_value(key, value)
+      if value.is_a?(Model)
+        raise ArgumentError, "cannot pass #{value.class.name} record for #{key}: pass its primary key (e.g. record.id)"
+      elsif value.is_a?(Array)
+        value.each { |v| check_condition_value(key, v) if v.is_a?(Model) }
+      elsif value.is_a?(Range)
+        check_condition_value(key, value.begin) if value.begin.is_a?(Model)
+        check_condition_value(key, value.end) if value.end.is_a?(Model)
+      end
+      nil
+    end
+
+    def map_enum_condition(mapping, value)
+      if value.is_a?(Symbol)
+        key = value.to_s
+        mapping.key?(key) ? mapping[key] : value
+      elsif value.is_a?(Array)
+        value.map { |v| v.is_a?(Symbol) && mapping.key?(v.to_s) ? mapping[v.to_s] : v }
+      else
+        value
+      end
+    end
+
+    def qualify_column(col)
+      (col.is_a?(Symbol) || col.is_a?(String)) ? @model.qualified_column(col) : col
+    end
+
+    def qualify_columns(columns)
+      columns.map { |col| qualify_column(col) }
+    end
+
+    def qualify_order(columns)
+      model = @model
+      columns.flat_map do |col|
+        if col.is_a?(Symbol) || col.is_a?(String)
+          [model.qualified_column(col)]
+        elsif col.is_a?(Order)
+          c = (col.column.is_a?(Symbol) || col.column.is_a?(String)) ? model.qualified_column(col.column) : col.column
+          [Order.new(c, col.descending)]
+        elsif col.is_a?(Hash)
+          col.map do |k, v|
+            dir = Spinoff.order_direction(v)
+            dir.nil? ? { k => v } : Order.new(model.qualified_column(k), dir == :desc)
+          end
+        else
+          [col]
+        end
+      end
+    end
   end
 
   class Model
@@ -444,6 +746,24 @@ module Spinoff
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
     end
 
+    # ActiveRecord-style association macros. Missing class_name and foreign_key are inferred
+    # lazily from the association/model name, so the macros only record literals for Spinel.
+    def self.belongs_to(name, class_name: nil, key: nil, foreign_key: nil)
+      association_arguments[name.to_s] = [:many_to_one, class_name, foreign_key || key, nil, nil]
+      define_method(name) { related(name.to_s) }
+    end
+
+    def self.has_many(name, class_name: nil, key: nil, foreign_key: nil, order: nil, reverse_order: nil)
+      association_arguments[name.to_s] = [:one_to_many, class_name, foreign_key || key, order, reverse_order]
+      define_method(name) { related(name.to_s) }
+      define_method("#{name}_dataset") { related_dataset(name.to_s) }
+    end
+
+    def self.has_one(name, class_name: nil, key: nil, foreign_key: nil)
+      association_arguments[name.to_s] = [:one_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil]
+      define_method(name) { related(name.to_s) }
+    end
+
     # The columns by name.
     def self.columns
       return @columns if @columns
@@ -457,48 +777,154 @@ module Spinoff
       return @associations if @associations
       found = {}
       association_arguments.each do |name, args|
-        found[name] = Association.new(name, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+        kind = args[0]
+        klass = args[1] || infer_class_name(name, plural: kind == :one_to_many)
+        fk = if !args[2].nil?
+               args[2].to_s
+             elsif kind == :many_to_one
+               "#{name}_id"
+             elsif kind == :one_to_many || kind == :one_to_one
+               infer_foreign_key
+             end
+        found[name] = Association.new(name, kind, klass, fk, args[3], args[4], args[5], args[6], args[7])
       end
       @associations = found
     end
 
+    def self.infer_class_name(assoc_name, plural: false)
+      word = assoc_name.to_s
+      if plural
+        word = if word.end_with?("ies") && word.length > 3
+                 "#{word[0..-4]}y"
+               elsif word.end_with?("ches", "shes", "sses", "xes", "zes")
+                 word[0..-3]
+               elsif word.end_with?("s") && !word.end_with?("ss")
+                 word[0..-2]
+               else
+                 word
+               end
+      end
+      word.split("_").map { |part| part.empty? ? "" : "#{part[0].upcase}#{part[1..]}" }.join
+    end
+
+    def self.infer_foreign_key
+      base = name.split("::").last.to_s
+      snake = base.gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').gsub(/([a-z\d])([A-Z])/, '\1_\2').downcase
+      "#{snake}_id"
+    end
+
     # The class an association names, looked up as a constant in this class's module would be.
     def self.related_class(association)
+      cache = (@related_classes ||= {})
+      cached = cache[association.name]
+      return cached unless cached.nil?
       wanted = association.class_name
       scope = name.split("::")
       until scope.empty?
         scope.pop
         full = (scope + [wanted]).join("::")
         found = Model.models.find { |model| model.name == full }
-        return found if found
+        if found
+          cache[association.name] = found
+          return found
+        end
       end
       raise ArgumentError, "#{name}.#{association.name}: no model #{wanted} (require its file; it needs a table)"
+    end
+
+    def self.qualified_column(col)
+      cache = (@qualified_columns ||= {})
+      cache[col] ||= Spinoff.qualify(table_name, col)
+    end
+
+    def self.select_all_columns
+      @select_all_columns ||= [Spinoff.all_columns(table_name).sql.freeze].freeze
+    end
+
+    # Cached [other_model, [[table_name, join_sql], ...]] for ModelDataset#joins / left_joins.
+    def self.join_plan(assoc_name, kind)
+      cache = (@join_plans ||= {})
+      key = "#{kind}:#{assoc_name}"
+      cached = cache[key]
+      return cached unless cached.nil?
+      assoc = associations[assoc_name.to_s]
+      raise ArgumentError, "#{name} has no association #{assoc_name}" if assoc.nil?
+      other = related_class(assoc)
+      join_kw = kind == :left ? "LEFT JOIN" : "INNER JOIN"
+      from_q = Spinoff.quote(table_name)
+      other_t = other.table_name.to_s
+      other_q = Spinoff.quote(other.table_name)
+      steps =
+        if assoc.kind == :many_to_one
+          sql = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(other.key_columns.first)} = #{from_q}.#{Spinoff.quote(assoc.key)})".freeze
+          [[other_t, sql]]
+        elsif assoc.kind == :many_to_many
+          jt = assoc.join_table.to_s
+          jt_q = Spinoff.quote(jt)
+          s1 = " #{join_kw} #{jt_q} ON (#{jt_q}.#{Spinoff.quote(assoc.left_key)} = #{from_q}.#{Spinoff.quote(key_columns.first)})".freeze
+          s2 = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(other.key_columns.first)} = #{jt_q}.#{Spinoff.quote(assoc.right_key)})".freeze
+          [[jt, s1], [other_t, s2]]
+        else
+          sql = " #{join_kw} #{other_q} ON (#{other_q}.#{Spinoff.quote(assoc.key)} = #{from_q}.#{Spinoff.quote(key_columns.first)})".freeze
+          [[other_t, sql]]
+        end
+      cache[key] = [other, steps.freeze, "#{name}##{assoc_name}".freeze].freeze
     end
 
     # The rows of its table, and the records of them.
     def self.rows = db[table_name]
     def self.dataset = ModelDataset.new(self, rows)
 
-    def self.where(conditions = nil, *args)
+    # A ModelDataset on no connection, to build a reusable ModelQuery at class-load time.
+    def self.from = ModelDataset.new(self, Spinoff.from(table_name))
+
+    def self.where(conditions = NO_ARG, *args)
+      return dataset.where if conditions.equal?(NO_ARG) && args.empty?
       conditions.is_a?(String) ? dataset.where(conditions, *args) : dataset.where(conditions)
     end
 
     def self.exclude(conditions) = dataset.exclude(conditions)
+    def self.excluding(*records) = dataset.excluding(*records)
+    def self.distinct = dataset.distinct
+    def self.group(*columns) = dataset.group(*columns)
+    def self.having(conditions, *args) = dataset.having(conditions, *args)
+    def self.joins(*specs) = dataset.joins(*specs)
+    def self.left_joins(*specs) = dataset.left_joins(*specs)
+    def self.left_outer_joins(*specs) = dataset.left_outer_joins(*specs)
     def self.order(*names) = dataset.order(*names)
+    def self.reorder(*names) = dataset.reorder(*names)
     def self.reverse_order(*names) = dataset.reverse_order(*names)
     def self.limit(count) = dataset.limit(count)
+    def self.offset(count) = dataset.offset(count)
     def self.eager(*names) = dataset.eager(*names)
+    def self.includes(*names) = dataset.includes(*names)
+    def self.preload(*names) = dataset.preload(*names)
     def self.where_enum(column, label) = dataset.where_enum(column, label)
     def self.all = dataset.all
     def self.first(conditions = nil) = dataset.first(conditions)
+    def self.find_by(conditions) = dataset.find_by(conditions)
+    def self.find_by!(conditions) = dataset.find_by!(conditions)
+    def self.sole = dataset.sole
+    def self.find_sole_by(conditions) = dataset.find_sole_by(conditions)
+    def self.find(*key) = with_pk!(*key)
     def self.count = rows.count
     def self.empty? = rows.empty?
-    def self.select_map(column) = rows.select_map(column)
+    def self.any? = !rows.empty?
+    def self.exists?(conditions = NO_ARG, *args)
+      return dataset.exists? if conditions.equal?(NO_ARG) && args.empty?
+      dataset.exists?(conditions, *args)
+    end
+    def self.select_map(column) = dataset.select_map(column)
+    def self.pluck(*columns) = dataset.pluck(*columns)
+    def self.pick(*columns) = dataset.pick(*columns)
+    def self.ids = dataset.ids
+    def self.find_each(batch_size: 1000, &block) = dataset.find_each(batch_size: batch_size, &block)
 
     # The record with this primary key, or nil: Book[1], ListItem[list_id, word_id].
     def self.[](*key)
+      conds = key_conditions(key)
       return nil if key.include?(nil)
-      first(key_conditions(key))
+      first(conds)
     end
 
     # As [], but raises NoExistingObject.
@@ -507,8 +933,19 @@ module Spinoff
     end
 
     def self.key_conditions(key)
+      expected = key_columns.length
+      if key.length != expected
+        hint = expected == 1 ? " (use where(#{key_columns.first}: [...]).all for multiple records)" : ""
+        raise ArgumentError, "#{name} has #{expected} primary key column(s), got #{key.length}#{hint}"
+      end
       conditions = {}
-      key_columns.each_with_index { |column, i| conditions[column] = key[i] }
+      key_columns.each_with_index do |column, i|
+        val = key[i]
+        if val.is_a?(Array)
+          raise ArgumentError, "#{name} primary key lookup takes a single value, not an Array (use where(#{column}: ids).all)"
+        end
+        conditions[column] = val
+      end
       conditions
     end
 
@@ -528,11 +965,14 @@ module Spinoff
       record.save
     end
 
-    # The record of a row read from the table.
+    # The record of a row Hash read from the table.
     def self.load(row)
-      record = new
-      record.adopt(row)
-      record
+      new(row, true)
+    end
+
+    # The record of a flat value Array paired with a shared {column_name => index} map.
+    def self.load_values(values, col_map)
+      new(values, col_map)
     end
 
     # Ruby values as they are stored, for a write that goes past the records.
@@ -621,24 +1061,45 @@ module Spinoff
     end
 
     # A record that is not saved yet, with the defaults of its columns.
-    def initialize(values = {})
+    def initialize(values = nil, loaded = false)
+      if loaded == true
+        @new = false
+        @stored = values
+        @values = nil
+        @col_map = nil
+        @changed = nil
+        @related = nil
+        @errors = nil
+        return
+      elsif loaded
+        @new = false
+        @stored = nil
+        @values = values
+        @col_map = loaded
+        @changed = nil
+        @related = nil
+        @errors = nil
+        return
+      end
       @new = true
       @stored = {}
+      @values = nil
+      @col_map = nil
       @changed = []
-      @related = {}
-      @errors = Errors.new
+      @related = nil
+      @errors = nil
       self.class.columns.each { |name, column| @stored[name] = column.dump(column.default) unless column.default.nil? }
       @changed = @stored.keys
-      set(values)
+      set(values) unless values.nil?
     end
 
-    attr_reader :errors
+    def errors = (@errors ||= Errors.new)
 
     def new? = @new
 
     # The primary key: one value, or an Array for a composite key.
     def pk
-      keys = self.class.key_columns.map { |column| @stored[column] }
+      keys = self.class.key_columns.map { |column| stored_value(column) }
       keys.length == 1 ? keys[0] : keys
     end
 
@@ -646,7 +1107,7 @@ module Spinoff
     def [](name) = read(name.to_s)
 
     # A column's value as the table holds it.
-    def stored(name) = @stored[name.to_s]
+    def stored(name) = stored_value(name.to_s)
 
     # Every column's Ruby value, keyed by Symbol.
     def to_h
@@ -658,7 +1119,7 @@ module Spinoff
     # Checks whether an enum column currently holds label (validates label is declared).
     def enum?(column, label)
       expected = self.class.enum_value(column, label)
-      @stored[column.to_s] == expected
+      stored_value(column.to_s) == expected
     end
 
     # Two records are equal when they are the same row with the same values.
@@ -676,8 +1137,8 @@ module Spinoff
       save
     end
 
-    def changed? = !@changed.empty?
-    def changed_columns = @changed.map { |name| name.to_sym }
+    def changed? = !@changed.nil? && !@changed.empty?
+    def changed_columns = @changed.nil? ? [] : @changed.map { |name| name.to_sym }
 
     # The app's rules: add to errors. The columns' own (present, type, length) come first.
     def validate = nil
@@ -692,16 +1153,23 @@ module Spinoff
     def before_destroy = nil
     def after_destroy = nil
 
+    # Post-commit hooks: run only after the outermost transaction commits (never on rollback).
+    def after_create_commit = nil
+    def after_update_commit = nil
+    def after_destroy_commit = nil
+    def after_commit = nil
+
     def valid?
       before_validation
       errors.clear
       lock_col = self.class.lock_column
       self.class.columns.each do |name, column|
-        next if @new && @stored[name].nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
-        next if @new && @stored[name].nil? && name == lock_col
+        val = stored_value(name)
+        next if @new && val.nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
+        next if @new && val.nil? && name == lock_col
+        next if val.nil? && self.class.timestamps? && ((@new && name == "created_at") || ((@new || changed?) && name == "updated_at"))
         mapping = self.class.enums[name]
         if mapping
-          val = @stored[name]
           if val.nil?
             errors.add(name, "is not present") unless column.null
           elsif !mapping.values.include?(val)
@@ -709,7 +1177,7 @@ module Spinoff
           end
           next
         end
-        problem = column.problem(@stored[name])
+        problem = column.problem(val)
         errors.add(name, problem) if problem
       end
       validate if errors.empty?
@@ -728,6 +1196,10 @@ module Spinoff
         created ? insert_row : update_row
         created ? after_create : after_update
         after_save
+        self.class.db.after_commit do
+          created ? after_create_commit : after_update_commit
+          after_commit
+        end
       end
       self
     end
@@ -746,6 +1218,10 @@ module Spinoff
         before_destroy
         delete_row
         after_destroy
+        self.class.db.after_commit do
+          after_destroy_commit
+          after_commit
+        end
       end
       self
     end
@@ -756,23 +1232,45 @@ module Spinoff
     end
 
     # This record's own row, as a Dataset.
-    def this = self.class.rows.where(self.class.key_conditions(self.class.key_columns.map { |column| @stored[column] }))
+    def this = self.class.rows.where(self.class.key_conditions(self.class.key_columns.map { |column| stored_value(column) }))
 
     # For Model: takes a row as read, and what an eager load found.
     def adopt(row)
       @stored = row
-      @changed = []
-      @related = {}
+      @values = nil
+      @col_map = nil
+      @changed = nil
+      @related = nil
       @new = false
     end
 
-    def remember(name, found) = @related[name] = found
+    def remember(name, found) = ((@related ||= {})[name] = found)
 
     private
 
+    def stored_value(name)
+      s = @stored
+      return s[name] unless s.nil?
+      idx = @col_map[name]
+      idx.nil? ? nil : @values[idx]
+    end
+
+    def ensure_stored!
+      s = @stored
+      return s unless s.nil?
+      row = {}
+      vals = @values
+      @col_map.each { |name, idx| row[name] = vals[idx] }
+      @stored = row
+      @values = nil
+      @col_map = nil
+      row
+    end
+
     def read(name)
-      stored = @stored[name]
-      if !stored.nil? && self.class.enums.key?(name)
+      stored = stored_value(name)
+      enums = self.class.enums
+      if !stored.nil? && !enums.empty? && enums.key?(name)
         label = self.class.enum_label(name, stored)
         return label unless label.nil?
       end
@@ -782,53 +1280,56 @@ module Spinoff
     def write(name, value)
       col = self.class.column!(name)
       stored = self.class.dump_column(name, value)
-      return if @stored.key?(name) && col.same?(@stored[name], stored)
-      @stored[name] = stored
-      @changed |= [name]
-      @related = {}
+      row = ensure_stored!
+      return if row.key?(name) && col.same?(row[name], stored)
+      row[name] = stored
+      @changed = (@changed || []) | [name]
+      @related = nil
     end
 
     # created_at and updated_at, when the class keeps them.
     def touch
       return unless self.class.timestamps? && (@new || changed?)
       now = Time.now
-      write("created_at", now) if @new && @stored["created_at"].nil?
-      write("updated_at", now) if self.class.columns.key?("updated_at") && !@changed.include?("updated_at")
+      write("created_at", now) if @new && stored_value("created_at").nil?
+      write("updated_at", now) if self.class.columns.key?("updated_at") && !(@changed && @changed.include?("updated_at"))
     end
 
     def insert_row
+      row = ensure_stored!
       lock_col = self.class.lock_column
-      @stored[lock_col] = 0 if lock_col && @stored[lock_col].nil?
-      id = self.class.rows.insert(@stored)
+      row[lock_col] = 0 if lock_col && row[lock_col].nil?
+      id = self.class.rows.insert(row)
       first = self.class.key_columns.first
-      @stored[first] = id if @stored[first].nil?
+      row[first] = id if row[first].nil?
       refresh
     end
 
     def update_row
-      return if @changed.empty?
+      return if @changed.nil? || @changed.empty?
+      row = ensure_stored!
       values = {}
-      @changed.each { |name| values[name] = @stored[name] }
+      @changed.each { |name| values[name] = row[name] }
       lock_col = self.class.lock_column
       if lock_col
-        current_version = @stored[lock_col]
+        current_version = row[lock_col]
         next_version = (current_version || 0) + 1
         values[lock_col] = next_version
         if this.where({ lock_col => current_version }).update(values).zero?
           raise StaleObject, "#{self.class.name} #{pk.inspect} was modified or deleted"
         end
-        @stored[lock_col] = next_version
+        row[lock_col] = next_version
       elsif this.update(values).zero?
         raise NoExistingObject, "#{self.class.name} #{pk.inspect} is gone"
       end
       literal = values.values.any? { |value| value.is_a?(Literal) }
-      literal ? refresh : @changed = []
+      literal ? refresh : @changed = nil
     end
 
     def delete_row
       lock_col = self.class.lock_column
       if lock_col
-        if this.where({ lock_col => @stored[lock_col] }).delete.zero?
+        if this.where({ lock_col => stored_value(lock_col) }).delete.zero?
           raise StaleObject, "#{self.class.name} #{pk.inspect} was modified or deleted"
         end
       else
@@ -838,7 +1339,7 @@ module Spinoff
     end
 
     def related(name)
-      return @related[name] if @related.key?(name)
+      return @related[name] if @related && @related.key?(name)
       self.class.load_association([self], name)
       @related[name]
     end
@@ -846,15 +1347,16 @@ module Spinoff
     def related_dataset(name)
       association = self.class.associations[name]
       other = self.class.related_class(association)
+      pk_val = stored_value(self.class.key_columns.first)
       if association.kind == :many_to_many
         other_table = other.table_name
         rows = other.rows
                     .join(association.join_table, association.right_key => other.key_columns.first)
-                    .where(Spinoff.qualify(association.join_table, association.left_key) => @stored[self.class.key_columns.first])
+                    .where(Spinoff.qualify(association.join_table, association.left_key) => pk_val)
                     .select(Spinoff.all_columns(other_table))
         return ModelDataset.new(other, association.ordered(rows, table: other_table))
       end
-      association.ordered(other.where({ association.key => @stored[self.class.key_columns.first] }))
+      association.ordered(other.where({ association.key => pk_val }))
     end
   end
 end
