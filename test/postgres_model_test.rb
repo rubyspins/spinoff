@@ -21,7 +21,7 @@ class PostgresModelTest < Minitest::Test
     primary_key :code
     column :code, :string, null: false
     column :name, :string, null: false
-    one_to_many :books, class_name: "PgBook", key: :author_code, order: :id
+    one_to_many :books, class_name: "PgBook", key: :author_code, order: :id, dependent: :destroy
     one_to_one :first_book, class_name: "PgBook", key: :author_code
   end
 
@@ -207,5 +207,18 @@ class PostgresModelTest < Minitest::Test
       .query
     assert_equal [b2.id], query.all(@db, 250, "soseki").map(&:id)
     assert_equal b2.id, query.first(@db, 250, "soseki").id
+  end
+
+  def test_validate_reports_all_errors_and_dependent_destroy
+    bad = PgBook.new(title: nil, sold: true)
+    refute bad.valid?
+    assert_equal ["title is not present", "A sold book needs an author"], bad.errors.full_messages
+
+    author = PgAuthor.create(code: "dazai", name: "Dazai")
+    PgBook.create(title: "No Longer Human", author_code: "dazai", sold: true, pages: 170)
+    PgBook.create(title: "The Setting Sun", author_code: "dazai", sold: true, pages: 180)
+    author.destroy
+    assert_nil PgAuthor["dazai"]
+    assert_equal 0, PgBook.where(author_code: "dazai").count
   end
 end

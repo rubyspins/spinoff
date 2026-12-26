@@ -5,7 +5,7 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 
 | ActiveRecord 8 | Spinoff (`require "spinoff/model"`) |
 | --- | --- |
-| `belongs_to :customer`, `has_many :line_items`, `has_one :profile` | Same (`class_name:` and `foreign_key:` inferred from name; Sequel names `many_to_one` / `one_to_many` / `one_to_one` also work) |
+| `belongs_to :customer`, `has_many :line_items`, `has_one :profile` | Same (`class_name:` and `foreign_key:` inferred from name; `has_many`/`has_one` accept `dependent: :destroy`; Sequel names `many_to_one` / `one_to_many` / `one_to_one` also work) |
 | Schema inferred at boot | Declare `table :orders` and `column :name, :type` explicitly; check drift with `Spinoff::Model.problems` |
 | `Order.joins(:customer, line_items: :product)` | Same (selects `"orders".*` and qualifies bare model columns automatically) |
 | `Order.left_joins(:line_items)` / `left_outer_joins` | Same |

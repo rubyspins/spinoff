@@ -100,8 +100,11 @@ Book.where(sold: true).update(sold: false)     # every row at once: no validatio
 book.destroy                             # with hooks; delete goes without
 ```
 
-A save checks each column (present, type, length), then calls `validate`; `errors.full_messages`
-says what is wrong. Constraint errors of the database (`UniqueConstraintViolation`) pass through.
+A save checks each column (present, type, length) and always calls `validate` so every error
+shows at once; `errors.full_messages` says what is wrong. Write `validate` rules nil-safe (e.g.
+`if pages && pages < 1`). If `validate` adds its own error on a missing `null: false` column
+(or on its `belongs_to` association), the generic `"is not present"` message is omitted.
+Constraint errors of the database (`UniqueConstraintViolation`) pass through.
 
 Hooks are methods to override: `before_validation`, `before_create`, `before_save`, `after_create`,
 `after_update`, `after_save`, `before_destroy`, `after_destroy`. They run in the save's
@@ -110,6 +113,12 @@ transaction, so raising in one undoes the write.
 `after_create_commit`, `after_update_commit`, `after_destroy_commit`, then `after_commit`, run once the
 outermost transaction commits, and never after a rollback. Use them to notify others: the row is already
 written, so raising in one reaches the caller but undoes nothing.
+
+`has_many` / `has_one` (`one_to_many` / `one_to_one`) accept `dependent: :destroy` (other values
+and `belongs_to` raise `ArgumentError`). On `destroy`, `before_destroy` runs first, then dependent
+children are destroyed one by one with their own hooks in the same transaction (cycle-safe), then
+the parent row is deleted, then `after_destroy` and commit hooks run. `delete` skips hooks and
+leaves children alone.
 
 `primary_key :code` names another key column, `primary_key :list_id, :word_id` a composite one:
 `ListItem[list_id, word_id]`.

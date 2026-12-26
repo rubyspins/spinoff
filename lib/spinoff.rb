@@ -720,7 +720,10 @@ module Spinoff
       @statement_ids = {}
       @statement_ops = {}
       @next_statement_id = 0
+      @destroying_set = {}
     end
+
+    def destroying_set = @destroying_set
 
     # :sqlite or :postgres.
     def database_type = @dialect.name.to_sym

@@ -327,4 +327,89 @@ show "quiet_guards", [
   MqMessage.count
 ]
 
+# Validate-all errors at once + dependent: :destroy (hooks, rollback, mutual cycle).
+MQ_DB.run(<<~SQL)
+  CREATE TABLE mq_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE mq_replies (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, body TEXT NOT NULL);
+  CREATE TABLE mq_bios (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, label TEXT NOT NULL);
+  CREATE TABLE mq_cyc_a (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+  CREATE TABLE mq_cyc_b (id INTEGER PRIMARY KEY AUTOINCREMENT, cyc_a_id INTEGER NOT NULL);
+SQL
+MQ_DEP_EVENTS = []
+
+class MqPost < MqBase
+  table :mq_posts
+  timestamps
+  column :id, :integer
+  column :title, :string, null: false
+  column :body, :string, null: false
+  column :created_at, :datetime, null: false
+  column :updated_at, :datetime, null: false
+  has_many :replies, class_name: "MqReply", key: :post_id, order: :id, dependent: :destroy
+  has_one :bio, class_name: "MqBio", key: :post_id, dependent: :destroy
+
+  def validate
+    errors.add(:body, "can't be blank") if body.nil? || body.strip.empty?
+  end
+
+  def before_destroy = MQ_DEP_EVENTS << "post:before:#{id}"
+  def after_destroy = MQ_DEP_EVENTS << "post:after:#{id}"
+  def after_destroy_commit = MQ_DEP_EVENTS << "post:commit:#{id}"
+end
+
+class MqReply < MqBase
+  table :mq_replies
+  column :id, :integer
+  column :post_id, :integer, null: false
+  column :body, :string, null: false
+  belongs_to :post, class_name: "MqPost"
+
+  def validate
+    errors.add(:post, "must exist") if post_id.nil?
+    errors.add(:body, "can't be blank") if body.nil? || body.strip.empty?
+  end
+
+  def before_destroy = MQ_DEP_EVENTS << "reply:before:#{id}"
+  def after_destroy = MQ_DEP_EVENTS << "reply:after:#{id}"
+  def after_destroy_commit = MQ_DEP_EVENTS << "reply:commit:#{id}"
+end
+
+class MqBio < MqBase
+  table :mq_bios
+  column :id, :integer
+  column :post_id, :integer, null: false
+  column :label, :string, null: false
+  def after_destroy = MQ_DEP_EVENTS << "bio:after:#{id}"
+end
+
+class MqCycA < MqBase
+  table :mq_cyc_a
+  column :id, :integer
+  column :name, :string, null: false
+  has_one :cyc_b, class_name: "MqCycB", key: :cyc_a_id, dependent: :destroy
+end
+
+class MqCycB < MqBase
+  table :mq_cyc_b
+  column :id, :integer
+  column :cyc_a_id, :integer, null: false
+  has_one :cyc_a, class_name: "MqCycA", key: :id, dependent: :destroy
+end
+
+bad_post = MqPost.new(title: nil, body: nil)
+bad_post.valid?
+bad_reply = MqReply.new(post_id: nil, body: nil)
+bad_reply.valid?
+show "validate_all", [bad_post.errors.full_messages, bad_reply.errors.full_messages]
+
+p1 = MqPost.create(title: "T", body: "B")
+MqReply.create(post_id: p1.id, body: "r1")
+MqReply.create(post_id: p1.id, body: "r2")
+MqBio.create(post_id: p1.id, label: "b1")
+p1.destroy
+ca = MqCycA.create(name: "loop")
+MqCycB.create(cyc_a_id: ca.id)
+ca.destroy
+show "dep_destroy", [MqPost.count, MqReply.count, MqBio.count, MqCycA.count, MqCycB.count, MQ_DEP_EVENTS]
+
 MQ_DB.close

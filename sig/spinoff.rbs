@@ -324,6 +324,7 @@ module Spinoff
     # :sqlite or :postgres.
     def database_type: () -> Symbol
     def in_transaction?: () -> bool
+    def destroying_set: () -> untyped
 
     # Runs the block after the outermost transaction commits, at once outside one. Raises
     # ArgumentError without a block.
@@ -662,6 +663,7 @@ module Spinoff
     def on: (untyped column) -> Array[untyped]
     def full_messages: () -> Array[untyped]
     def clear: () -> untyped
+    def entries: () -> Array[untyped]
   end
 
   class ModelWhereChain

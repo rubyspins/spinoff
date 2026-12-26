@@ -22,11 +22,17 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   hydration, plus `Spinoff::Arg#<=>` so `Spinoff::ARG..`, `..Spinoff::ARG` and `Spinoff::ARG..Spinoff::ARG` work in ranges.
 - Model hooks that run once the outermost transaction commits, and never after a rollback: `after_create_commit`,
   `after_update_commit`, `after_destroy_commit` and `after_commit`.
+- `dependent: :destroy` on `has_many`, `has_one`, `one_to_many` and `one_to_one` (destroys children one by one
+  with their own hooks after `before_destroy` and inside the same transaction, cycle-safe; refuses other values
+  and `belongs_to`).
 - RBS signatures in `sig/spinoff.rbs` for `Spinoff::Model` (instance methods), `ModelDataset`, `ModelQuery`,
   `ModelWhereChain`, `Errors` and model exceptions.
 
 ### Changed
 
+- `Model#valid?` now always runs `validate` alongside column checks so every error shows at once (write `validate`
+  rules nil-safe). When `validate` adds its own error on a missing `null: false` column or its `belongs_to`
+  association, the generic `"is not present"` message is omitted.
 - `Dataset#update`, `Dataset#delete` (and their `ModelDataset` counterparts) now raise `ArgumentError` when `limit`
   or `offset` is set, instead of silently updating or deleting every matching row. Select the primary keys first
   (e.g. `where(id: select_map(:id)).delete`).
