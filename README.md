@@ -35,8 +35,8 @@ A bare `gem "spin-off"` is enough for `Bundler.require`: the gem's `lib/spin-off
 
 On CRuby, Spinoff uses the sqlite3 gem. The default Spinel build calls libsqlite3 through FFI.
 `spinel -D SPINOFF_BUNDLED_SQLITE app.rb` selects Spinel's bundled sqlite3 package instead, with the
-same API and SQLite migration history. Models and date columns on it need rubyspins/spinel `7783a8c658`
-or later ([docs/contract.md](docs/contract.md) lists what is checked on each driver).
+same API and SQLite migration history. Models and date columns on it need rubyspins/spinel [`edge`](https://github.com/rubyspins/spinel/tree/edge)
+([docs/contract.md](docs/contract.md) lists what is checked on each driver).
 
 PostgreSQL support is opt-in and experimental: add `gem "pg"` on CRuby (native builds link
 libpq), `require "spinoff/postgres"` after `spinoff`, then connect with
