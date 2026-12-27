@@ -17,6 +17,14 @@ module Spinoff
     def column_type(type) = Spinoff.column_type(type)
     def primary_key_sql(column) = "#{Spinoff.quote(column)} integer NOT NULL PRIMARY KEY AUTOINCREMENT"
     def default_sql(value) = " DEFAULT (#{literal(value)})"
+
+    # Only SQLite's own collations: one an app defines is missing from every other connection.
+    def collation_sql(name)
+      sql = name.to_s.upcase
+      return sql if ["NOCASE", "RTRIM", "BINARY"].include?(sql)
+      raise ArgumentError, "SQLite has no collation #{name.inspect}: use NOCASE, RTRIM or BINARY"
+    end
+
     def begin_sql(immediate, _isolation = nil) = immediate ? "BEGIN IMMEDIATE" : "BEGIN"
     def offset_without_limit_sql = " LIMIT -1"
     def max_bind_variables = 999

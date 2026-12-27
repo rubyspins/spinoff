@@ -67,12 +67,14 @@ module Spinoff
       column(name, :integer, null: null, default: default, unique: unique, primary_key: primary_key)
     end
 
-    def string(name, null: true, default: nil, unique: false, primary_key: false)
-      column(name, :string, null: null, default: default, unique: unique, primary_key: primary_key)
+    # collate: "NOCASE" compares and sorts without regard to the case of ASCII letters; on
+    # PostgreSQL it names one of the database's collations.
+    def string(name, null: true, default: nil, unique: false, primary_key: false, collate: nil)
+      column(name, :string, null: null, default: default, unique: unique, primary_key: primary_key, collate: collate)
     end
 
-    def text(name, null: true, default: nil, unique: false)
-      column(name, :text, null: null, default: default, unique: unique)
+    def text(name, null: true, default: nil, unique: false, collate: nil)
+      column(name, :text, null: null, default: default, unique: unique, collate: collate)
     end
 
     def float(name, null: true, default: nil)
@@ -118,13 +120,14 @@ module Spinoff
 
     # A column of type (:integer, :string, :text, :float, :boolean, :date, :datetime, :blob,
     # :timestamptz, :json, :jsonb or :uuid), or another SQL type: Spinoff.lit("mood").
-    def column(name, type, null: true, default: nil, unique: false, primary_key: false)
-      @columns << Spinoff.column_sql(name, type, null, default, unique, primary_key, nil, nil, nil, @dialect)
+    def column(name, type, null: true, default: nil, unique: false, primary_key: false, collate: nil)
+      @columns << Spinoff.column_sql(name, type, null, default, unique, primary_key, nil, nil, nil, @dialect, collate)
     end
 
     # A column that references table's primary key, or its column key:.
-    def foreign_key(name, table, type: :integer, null: true, on_delete: nil, unique: false, primary_key: false, key: nil)
-      @columns << Spinoff.column_sql(name, type, null, nil, unique, primary_key, table, on_delete, key, @dialect)
+    def foreign_key(name, table, type: :integer, null: true, on_delete: nil, unique: false, primary_key: false, key: nil,
+                    collate: nil)
+      @columns << Spinoff.column_sql(name, type, null, nil, unique, primary_key, table, on_delete, key, @dialect, collate)
     end
 
     def unique(columns)
@@ -149,8 +152,9 @@ module Spinoff
 
   # One column definition, in the order Sequel writes it.
   def self.column_sql(name, type, null, default, unique, primary_key, table, on_delete, key = nil,
-                      dialect = Spinoff.sqlite_dialect)
+                      dialect = Spinoff.sqlite_dialect, collate = nil)
     sql = +"#{quote(name)} #{dialect.column_type(type)}"
+    sql << " COLLATE #{dialect.collation_sql(collate)}" unless collate.nil?
     sql << dialect.default_sql(default) unless default.nil?
     sql << " NOT NULL" if !null || primary_key
     sql << " PRIMARY KEY" if primary_key
@@ -266,9 +270,9 @@ module Spinoff
       nil
     end
 
-    def add_column(table, name, type, null: true, default: nil)
+    def add_column(table, name, type, null: true, default: nil, collate: nil)
       @db.run("ALTER TABLE #{Spinoff.quote(table)} ADD COLUMN " +
-              Spinoff.column_sql(name, type, null, default, false, false, nil, nil, nil, @db.dialect))
+              Spinoff.column_sql(name, type, null, default, false, false, nil, nil, nil, @db.dialect, collate))
       @db.dialect.on_ddl(@db)
       nil
     end

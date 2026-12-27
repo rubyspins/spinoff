@@ -71,13 +71,29 @@ The version is Sequel's `schema_info.version`, and `create_table` writes the SQL
 writes for SQLite. A database Sequel migrated therefore carries on: give each Spinoff
 migration its Sequel file's number, and only the newer ones run.
 
+## Text that ignores case
+
+`collate:` sets how a text column compares, sorts and keeps its unique index:
+
+```ruby
+t.string :username, null: false, unique: true, collate: "NOCASE"   # SQLite: NOCASE, RTRIM or BINARY
+```
+
+`NOCASE` ignores case for ASCII letters only. PostgreSQL takes the name of a collation the database has. It has
+none that ignores case until a migration makes one, which then covers every alphabet:
+
+```ruby
+schema.run("CREATE COLLATION ignore_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false)")
+schema.add_column(:users, :username, :string, collate: :ignore_case)
+```
+
 ## Changing a table
 
 These operations work on an existing table, each inside the migration's transaction:
 
 ```ruby
 Spinoff.migration(2) do |schema|
-  schema.add_column(:items, :sku, :string)               # null: and default: as in create_table
+  schema.add_column(:items, :sku, :string)               # null:, default: and collate: as in create_table
   schema.add_index(:items, :sku, unique: true)            # name: defaults to items_sku_index
   schema.add_foreign_key(:items, :supplier_id, :suppliers) # always nullable on an existing table
   schema.rename_column(:items, :qty, :quantity)

@@ -9,6 +9,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 ### Added
 
 - `try_save` on `Spinoff::Model`: `save` that answers `false` for a refused record instead of raising `ValidationFailed`.
+- `collate:` on `string`, `text`, `column`, `foreign_key` and `add_column`: `NOCASE`, `RTRIM` or `BINARY` on SQLite, any
+  of the database's collations on PostgreSQL.
 
 ### Fixed
 

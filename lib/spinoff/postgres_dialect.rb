@@ -140,6 +140,9 @@ module Spinoff
       " DEFAULT #{literal(value)}"
     end
 
+    # Any collation of the database, which refuses a name it does not have.
+    def collation_sql(name) = Spinoff.quote(name)
+
     def begin_sql(_immediate, isolation = nil)
       return "BEGIN" if isolation.nil?
       level = ISOLATION_LEVELS[isolation] || raise(ArgumentError, "unknown isolation level: #{isolation}")
