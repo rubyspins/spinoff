@@ -87,6 +87,12 @@ catch_err("nul_text") { pg.exec_params("INSERT INTO probe_pg_parent (slug) VALUE
 catch_err("extra_binds") { pg.exec_params("SELECT $1::int", [1, 2]) }
 catch_err("bad_sql") { pg.exec("SELECT * FROM no_such_table_xyz") }
 
+pg.exec("SET statement_timeout = 50")
+catch_err("stopped by the server") { pg.exec_params("SELECT pg_sleep($1)", [5.0]) }
+pg.exec("SET statement_timeout = 0")
+show "after a stopped query", pg.exec_params("SELECT $1::int AS n", [7])
+catch_err("no TLS where it is required") { Spinoff::Postgres.new("postgres://127.0.0.1:1/nope?sslmode=require&connect_timeout=1") }
+
 # Blocking FFI check: another thread makes progress while a query sleeps on the server.
 ticks = 0
 done = false

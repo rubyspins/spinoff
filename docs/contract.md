@@ -32,7 +32,7 @@ reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqli
 
 | Probe | What it uses | Bundled |
 |---|---|---|
-| probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 89 lines match |
+| probe | `Database`, datasets (where, order, limit, joins, aggregates, insert, update, delete, conflicts), transactions, BLOB, raw statements | ✓ 91 lines match |
 | contention | `DatabaseBusy`, busy timeout, retry, cursors | ✓ 55 |
 | connections | connection settings, per-process connections | ✓ 27 |
 | with_uri | `file:` URIs | ✓ 3 |

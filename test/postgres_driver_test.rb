@@ -164,6 +164,24 @@ class PostgresDriverTest < Minitest::Test
     end
   end
 
+  def test_a_query_the_server_stops_leaves_the_connection_usable
+    st = @pg.prepare("SELECT $1::int AS n FROM pg_sleep($2)")
+    @pg.exec("SET statement_timeout = 50")
+    st.reset
+    st.bind_int(1, 1)
+    st.bind_float(2, 5.0)
+    error = assert_raises(Spinoff::PostgresError) { st.step }
+    refute_kind_of Spinoff::ConnectionLost, error
+
+    st.reset
+    st.bind_int(1, 2)
+    st.bind_float(2, 0.0)
+    assert st.step
+    assert_equal 2, st.int(0)
+    st.close
+    assert_equal [{ "n" => 7 }], @pg.exec_params("SELECT $1::int AS n", [7])
+  end
+
   def test_reset_reconnects
     @pg.reset!
     rows = @pg.exec_params("SELECT $1::int AS n", [7])
