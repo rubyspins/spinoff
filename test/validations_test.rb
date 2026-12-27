@@ -81,12 +81,37 @@ module ValidationFixtures
         validates_confirmation :password, password_confirmation, value: password, message: "must match password"
       when :create_only
         validates_presence :password, value: password if new?
+      when :unique_plain
+        validates_uniqueness :username
+      when :unique_case_insensitive
+        validates_uniqueness :username, case_sensitive: false
+      when :unique_scoped
+        validates_uniqueness :code, scope: :role
+      when :unique_multi_scope
+        validates_uniqueness :code, scope: [:role, :age], case_sensitive: false
+      when :unique_allow
+        validates_uniqueness :email, allow_nil: true
+        validates_uniqueness :bio, allow_blank: true
+      when :unique_custom
+        validates_uniqueness :username, message: "is already in use"
       end
+    end
+  end
+
+  class Membership < Base
+    table :memberships
+    primary_key :org_id, :user_id
+    column :org_id, :integer, null: false
+    column :user_id, :integer, null: false
+    column :handle, :string, null: false
+
+    def validate
+      validates_uniqueness :handle, scope: :org_id, case_sensitive: false
     end
   end
 end
 
-VALIDATION_FIXTURE_CLASSES = [ValidationFixtures::Base, ValidationFixtures::Account].freeze
+VALIDATION_FIXTURE_CLASSES = [ValidationFixtures::Base, ValidationFixtures::Account, ValidationFixtures::Membership].freeze
 VALIDATION_FIXTURE_CLASSES.each { |klass| Spinoff::Model.subclasses_seen.delete(klass) }
 
 class ValidationsTest < Minitest::Test
@@ -106,6 +131,12 @@ class ValidationsTest < Minitest::Test
         score REAL,
         active INTEGER,
         tags TEXT
+      );
+      CREATE TABLE memberships (
+        org_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        handle TEXT NOT NULL,
+        PRIMARY KEY (org_id, user_id)
       );
     SQL
   end
@@ -328,6 +359,72 @@ class ValidationsTest < Minitest::Test
     assert rec.valid?
   end
 
+  def test_uniqueness_own_row_case_scope_and_composite_key
+    first = build(:unique_plain, username: "Ada", email: "ada@example.com")
+    first.save
+
+    # Updating the same record leaves its own row out.
+    first.check_mode = :unique_plain
+    assert first.valid?
+    first.update(email: "ada2@example.com")
+
+    # Case-sensitive by default: exact duplicate fails, different case passes.
+    dup = build(:unique_plain, username: "Ada")
+    refute dup.valid?
+    assert_equal ["has already been taken"], dup.errors.on(:username)
+
+    other_case = build(:unique_plain, username: "ada")
+    assert other_case.valid?
+
+    # Case-insensitive rejects different case, still excludes own row on update.
+    ci_dup = build(:unique_case_insensitive, username: "ADA")
+    refute ci_dup.valid?
+    assert_equal ["has already been taken"], ci_dup.errors.on(:username)
+    first.check_mode = :unique_case_insensitive
+    assert first.valid?
+
+    # Single-column scope.
+    scoped1 = build(:unique_scoped, username: "u1", role: "admin", code: "x1")
+    scoped1.save
+    assert build(:unique_scoped, username: "u2", role: "member", code: "x1").valid?
+    refute build(:unique_scoped, username: "u3", role: "admin", code: "x1").valid?
+    scoped1.check_mode = :unique_scoped
+    assert scoped1.valid?
+
+    # Multi-column scope + case_sensitive: false, including nil scope values.
+    ms1 = build(:unique_multi_scope, username: "m1", role: "admin", age: 20, code: "Abc")
+    ms1.save
+    assert build(:unique_multi_scope, username: "m2", role: "admin", age: 21, code: "abc").valid?
+    refute build(:unique_multi_scope, username: "m3", role: "admin", age: 20, code: "ABC").valid?
+
+    ms_nil = build(:unique_multi_scope, username: "m4", role: "admin", age: nil, code: "NilScope")
+    ms_nil.save
+    refute build(:unique_multi_scope, username: "m5", role: "admin", age: nil, code: "nilscope").valid?
+
+    # allow_nil and allow_blank skip the check.
+    build(:unique_allow, username: "a1", email: nil, bio: "").save
+    assert build(:unique_allow, username: "a2", email: nil, bio: "   ").valid?
+
+    # Custom message.
+    custom = build(:unique_custom, username: "Ada")
+    refute custom.valid?
+    assert_equal ["is already in use"], custom.errors.on(:username)
+
+    # Composite primary key excludes its own row without hiding sibling rows in the same org.
+    m1 = ValidationFixtures::Membership.create(org_id: 1, user_id: 10, handle: "Alice")
+    assert m1.valid?
+    assert ValidationFixtures::Membership.new(org_id: 2, user_id: 10, handle: "alice").valid?
+    m2 = ValidationFixtures::Membership.new(org_id: 1, user_id: 11, handle: "alice")
+    refute m2.valid?
+    assert_equal ["has already been taken"], m2.errors.on(:handle)
+
+    # Unqueryable value on an integer scope column skips the DB lookup cleanly.
+    bad_scope = build(:unique_multi_scope, username: "m6", role: "admin", age: "many", code: "Abc")
+    refute bad_scope.valid?
+    assert_equal ["is not a whole number"], bad_scope.errors.on(:age)
+    assert_empty bad_scope.errors.on(:code)
+  end
+
   def test_invalid_arguments_raise_argument_error
     rec = ValidationFixtures::Account.new(username: "ada")
     assert_raises(ArgumentError) { rec.validates_presence }
@@ -345,5 +442,7 @@ class ValidationsTest < Minitest::Test
     assert_raises(ArgumentError) { rec.validates_numericality(:age, min: 1) }
     assert_raises(ArgumentError) { rec.validates_numericality(:age, greater_than: "5") }
     assert_raises(ArgumentError) { rec.validates_numericality(:age, in: [1, 2]) }
+    assert_raises(ArgumentError) { rec.validates_uniqueness(:ghost) }
+    assert_raises(ArgumentError) { rec.validates_uniqueness(:username, scope: :ghost) }
   end
 end

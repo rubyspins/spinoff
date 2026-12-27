@@ -176,6 +176,50 @@ module Spinoff
       nil
     end
 
+    # Checks that no other row has the same value in column, optionally within scope:
+    # (one column or an Array of columns) and case-insensitively with case_sensitive: false.
+    # Persisted records exclude their own row (including composite primary keys).
+    def validates_uniqueness(column, scope: nil, case_sensitive: true, allow_nil: false, allow_blank: false, message: nil)
+      col_name = column.to_s
+      col = self.class.column!(col_name)
+      val = validation_value(column, NO_ARG)
+      return nil if allow_nil && val.nil?
+      return nil if allow_blank && blank_value?(val)
+
+      stored_val = stored_value(col_name)
+      return nil if !stored_val.nil? && !queryable_value?(col, stored_val)
+
+      ds = self.class.rows
+      ds = if !case_sensitive && stored_val.is_a?(String)
+             ds.where(Spinoff.lit("LOWER(#{Spinoff.quote(col_name)}) = LOWER(?)", stored_val))
+           else
+             ds.where({ col_name => stored_val })
+           end
+
+      unless scope.nil?
+        scopes = scope.is_a?(Array) ? scope : [scope]
+        scopes.each do |sc|
+          sc_name = sc.to_s
+          sc_col = self.class.column!(sc_name)
+          sc_val = stored_value(sc_name)
+          return nil if !sc_val.nil? && !queryable_value?(sc_col, sc_val)
+          ds = ds.where({ sc_name => sc_val })
+        end
+      end
+
+      unless @new
+        own = {}
+        was = @was
+        self.class.key_columns.each do |k|
+          own[k] = (!was.nil? && was.key?(k)) ? was[k] : stored_value(k)
+        end
+        ds = ds.exclude(own) if own.values.none?(&:nil?)
+      end
+
+      errors.add(column, message || "has already been taken") if ds.any?
+      nil
+    end
+
     private
 
     def validation_value(column, value)
@@ -250,6 +294,11 @@ module Spinoff
     def human_column(column)
       text = column.to_s.delete_suffix("_id").tr("_", " ")
       text.empty? ? text : "#{text[0].upcase}#{text[1..]}"
+    end
+
+    def queryable_value?(col, stored_val)
+      return stored_val.is_a?(String) if col.type == :string || col.type == :text
+      col.problem(stored_val).nil?
     end
   end
 end
