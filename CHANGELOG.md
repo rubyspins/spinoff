@@ -17,6 +17,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 - `set_column_allow_null` and `set_column_not_null` on SQLite read tables whose SQL has comments, `[names]` with commas or
   names with spaces.
 - `Schema.dump`, and `dump_sql` on PostgreSQL, keep the collation of an index that differs from its column's.
+- `ModelEmitter` reads `datetime(6)`, which Rails writes on SQLite, as `:datetime` instead of `:text`, so the model gets
+  `timestamps`.
 
 ## [0.15.0] - 2026-12-27
 
