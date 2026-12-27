@@ -760,6 +760,7 @@ module Spinoff
     def pk: () -> untyped
     def []: (untyped name) -> untyped
     def stored: (untyped name) -> untyped
+    def previous: (untyped name) -> untyped
     def to_h: () -> Hash[Symbol, untyped]
     def enum?: (untyped column, untyped label) -> bool
     def ==: (untyped other) -> bool

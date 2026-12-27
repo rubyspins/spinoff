@@ -20,6 +20,7 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | `scope :paid, -> { where(status: "paid") }` | Class method: `def self.paid = where(status: "paid")` |
 | Prebuilt reusable query (hot paths) | `Order.from.joins(...)...where(placed_at: Spinoff::ARG..).query` ([docs/queries.md](queries.md#model-queries)) |
 | `after_create_commit :notify`, and the update, destroy and plain `after_commit` ones | Methods of the same names to override, run once the outermost transaction commits |
+| `stock_previously_was` | `previous(:stock)` |
 
 Differences that raise `ArgumentError` instead of answering silently:
 

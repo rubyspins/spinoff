@@ -111,6 +111,23 @@ class ModelTest < Minitest::Test
     assert_equal 1000, @book.pages
   end
 
+  def test_previous_is_the_value_before_the_last_save
+    @book.pages = 0
+    assert_nil @book.previous(:pages) # before it was created
+    @book.save
+    @book.pages = 5
+    @book.pages = 7
+    @book.update(sold: true)
+    assert_equal [0, 7, false, "Botchan"], [@book.previous(:pages), @book.pages, @book.previous("sold"), @book.previous(:title)]
+    @book.save # changes nothing
+    assert_equal [7, true], [@book.previous(:pages), @book.previous(:sold)]
+    @book.update(pages: Spinoff.lit("pages + 1"))
+    assert_equal [7, 8], [@book.previous(:pages), @book.pages]
+    assert_equal 8, @book.refresh.previous(:pages)
+    assert_equal 8, Book[@book.id].previous(:pages)
+    assert_raises(ArgumentError) { @book.previous(:weight) }
+  end
+
   def test_validation
     error = assert_raises(Spinoff::ValidationFailed) { Book.create(title: nil, pages: "many") }
     assert_equal "title is not present, pages is not a whole number", error.message

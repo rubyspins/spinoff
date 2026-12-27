@@ -6,6 +6,12 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-27
+
+### Added
+
+- `previous(:column)` on `Spinoff::Model`: the value before the last save, as ActiveRecord's `column_previously_was`.
+
 ## [0.14.0] - 2026-12-26
 
 ### Added
