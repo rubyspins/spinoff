@@ -6,6 +6,15 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- Validation helpers to call from `Model#validate`, with Rails' default messages and `message:` overrides:
+  `validates_presence`, `validates_length` (`minimum:`, `maximum:`, `is:`, `in:`/`within:`), `validates_format`
+  (`with:`, `without:`), `validates_inclusion` (`in:`/`within:`), `validates_numericality` (`only_integer:`,
+  comparisons, `in:`, `odd:`, `even:`), `validates_uniqueness` (own-row exclusion including composite keys,
+  `scope:`, `case_sensitive:`), and `validates_confirmation` (adds errors on `:"#{column}_confirmation"`,
+  accepts `value:` for non-column attributes).
+
 ## [0.15.0] - 2026-12-27
 
 ### Added

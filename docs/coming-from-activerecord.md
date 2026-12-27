@@ -21,6 +21,7 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | Prebuilt reusable query (hot paths) | `Order.from.joins(...)...where(placed_at: Spinoff::ARG..).query` ([docs/queries.md](queries.md#model-queries)) |
 | `after_create_commit :notify`, and the update, destroy and plain `after_commit` ones | Methods of the same names to override, run once the outermost transaction commits |
 | `stock_previously_was` | `previous(:stock)` |
+| `validates :title, presence: true, length: { in: 3..100 }, uniqueness: { scope: :org_id, case_sensitive: false }` | Call `validates_presence`, `validates_length`, `validates_format`, `validates_inclusion`, `validates_numericality`, `validates_uniqueness`, and `validates_confirmation` inside `def validate` (`on: :create` is `if new?`, `if:` is plain Ruby, non-columns take `value:`) |
 
 Differences that raise `ArgumentError` instead of answering silently:
 

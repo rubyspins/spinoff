@@ -106,6 +106,27 @@ shows at once; `errors.full_messages` says what is wrong. Write `validate` rules
 (or on its `belongs_to` association), the generic `"is not present"` message is omitted.
 Constraint errors of the database (`UniqueConstraintViolation`) pass through.
 
+Built-in rules can be called inside `validate`, with Rails' wording (override with `message:`),
+`allow_nil:` / `allow_blank:`, and plain Ruby for `on: :create` (`if new?`) or conditions:
+
+```ruby
+def validate
+  validates_presence :username, :email
+  validates_length :username, in: 3..20        # minimum:, maximum:, is:, in:/within:, too_short:, too_long:, wrong_length:
+  validates_format :email, with: /\A[^@\s]+@[^@\s]+\z/  # or without:
+  validates_inclusion :role, in: %w[member mod admin]   # Array or Range (in: / within:)
+  validates_numericality :age, only_integer: true, greater_than_or_equal_to: 13, allow_nil: true
+  validates_uniqueness :email, scope: :org_id, case_sensitive: false
+  validates_confirmation :password, password_confirmation, value: password if new?
+end
+```
+
+Pass `value:` when validating a non-column attribute (such as `attr_accessor :password`).
+`validates_uniqueness` excludes the record's own row when updating (single or composite primary
+key), and `validates_confirmation` skips when the confirmation is `nil` and records mismatches
+on `:"#{column}_confirmation"`. Column rules (`null: false`, `limit:`) keep their own messages
+and run before `validate`.
+
 Hooks are methods to override: `before_validation`, `before_create`, `before_save`, `after_create`,
 `after_update`, `after_save`, `before_destroy`, `after_destroy`. They run in the save's
 transaction, so raising in one undoes the write.
