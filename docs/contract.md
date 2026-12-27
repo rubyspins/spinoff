@@ -44,9 +44,9 @@ reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqli
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
 | queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`), window `over`, direction-hash `order`, `where.not`, `pluck`/`pick`, and `ARG` ranges | ✓ 52 |
 | sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 |
-| schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip and reversible `down` migrations | ✓ 8 |
+| schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip, collations and reversible `down` migrations | ✓ 11 |
 | statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
-| models | `Spinoff::Model` | ✓ 25 |
+| models | `Spinoff::Model` | ✓ 29 |
 | model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each`, ActiveRecord-style `joins`/`WhereChain`/finders/`ModelQuery`, commit hooks, `validate`-all, `dependent: :destroy`, and quiet-answer guards | ✓ 18 |
 | data_version | `Spinoff::DataVersion`, across connections and a forked process | ✓ 4 |
 | date_columns | `:date` and `:datetime` columns, `Date`, through a model | ✓ 1 |
@@ -138,7 +138,8 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
   (or steps down when every reverted migration supplies `down:`). Use `Migrator.current` to
   inspect it, `Migrator.missing` to check the file index, and `Schema.dump(db)` /
   `Schema.dump_sql(db)` to dump the live schema. `dump`, and `dump_sql` on PostgreSQL, leave
-  out CHECKs, composite foreign keys, string lengths and defaults on foreign key columns. Each migration commits independently.
+  out CHECKs, composite foreign keys, string lengths and defaults on foreign key columns; a collation you made on
+  PostgreSQL has to exist first. Each migration commits independently.
   See [the recovery drill](recovery.md) before restoring a pre-upgrade backup.
 - Each migration runs in an immediate transaction, so two migrators never apply one
   twice.

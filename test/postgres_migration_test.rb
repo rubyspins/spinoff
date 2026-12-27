@@ -147,6 +147,34 @@ class PostgresMigrationTest < Minitest::Test
     assert_includes err2.message, "operator"
   end
 
+  IGNORE_CASE = "CREATE COLLATION ignore_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false)"
+
+  def test_collations
+    schema = Spinoff::Schema.new(@db)
+    schema.run(IGNORE_CASE)
+    schema.create_table(:members) { |t| t.string :username, null: false, unique: true, collate: :ignore_case }
+    schema.add_column(:members, :city, :text, collate: "C")
+    @db[:members].insert(username: "Élodie", city: "b")
+    @db[:members].insert(username: "bob", city: "B")
+    assert_equal "Élodie", @db[:members].where(username: "éLODIE").get(:username)
+    assert_equal %w[B b], @db[:members].order(:city).select_map(:city)
+    assert_raises(Spinoff::UniqueConstraintViolation) { @db[:members].insert(username: "BOB") }
+    assert_raises(Spinoff::PostgresError) { schema.add_column(:members, :x, :string, collate: "NOCASE") }
+
+    schema.add_index(:members, :city)
+    schema.run('CREATE INDEX "city_plain" ON "members" ("city" COLLATE "default")')
+    dump = Spinoff::Schema.dump(@db)
+    assert_includes dump, %(t.string :username, null: false, collate: "ignore_case"\n)
+    assert_includes dump, %(t.text :city, collate: "C"\n)
+    assert_includes dump, "t.index :city\n"
+    assert_match(/schema.run\("CREATE INDEX city_plain .*COLLATE/, dump)
+
+    sql = Spinoff::Schema.dump_sql(@db)
+    schema.drop_table(:members)
+    @db.run(sql)
+    assert_equal sql, Spinoff::Schema.dump_sql(@db)
+  end
+
   def test_advisory_lock_prevents_concurrent_deploys_from_migrating_twice
     runs = 0
     mu = Mutex.new
