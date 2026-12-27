@@ -1093,6 +1093,8 @@ module Spinoff
         @values = nil
         @col_map = nil
         @changed = nil
+        @was = nil
+        @previous = nil
         @related = nil
         @errors = nil
         return
@@ -1102,6 +1104,8 @@ module Spinoff
         @values = values
         @col_map = loaded
         @changed = nil
+        @was = nil
+        @previous = nil
         @related = nil
         @errors = nil
         return
@@ -1111,6 +1115,8 @@ module Spinoff
       @values = nil
       @col_map = nil
       @changed = []
+      @was = nil
+      @previous = nil
       @related = nil
       @errors = nil
       self.class.columns.each { |name, column| @stored[name] = column.dump(column.default) unless column.default.nil? }
@@ -1133,6 +1139,14 @@ module Spinoff
 
     # A column's value as the table holds it.
     def stored(name) = stored_value(name.to_s)
+
+    # A column's Ruby value before the last save, or its value now when that save left it as it was.
+    # after_update_commit can compare the two. refresh forgets it.
+    def previous(name)
+      name = name.to_s
+      before = @previous
+      !before.nil? && before.key?(name) ? cast(name, before[name]) : read(name)
+    end
 
     # Every column's Ruby value, keyed by Symbol.
     def to_h
@@ -1231,7 +1245,10 @@ module Spinoff
         created = @new
         before_create if created
         before_save
+        was = @was
         created ? insert_row : update_row
+        @previous = was
+        @was = nil
         created ? after_create : after_update
         after_save
         self.class.db.after_commit do
@@ -1290,6 +1307,8 @@ module Spinoff
       @values = nil
       @col_map = nil
       @changed = nil
+      @was = nil
+      @previous = nil
       @related = nil
       @new = false
     end
@@ -1343,8 +1362,9 @@ module Spinoff
       row
     end
 
-    def read(name)
-      stored = stored_value(name)
+    def read(name) = cast(name, stored_value(name))
+
+    def cast(name, stored)
       enums = self.class.enums
       if !stored.nil? && !enums.empty? && enums.key?(name)
         label = self.class.enum_label(name, stored)
@@ -1358,6 +1378,8 @@ module Spinoff
       stored = self.class.dump_column(name, value)
       row = ensure_stored!
       return if row.key?(name) && col.same?(row[name], stored)
+      was = (@was ||= {})
+      was[name] = row[name] unless was.key?(name)
       row[name] = stored
       @changed = (@changed || []) | [name]
       @related = nil

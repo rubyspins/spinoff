@@ -92,7 +92,7 @@ show "unchanged", book.changed?
 book.sold = true
 show "changed", [book.changed_columns, book.save.sold, book.changed?, Book[1].sold]
 book.update(pages: Spinoff.lit("pages + 1"))
-show "expression", book.pages
+show "expression", [book.previous(:pages), book.pages, book.previous(:title), book.refresh.previous(:pages)]
 show "author", [book.author.name, book.author.greeting]
 Book.create(title: "Kokoro", author_code: "soseki", pages: 90)
 Book.create(title: "Anonymous")

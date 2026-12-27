@@ -112,7 +112,14 @@ transaction, so raising in one undoes the write.
 
 `after_create_commit`, `after_update_commit`, `after_destroy_commit`, then `after_commit`, run once the
 outermost transaction commits, and never after a rollback. Use them to notify others: the row is already
-written, so raising in one reaches the caller but undoes nothing.
+written, so raising in one reaches the caller but undoes nothing. `previous(:stock)` is a column's value
+before the last save, or its value now when that save didn't change it:
+
+```ruby
+def after_update_commit
+  Restock.notify(self) if previous(:stock).zero? && stock.positive?
+end
+```
 
 `has_many` / `has_one` (`one_to_many` / `one_to_one`) accept `dependent: :destroy` (other values
 and `belongs_to` raise `ArgumentError`). On `destroy`, `before_destroy` runs first, then dependent
