@@ -95,6 +95,7 @@ qualify with the model's table, so joins stay unambiguous. For a hot query built
 book = Book.create(title: "Botchan")     # raises ValidationFailed
 book.update(sold: true)                  # writes the columns that changed
 book.title = "Kokoro"; book.save
+book.set(title: "Mon").try_save          # the record, or false when refused: see book.errors
 Book.find_or_create(title: "Mon") { |b| b.sold = true }
 Book.where(sold: true).update(sold: false)     # every row at once: no validation, no hooks
 book.destroy                             # with hooks; delete goes without
@@ -126,6 +127,9 @@ Pass `value:` when validating a non-column attribute (such as `attr_accessor :pa
 key), and `validates_confirmation` skips when the confirmation is `nil` and records mismatches
 on `:"#{column}_confirmation"`. Column rules (`null: false`, `limit:`) keep their own messages
 and run before `validate`.
+
+`try_save` answers `false` only when the record itself is refused, and validates once. Constraint errors,
+`StaleObject` and another record's `ValidationFailed` from a hook still raise.
 
 Hooks are methods to override: `before_validation`, `before_create`, `before_save`, `after_create`,
 `after_update`, `after_save`, `before_destroy`, `after_destroy`. They run in the save's

@@ -72,6 +72,45 @@ class SchemaTest < Minitest::Test
     assert_nil sqlite_sql("people")
   end
 
+  def test_changing_null_reads_sql_written_by_hand
+    @db.run(<<~SQL)
+      CREATE TABLE notes (id integer PRIMARY KEY, -- the note's number, never reused
+        /* what (it) says, */ "the body" text,
+        [a, b] text NOT NULL, code text DEFAULT 'x -- y, /* z')
+    SQL
+    @db[:notes].insert("the body" => "hi", "a, b" => "c")
+    @schema.set_column_not_null(:notes, "the body")
+    @schema.set_column_allow_null(:notes, "a, b")
+    assert_equal({"id" => 1, "the body" => "hi", "a, b" => "c", "code" => "x -- y, /* z"}, @db[:notes].first)
+    assert_raises(Spinoff::NotNullConstraintViolation) { @db[:notes].insert("a, b" => "c") }
+    @db[:notes].insert("the body" => "no code")
+    assert_equal 2, @db[:notes].count
+  end
+
+  def test_collations
+    @schema.create_table(:members) do |t|
+      t.string :username, null: false, default: "", unique: true, collate: "NOCASE"
+      t.text :note, collate: :rtrim
+      t.foreign_key :invited_by, :members, type: :string, key: :username, collate: "NOCASE"
+    end
+    @schema.add_column(:members, :email, :string, collate: :nocase)
+    assert_equal one_line(<<~SQL), sqlite_sql("members")
+      CREATE TABLE "members" ("username" varchar(255) COLLATE NOCASE DEFAULT ('') NOT NULL UNIQUE,
+      "note" text COLLATE RTRIM,
+      "invited_by" varchar(255) COLLATE NOCASE REFERENCES "members"("username"), "email" varchar(255) COLLATE NOCASE)
+    SQL
+    @db[:members].insert(username: "Bob", email: "Bob@example.com")
+    assert_equal "Bob", @db[:members].where(username: "bob", email: "BOB@example.com").get(:username)
+    assert_raises(Spinoff::UniqueConstraintViolation) { @db[:members].insert(username: "bob") }
+
+    @schema.set_column_not_null(:members, :email)
+    @schema.set_column_allow_null(:members, :username)
+    assert_equal 1, @db[:members].where(username: "bob", email: "BOB@example.com").count
+
+    error = assert_raises(ArgumentError) { @schema.add_column(:members, :x, :string, collate: "NOCASE; --") }
+    assert_equal 'SQLite has no collation "NOCASE; --": use NOCASE, RTRIM or BINARY', error.message
+  end
+
   def test_unknown_type
     assert_raises(ArgumentError) { @schema.add_column(:users, :x, :money) }
   end

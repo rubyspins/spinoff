@@ -593,8 +593,8 @@ module Spinoff
 
     def primary_key: (untyped columns) -> void
     def integer: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
-    def string: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
-    def text: (column name, ?null: bool, ?default: untyped, ?unique: bool) -> void
+    def string: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool, ?collate: untyped) -> void
+    def text: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?collate: untyped) -> void
     def float: (column name, ?null: bool, ?default: untyped) -> void
     def boolean: (column name, ?null: bool, ?default: untyped) -> void
     def date: (column name, ?null: bool, ?default: untyped) -> void
@@ -604,9 +604,10 @@ module Spinoff
     def jsonb: (column name, ?null: bool, ?default: untyped) -> void
     def uuid: (column name, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
     def array: (column name, untyped type, ?null: bool, ?default: untyped) -> void
-    def column: (column name, untyped type, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool) -> void
+    def column: (column name, untyped type, ?null: bool, ?default: untyped, ?unique: bool, ?primary_key: bool,
+                 ?collate: untyped) -> void
     def foreign_key: (column name, column table, ?type: Symbol, ?null: bool, ?on_delete: untyped, ?unique: bool,
-                      ?primary_key: bool, ?key: untyped) -> void
+                      ?primary_key: bool, ?key: untyped, ?collate: untyped) -> void
     def unique: (untyped columns) -> void
     def check: (column name, untyped condition) -> void
     def index: (untyped columns, ?unique: bool, ?name: untyped, ?using: untyped) -> void
@@ -622,7 +623,7 @@ module Spinoff
     def create_table?: (column name) { (TableBuilder table) -> void } -> nil
     def drop_table: (column name) -> nil
     def rename_table: (column from, column to) -> nil
-    def add_column: (column table, column name, untyped type, ?null: bool, ?default: untyped) -> nil
+    def add_column: (column table, column name, untyped type, ?null: bool, ?default: untyped, ?collate: untyped) -> nil
     def add_foreign_key: (column table, column name, column other, ?type: Symbol, ?on_delete: untyped, ?key: untyped) -> nil
     def set_column_allow_null: (column table, column name) -> void
     def set_column_not_null: (column table, column name) -> void
@@ -782,6 +783,7 @@ module Spinoff
     def changed_columns: () -> Array[untyped]
     def valid?: () -> bool
     def save: () -> self
+    def try_save: () -> (self | false)
     def refresh: () -> self
     def destroy: () -> self
     def delete: () -> self

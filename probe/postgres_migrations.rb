@@ -67,5 +67,11 @@ rescue Spinoff::PostgresError => e
   show "ddl_rollback", [e.class.name, Spinoff::Migrator.current(db), db.table_exists?(:ghost)]
 end
 
+schema = Spinoff::Schema.new(db)
+schema.run("CREATE COLLATION ignore_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false)")
+schema.create_table(:members) { |t| t.string :username, unique: true, collate: :ignore_case }
+db[:members].insert(username: "Bob")
+show "collation", [db[:members].where(username: "bob").count, Spinoff::Schema.dump(db).lines.grep(/username/)]
+
 db.run("DROP SCHEMA #{Spinoff.quote(schema_name)} CASCADE")
 db.close

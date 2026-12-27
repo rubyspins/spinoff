@@ -67,12 +67,14 @@ module Spinoff
       column(name, :integer, null: null, default: default, unique: unique, primary_key: primary_key)
     end
 
-    def string(name, null: true, default: nil, unique: false, primary_key: false)
-      column(name, :string, null: null, default: default, unique: unique, primary_key: primary_key)
+    # collate: "NOCASE" compares and sorts without regard to the case of ASCII letters; on
+    # PostgreSQL it names one of the database's collations.
+    def string(name, null: true, default: nil, unique: false, primary_key: false, collate: nil)
+      column(name, :string, null: null, default: default, unique: unique, primary_key: primary_key, collate: collate)
     end
 
-    def text(name, null: true, default: nil, unique: false)
-      column(name, :text, null: null, default: default, unique: unique)
+    def text(name, null: true, default: nil, unique: false, collate: nil)
+      column(name, :text, null: null, default: default, unique: unique, collate: collate)
     end
 
     def float(name, null: true, default: nil)
@@ -118,13 +120,14 @@ module Spinoff
 
     # A column of type (:integer, :string, :text, :float, :boolean, :date, :datetime, :blob,
     # :timestamptz, :json, :jsonb or :uuid), or another SQL type: Spinoff.lit("mood").
-    def column(name, type, null: true, default: nil, unique: false, primary_key: false)
-      @columns << Spinoff.column_sql(name, type, null, default, unique, primary_key, nil, nil, nil, @dialect)
+    def column(name, type, null: true, default: nil, unique: false, primary_key: false, collate: nil)
+      @columns << Spinoff.column_sql(name, type, null, default, unique, primary_key, nil, nil, nil, @dialect, collate)
     end
 
     # A column that references table's primary key, or its column key:.
-    def foreign_key(name, table, type: :integer, null: true, on_delete: nil, unique: false, primary_key: false, key: nil)
-      @columns << Spinoff.column_sql(name, type, null, nil, unique, primary_key, table, on_delete, key, @dialect)
+    def foreign_key(name, table, type: :integer, null: true, on_delete: nil, unique: false, primary_key: false, key: nil,
+                    collate: nil)
+      @columns << Spinoff.column_sql(name, type, null, nil, unique, primary_key, table, on_delete, key, @dialect, collate)
     end
 
     def unique(columns)
@@ -149,8 +152,9 @@ module Spinoff
 
   # One column definition, in the order Sequel writes it.
   def self.column_sql(name, type, null, default, unique, primary_key, table, on_delete, key = nil,
-                      dialect = Spinoff.sqlite_dialect)
+                      dialect = Spinoff.sqlite_dialect, collate = nil)
     sql = +"#{quote(name)} #{dialect.column_type(type)}"
+    sql << " COLLATE #{dialect.collation_sql(collate)}" unless collate.nil?
     sql << dialect.default_sql(default) unless default.nil?
     sql << " NOT NULL" if !null || primary_key
     sql << " PRIMARY KEY" if primary_key
@@ -169,17 +173,32 @@ module Spinoff
     parts.join(" AND ")
   end
 
-  # The parts of a CREATE TABLE between its brackets: its columns, then its constraints.
+  # The parts of a CREATE TABLE between its brackets, without comments: its columns, then its constraints.
   def self.table_parts(sql)
+    chars = sql[(sql.index("(") + 1)...sql.rindex(")")].chars
     parts = []
     part = +""
     depth = 0
     quoted = nil
-    sql[(sql.index("(") + 1)...sql.rindex(")")].each_char do |char|
+    i = 0
+    while i < chars.length
+      char = chars[i]
+      following = chars[i + 1]
       if quoted
         quoted = nil if char == quoted
+      elsif char == "-" && following == "-"
+        i += 1 while i < chars.length && chars[i] != "\n"
+        next
+      elsif char == "/" && following == "*"
+        i += 2
+        i += 1 until i >= chars.length || (chars[i] == "*" && chars[i + 1] == "/")
+        i += 2
+        part << " "
+        next
       elsif ["'", "\"", "`"].include?(char)
         quoted = char
+      elsif char == "["
+        quoted = "]"
       elsif char == "("
         depth += 1
       elsif char == ")"
@@ -187,11 +206,31 @@ module Spinoff
       elsif char == "," && depth.zero?
         parts << part.strip
         part = +""
+        i += 1
         next
       end
       part << char
+      i += 1
     end
     parts << part.strip
+  end
+
+  # Whether a part of a CREATE TABLE defines this column, however its name is quoted.
+  def self.defines_column?(part, name)
+    [quote(name), "`#{name}`", "[#{name}]", name.to_s].any? do |written|
+      part.start_with?(written) && (part.length == written.length || part[written.length].match?(/\s/))
+    end
+  end
+
+  # The collation a column's part of a CREATE TABLE names, or nil. SQLite has no pragma for it.
+  def self.part_collation(part)
+    rest = part.sub(/\A(?:"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|\S+)/, "").gsub(/'(?:[^']|'')*'/, "''")
+    inner = ""
+    until inner == rest # a CHECK or DEFAULT may have a COLLATE of its own
+      inner = rest
+      rest = rest.gsub(/\([^()]*\)/, " ")
+    end
+    rest[/\bCOLLATE\s*["`\[]?(\w+)/i, 1]
   end
 
   def self.index_sql(table, columns, unique, name, using = nil, only_missing: false)
@@ -242,9 +281,9 @@ module Spinoff
       nil
     end
 
-    def add_column(table, name, type, null: true, default: nil)
+    def add_column(table, name, type, null: true, default: nil, collate: nil)
       @db.run("ALTER TABLE #{Spinoff.quote(table)} ADD COLUMN " +
-              Spinoff.column_sql(name, type, null, default, false, false, nil, nil, nil, @db.dialect))
+              Spinoff.column_sql(name, type, null, default, false, false, nil, nil, nil, @db.dialect, collate))
       @db.dialect.on_ddl(@db)
       nil
     end
@@ -348,10 +387,11 @@ module Spinoff
           on_del = normalize_on_delete(fk["on_delete"])
           key = fk["to"] && fk["to"] != "id" ? fk["to"] : nil
           builder.foreign_key(cname, fk["table"], type: type, null: !col["notnull"],
-                              on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key: key)
+                              on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key: key,
+                              collate: col["collation"])
         else
           builder.column(cname, type, null: !col["notnull"], default: default_val,
-                         primary_key: pks.length == 1 && col["pk"] == 1)
+                         primary_key: pks.length == 1 && col["pk"] == 1, collate: col["collation"])
         end
       end
       builder.primary_key(pks.map { |c| c["name"] }) if pks.length > 1
@@ -388,6 +428,7 @@ module Spinoff
           opts << "on_delete: :#{on_del}" if on_del
           opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
           opts << "key: :#{fk["to"]}" if fk["to"] && fk["to"] != "id"
+          opts << "collate: #{col["collation"].inspect}" if col["collation"]
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
           lines << "t.foreign_key :#{cname}, :#{fk["table"]}#{suffix}"
         else
@@ -398,9 +439,10 @@ module Spinoff
             opts << "default: #{default_val.inspect}"
           end
           opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
+          opts << "collate: #{col["collation"].inspect}" if col["collation"]
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
-          if type == :blob
-            lines << "t.column :#{cname}, :blob#{suffix}"
+          if type == :blob || (col["collation"] && type != :string && type != :text)
+            lines << "t.column :#{cname}, #{type.inspect}#{suffix}"
           elsif type.is_a?(Array)
             lines << "t.array :#{cname}, :#{type.first}#{suffix}"
           else

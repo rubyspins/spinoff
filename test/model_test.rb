@@ -143,6 +143,44 @@ class ModelTest < Minitest::Test
     assert_equal 1, Book.count
   end
 
+  def test_try_save_answers_the_record_or_false
+    book = Book.new(title: "darn")
+    assert_equal false, book.try_save
+    assert_equal ["title is a swear word"], book.errors.full_messages
+    assert book.new?
+    assert_same book, book.set(title: "Kokoro").try_save
+    assert_equal "Kokoro", Book[book.id].title
+
+    assert_equal false, book.set(title: nil).try_save
+    assert_equal "Kokoro", Book[book.id].title
+  end
+
+  def test_try_save_validates_once
+    checks = 0
+    book = Book.new(title: "Kokoro")
+    book.define_singleton_method(:validate) { checks += 1 }
+    book.try_save
+    assert_equal 1, checks
+  end
+
+  def test_try_save_raises_everything_else
+    assert_raises(Spinoff::UniqueConstraintViolation) { Book.new(title: "Botchan").try_save }
+    assert_raises(ArgumentError) { Book.new(title: "Unlucky", pages: 13).try_save }
+
+    book = Book.new(title: "Kokoro")
+    book.define_singleton_method(:after_save) { Book.create(title: "darn") }
+    assert_raises(Spinoff::ValidationFailed) { book.try_save }
+    assert_empty book.errors
+    assert_equal 1, Book.count
+  end
+
+  def test_try_save_undoes_what_before_validation_wrote
+    book = Book.new(title: "darn")
+    book.define_singleton_method(:before_validation) { Author.create(code: "ogai", name: "Ogai") }
+    assert_equal false, book.try_save
+    assert_nil Author["ogai"]
+  end
+
   def test_hooks_run_in_the_transaction
     assert_equal %w[create saved], @book.trail
     assert_raises(ArgumentError) { Book.create(title: "Unlucky", pages: 13) }

@@ -1262,6 +1262,15 @@ module Spinoff
       self
     end
 
+    # save, answering false when this record is refused; errors says why. Everything else
+    # still raises, also the ValidationFailed of another record saved in a hook.
+    def try_save
+      save
+    rescue ValidationFailed => e
+      raise e unless e.errors.equal?(errors)
+      false
+    end
+
     # Reads the row again and forgets what was loaded with it.
     def refresh
       row = this.first

@@ -14,6 +14,15 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
   comparisons, `in:`, `odd:`, `even:`), `validates_uniqueness` (own-row exclusion including composite keys,
   `scope:`, `case_sensitive:`), and `validates_confirmation` (adds errors on `:"#{column}_confirmation"`,
   accepts `value:` for non-column attributes).
+- `try_save` on `Spinoff::Model`: `save` that answers `false` for a refused record instead of raising `ValidationFailed`.
+- `collate:` on `string`, `text`, `column`, `foreign_key` and `add_column`: `NOCASE`, `RTRIM` or `BINARY` on SQLite, any
+  of the database's collations on PostgreSQL. `Schema.dump` keeps it.
+
+### Fixed
+
+- `set_column_allow_null` and `set_column_not_null` on SQLite read tables whose SQL has comments, `[names]` with commas or
+  names with spaces.
+- `Schema.dump`, and `dump_sql` on PostgreSQL, keep the collation of an index that differs from its column's.
 
 ## [0.15.0] - 2026-12-27
 
