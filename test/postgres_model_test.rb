@@ -45,6 +45,18 @@ class PostgresModelTest < Minitest::Test
     end
   end
 
+  class PgValidatedAuthor < PgRecord
+    table :pg_m_authors
+    primary_key :code
+    column :code, :string, null: false
+    column :name, :string, null: false
+
+    def validate
+      validates_presence :code, :name
+      validates_uniqueness :name, case_sensitive: false
+    end
+  end
+
   class PgShelfItem < PgRecord
     table :pg_m_shelf_items
     primary_key :shelf_id, :book_id
@@ -60,7 +72,7 @@ class PostgresModelTest < Minitest::Test
     column :ghost, :string
   end
 
-  PG_MODEL_CLASSES = [PgRecord, PgAuthor, PgBook, PgShelfItem, PgDrift].freeze
+  PG_MODEL_CLASSES = [PgRecord, PgAuthor, PgBook, PgShelfItem, PgDrift, PgValidatedAuthor].freeze
   PG_MODEL_CLASSES.each { |klass| Spinoff::Model.subclasses_seen.delete(klass) }
 
   def setup
@@ -220,5 +232,19 @@ class PostgresModelTest < Minitest::Test
     author.destroy
     assert_nil PgAuthor["dazai"]
     assert_equal 0, PgBook.where(author_code: "dazai").count
+  end
+
+  def test_validation_helpers_and_uniqueness_on_postgres
+    first = PgValidatedAuthor.create(code: "soseki", name: "Soseki")
+    assert first.valid?
+
+    dup = PgValidatedAuthor.new(code: "other", name: "SOSEKI")
+    refute dup.valid?
+    assert_equal ["has already been taken"], dup.errors.on(:name)
+
+    blank = PgValidatedAuthor.new(code: "", name: "   ")
+    refute blank.valid?
+    assert_equal ["can't be blank"], blank.errors.on(:code)
+    assert_equal ["can't be blank"], blank.errors.on(:name)
   end
 end

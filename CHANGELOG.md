@@ -8,6 +8,12 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ### Added
 
+- Validation helpers to call from `Model#validate`, with Rails' default messages and `message:` overrides:
+  `validates_presence`, `validates_length` (`minimum:`, `maximum:`, `is:`, `in:`/`within:`), `validates_format`
+  (`with:`, `without:`), `validates_inclusion` (`in:`/`within:`), `validates_numericality` (`only_integer:`,
+  comparisons, `in:`, `odd:`, `even:`), `validates_uniqueness` (own-row exclusion including composite keys,
+  `scope:`, `case_sensitive:`), and `validates_confirmation` (adds errors on `:"#{column}_confirmation"`,
+  accepts `value:` for non-column attributes).
 - `try_save` on `Spinoff::Model`: `save` that answers `false` for a refused record instead of raising `ValidationFailed`.
 - `collate:` on `string`, `text`, `column`, `foreign_key` and `add_column`: `NOCASE`, `RTRIM` or `BINARY` on SQLite, any
   of the database's collations on PostgreSQL. `Schema.dump` keeps it.

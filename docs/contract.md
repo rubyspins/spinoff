@@ -46,7 +46,7 @@ reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqli
 | sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip, collations and reversible `down` migrations | ✓ 11 |
 | statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
-| models | `Spinoff::Model` | ✓ 29 |
+| models | `Spinoff::Model` (columns, associations, hooks, validation helpers) | ✓ 31 |
 | model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each`, ActiveRecord-style `joins`/`WhereChain`/finders/`ModelQuery`, commit hooks, `validate`-all, `dependent: :destroy`, and quiet-answer guards | ✓ 18 |
 | data_version | `Spinoff::DataVersion`, across connections and a forked process | ✓ 4 |
 | date_columns | `:date` and `:datetime` columns, `Date`, through a model | ✓ 1 |
@@ -155,7 +155,10 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
   `many_to_many` with `eager`/`includes`/`preload`); `ModelDataset` (`joins`, `left_joins`,
   `distinct`, `where.not`/`associated`/`missing`, `find`, `find_by`, `find_by!`, `sole`,
   `find_sole_by`, `exists?`, `pluck`, `pick`, `ids`, `excluding`, `paged_each`, `find_each`,
-  `avg`, `last`, `where_enum`, `query`); `ModelQuery` (`Model.from...query`); `validate`; `errors`.
+  `avg`, `last`, `where_enum`, `query`); `ModelQuery` (`Model.from...query`); `validate` with
+  validation helpers (`validates_presence`, `validates_length`, `validates_format`,
+  `validates_inclusion`, `validates_numericality`, `validates_uniqueness`, `validates_confirmation`);
+  `errors`.
 - `save` raises `ValidationFailed`; `try_save` answers `false` instead. A database constraint
   error passes through unchanged, for example `UniqueConstraintViolation`.
 - Hooks: `before_validation`, `before_create`, `before_save`, `after_create`,

@@ -12,6 +12,7 @@ DB.run(<<~SQL)
   CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE, author_code TEXT, sold boolean NOT NULL DEFAULT 0,
                       tags TEXT, pages INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE loans (book_id INTEGER NOT NULL, reader TEXT NOT NULL, note TEXT, PRIMARY KEY (book_id, reader));
+  CREATE TABLE members (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, handle TEXT NOT NULL, email TEXT, role TEXT NOT NULL, age INTEGER);
 SQL
 
 module Library
@@ -67,6 +68,29 @@ module Library
     column :reader, :string, null: false
     column :note, :text
   end
+
+  class Member < Record
+    table :members
+    column :id, :integer
+    column :org_id, :integer, null: false
+    column :handle, :string, null: false
+    column :email, :string
+    column :role, :string, null: false
+    column :age, :integer
+
+    attr_accessor :password, :password_confirmation
+
+    def validate
+      validates_presence :handle, :role
+      validates_length :handle, in: 3..12
+      validates_format :handle, with: /\A[a-z0-9_]+\z/i
+      validates_format :email, without: /\s/, allow_blank: true, message: "cannot contain spaces"
+      validates_inclusion :role, in: %w[member mod admin]
+      validates_numericality :age, only_integer: true, greater_than_or_equal_to: 13, allow_nil: true
+      validates_uniqueness :handle, scope: :org_id, case_sensitive: false
+      validates_confirmation :password, password_confirmation, value: password
+    end
+  end
 end
 include Library
 
@@ -118,6 +142,16 @@ Loan[1, "olena"].update(note: "back")
 show "composite", [Loan[1, "olena"].pk, Loan[1, "olena"].note, Loan[1, "olena"].delete.note, Loan.count]
 gone = Book[2].destroy
 show "destroyed", [Book[2], refused { gone.refresh }, refused { gone.update({ title: "Ghost" }) }]
+ada = Member.create(org_id: 1, handle: "Ada_1", email: "ada@example.com", role: "admin", age: 30)
+ada.update(email: "ada2@example.com")
+bad_member = Member.new(org_id: 1, handle: "a!", email: "a b", role: "guest", age: 10)
+bad_member.password = "secret"
+bad_member.password_confirmation = "wrong"
+show "validation helpers", [bad_member.valid?, bad_member.errors.full_messages]
+show "validation unique", [
+  refused { Member.create(org_id: 1, handle: "ada_1", role: "member") },
+  Member.create(org_id: 2, handle: "ada_1", role: "member").handle
+]
 show "problems", Spinoff::Model.problems
 DB.run("ALTER TABLE books DROP COLUMN pages")
 show "a missing column", Spinoff::Model.problems
