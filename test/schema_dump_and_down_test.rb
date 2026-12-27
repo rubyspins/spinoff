@@ -110,6 +110,32 @@ class SchemaDumpAndDownTest < Minitest::Test
     fresh.close
   end
 
+  def test_schema_dump_keeps_collations
+    @db.run(<<~SQL)
+      CREATE TABLE "people" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+        "username" varchar COLLATE "NOCASE" NOT NULL, -- the person's name
+        note text DEFAULT 'COLLATE RTRIM' CHECK (note <> 'x' COLLATE NOCASE),
+        [plain] text COLLATE binary, "code" numeric collate rtrim);
+      CREATE TABLE "logins" ("name" varchar COLLATE NOCASE REFERENCES "people" ("username"));
+      CREATE UNIQUE INDEX "people_username_index" ON "people" ("username");
+      CREATE INDEX "exact_username" ON "people" ("username" COLLATE BINARY);
+      CREATE INDEX "loose_note" ON "people" ("note" COLLATE NOCASE);
+    SQL
+    dump = Spinoff::Schema.dump(@db)
+    assert_includes dump, %(t.string :username, null: false, collate: "NOCASE"\n)
+    assert_includes dump, %(t.text :note, default: "COLLATE RTRIM"\n)
+    assert_includes dump, "t.text :plain\n"
+    assert_includes dump, %(t.column :code, :float, collate: "RTRIM"\n)
+    assert_includes dump, %(t.foreign_key :name, :people, type: :string, key: :username, collate: "NOCASE"\n)
+    assert_includes dump, "t.index :username, unique: true\n"
+
+    eval(dump) # rubocop:disable Security/Eval
+    fresh = Spinoff.sqlite(":memory:")
+    Spinoff::Migrator.run(fresh, [Spinoff.migrations.pop])
+    assert_equal dump, Spinoff::Schema.dump(fresh)
+    fresh.close
+  end
+
   def test_down_migrations_step_back_and_refuse_irreversible
     assert_equal 3, Spinoff::Migrator.run(@db, REVERSIBLE)
     assert @db.table_exists?(:books)

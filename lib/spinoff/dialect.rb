@@ -61,14 +61,21 @@ module Spinoff
       tables.map do |tbl|
         tname = tbl["name"]
         create_sql = tbl["sql"].to_s
+        parts = create_sql.include?("(") ? Spinoff.table_parts(create_sql) : []
+        collations = {}
         cols = db.fetch_all("PRAGMA table_info(#{Spinoff.quote(tname)})").map do |c|
+          part = parts.find { |sql| Spinoff.defines_column?(sql, c["name"]) }
+          collation = part && Spinoff.part_collation(part)&.upcase
+          collation = nil if collation == "BINARY" # the default
+          collations[c["name"]] = collation || "BINARY"
           {
             "name" => c["name"],
             "type" => c["type"].to_s,
             "notnull" => c["notnull"] != 0,
             "default" => c["dflt_value"],
             "pk" => c["pk"].to_i,
-            "autoinc" => c["pk"].to_i == 1 && create_sql.upcase.include?("AUTOINCREMENT")
+            "autoinc" => c["pk"].to_i == 1 && create_sql.upcase.include?("AUTOINCREMENT"),
+            "collation" => collation
           }
         end
         fk_rows = db.fetch_all("PRAGMA foreign_key_list(#{Spinoff.quote(tname)})")
@@ -86,13 +93,16 @@ module Spinoff
         db.fetch_all("PRAGMA index_list(#{Spinoff.quote(tname)})").each do |idx|
           origin = idx["origin"].to_s
           next if origin == "pk"
-          parts = db.fetch_all("PRAGMA index_xinfo(#{Spinoff.quote(idx["name"])})")
+          keys = db.fetch_all("PRAGMA index_xinfo(#{Spinoff.quote(idx["name"])})")
                     .select { |r| r["key"].to_i == 1 }
                     .sort_by { |r| r["seqno"].to_i }
-          idx_cols = parts.map { |r| r["name"].to_s }
-          # A partial, expression, descending or collated index is kept as its own SQL.
+          idx_cols = keys.map { |r| r["name"].to_s }
+          # A partial, expression or descending index is kept as its own SQL, and so is one with
+          # another collation than its column's.
           special = idx["partial"].to_i == 1 ||
-                    parts.any? { |r| r["name"].nil? || r["desc"].to_i == 1 || r["coll"].to_s != "BINARY" }
+                    keys.any? do |r|
+                      r["name"].nil? || r["desc"].to_i == 1 || r["coll"].to_s.upcase != collations[r["name"]]
+                    end
           next if idx_cols.empty?
           if origin == "u"
             uniques << idx_cols

@@ -222,6 +222,17 @@ module Spinoff
     end
   end
 
+  # The collation a column's part of a CREATE TABLE names, or nil. SQLite has no pragma for it.
+  def self.part_collation(part)
+    rest = part.sub(/\A(?:"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|\S+)/, "").gsub(/'(?:[^']|'')*'/, "''")
+    inner = ""
+    until inner == rest # a CHECK or DEFAULT may have a COLLATE of its own
+      inner = rest
+      rest = rest.gsub(/\([^()]*\)/, " ")
+    end
+    rest[/\bCOLLATE\s*["`\[]?(\w+)/i, 1]
+  end
+
   def self.index_sql(table, columns, unique, name, using = nil, only_missing: false)
     list = columns.is_a?(Array) ? columns : [columns]
     index_name = name || default_index_name(table, list)
@@ -376,10 +387,11 @@ module Spinoff
           on_del = normalize_on_delete(fk["on_delete"])
           key = fk["to"] && fk["to"] != "id" ? fk["to"] : nil
           builder.foreign_key(cname, fk["table"], type: type, null: !col["notnull"],
-                              on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key: key)
+                              on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key: key,
+                              collate: col["collation"])
         else
           builder.column(cname, type, null: !col["notnull"], default: default_val,
-                         primary_key: pks.length == 1 && col["pk"] == 1)
+                         primary_key: pks.length == 1 && col["pk"] == 1, collate: col["collation"])
         end
       end
       builder.primary_key(pks.map { |c| c["name"] }) if pks.length > 1
@@ -416,6 +428,7 @@ module Spinoff
           opts << "on_delete: :#{on_del}" if on_del
           opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
           opts << "key: :#{fk["to"]}" if fk["to"] && fk["to"] != "id"
+          opts << "collate: #{col["collation"].inspect}" if col["collation"]
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
           lines << "t.foreign_key :#{cname}, :#{fk["table"]}#{suffix}"
         else
@@ -426,9 +439,10 @@ module Spinoff
             opts << "default: #{default_val.inspect}"
           end
           opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
+          opts << "collate: #{col["collation"].inspect}" if col["collation"]
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
-          if type == :blob
-            lines << "t.column :#{cname}, :blob#{suffix}"
+          if type == :blob || (col["collation"] && type != :string && type != :text)
+            lines << "t.column :#{cname}, #{type.inspect}#{suffix}"
           elsif type.is_a?(Array)
             lines << "t.array :#{cname}, :#{type.first}#{suffix}"
           else

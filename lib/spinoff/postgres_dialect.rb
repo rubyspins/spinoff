@@ -179,8 +179,11 @@ module Spinoff
         cols = db.fetch_all(
           "SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, " \
           "pg_get_expr(ad.adbin, ad.adrelid) AS dflt, a.attidentity AS identity, " \
-          "COALESCE(array_position(pk.indkey, a.attnum) + 1, 0) AS pk " \
+          "COALESCE(array_position(pk.indkey, a.attnum) + 1, 0) AS pk, " \
+          "CASE WHEN a.attcollation <> t.typcollation THEN co.collname END AS collation " \
           "FROM pg_attribute a " \
+          "JOIN pg_type t ON t.oid = a.atttypid " \
+          "LEFT JOIN pg_collation co ON co.oid = a.attcollation " \
           "LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum " \
           "LEFT JOIN pg_index pk ON pk.indrelid = a.attrelid AND pk.indisprimary " \
           "WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped " \
@@ -196,7 +199,8 @@ module Spinoff
             "notnull" => c["notnull"] == true,
             "default" => autoinc ? nil : dflt,
             "pk" => c["pk"].to_i,
-            "autoinc" => c["pk"].to_i == 1 && autoinc
+            "autoinc" => c["pk"].to_i == 1 && autoinc,
+            "collation" => c["collation"]
           }
         end
         fks = db.fetch_all(
@@ -222,6 +226,8 @@ module Spinoff
           "SELECT ic.relname AS name, i.indisunique AS is_unique, " \
           "CASE WHEN i.indpred IS NOT NULL OR i.indexprs IS NOT NULL OR am.amname <> 'btree' " \
           "OR i.indnkeyatts <> i.indnatts OR EXISTS (SELECT 1 FROM unnest(i.indoption) AS o(flag) WHERE o.flag <> 0) " \
+          "OR EXISTS (SELECT 1 FROM unnest(i.indkey, i.indcollation) AS k(attnum, coll) " \
+          "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum WHERE k.coll <> a.attcollation) " \
           "THEN pg_get_indexdef(i.indexrelid) END AS def, " \
           "array_to_string(ARRAY(SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) " \
           "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum ORDER BY k.ord), ',') AS cols " \

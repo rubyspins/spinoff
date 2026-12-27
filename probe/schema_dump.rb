@@ -67,4 +67,19 @@ rescue Spinoff::MigrationError => e
   show "irrev_err", e.message.include?("database is at migration 3")
 end
 
+DB.run(<<~SQL)
+  CREATE TABLE "people" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, -- the person's number
+    "username" varchar COLLATE "NOCASE" NOT NULL, note text DEFAULT 'COLLATE RTRIM' CHECK (note <> 'x' COLLATE NOCASE));
+  CREATE INDEX "exact_username" ON "people" ("username" COLLATE BINARY);
+SQL
+people = Spinoff::Schema.new(DB)
+people.add_column(:people, :email, :string, collate: :nocase)
+show "collations", Spinoff::Schema.dump(DB).lines.grep(/username|note|email/)
+show "ignores case", [DB[:people].insert(username: "Bob", email: "B@x"), DB[:people].where(username: "bob", email: "b@X").count]
+begin
+  people.add_column(:people, :x, :string, collate: "loose")
+rescue ArgumentError => e
+  show "unknown collation", e.message
+end
+
 DB.close
