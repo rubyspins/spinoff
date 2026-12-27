@@ -323,6 +323,30 @@ class ValidationsTest < Minitest::Test
     assert_equal ["is not a number"], rec.errors.on(:password)
   end
 
+  def test_numericality_non_finite_floats_do_not_raise
+    rec = build(:numericality_extra, username: "ada", age: 10, score: Float::INFINITY)
+    refute rec.valid?
+    assert_equal ["must be in 1..10", "must be even"], rec.errors.on(:score)
+
+    rec = build(:numericality_extra, username: "ada", age: 10, score: -Float::INFINITY)
+    refute rec.valid?
+    assert_equal ["must be in 1..10", "must be even"], rec.errors.on(:score)
+
+    rec = build(:numericality_extra, username: "ada", age: 10, score: Float::NAN)
+    refute rec.valid?
+    assert_equal ["is not a number"], rec.errors.on(:score)
+
+    rec = build(:numericality_virtual, username: "ada")
+    rec.password = Float::INFINITY
+    refute rec.valid?
+    assert_equal ["must be an integer"], rec.errors.on(:password)
+
+    # Non-finite float with odd: fails validation cleanly instead of raising FloatDomainError.
+    odd_rec = ValidationFixtures::Account.new(username: "ada")
+    odd_rec.validates_numericality(:score, value: Float::INFINITY, odd: true)
+    assert_equal ["must be odd"], odd_rec.errors.on(:score)
+  end
+
   def test_confirmation_skips_nil_adds_on_confirmation_key_and_supports_case_and_message
     rec = build(:confirmation, username: "ada", email: "ada@example.com")
     rec.password = "secret"
@@ -423,6 +447,15 @@ class ValidationsTest < Minitest::Test
     refute bad_scope.valid?
     assert_equal ["is not a whole number"], bad_scope.errors.on(:age)
     assert_empty bad_scope.errors.on(:code)
+
+    # On SQLite, case_sensitive: false uses COLLATE NOCASE so a NOCASE index is used.
+    @db.run("CREATE INDEX idx_accounts_username_nocase ON accounts (username COLLATE NOCASE)")
+    @db.clear_statements!
+    refute build(:unique_case_insensitive, username: "ADA").valid?
+    sql = @db.instance_variable_get(:@statements).keys.find { |q| q.include?("COLLATE NOCASE") }
+    assert sql, "expected COLLATE NOCASE uniqueness query"
+    plan = @db.fetch_all("EXPLAIN QUERY PLAN #{sql}", ["ADA"]).map { |r| r["detail"] }.join(" ")
+    assert_includes plan, "idx_accounts_username_nocase"
   end
 
   def test_invalid_arguments_raise_argument_error

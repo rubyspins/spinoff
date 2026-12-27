@@ -152,10 +152,10 @@ module Spinoff
         range = options[:in]
         errors.add(column, msg || "must be in #{range}") unless range.cover?(num)
       end
-      if options[:odd] && !num.to_i.odd?
+      if options[:odd] && !(finite_number?(num) && num.to_i.odd?)
         errors.add(column, msg || "must be odd")
       end
-      if options[:even] && !num.to_i.even?
+      if options[:even] && !(finite_number?(num) && num.to_i.even?)
         errors.add(column, msg || "must be even")
       end
       nil
@@ -192,7 +192,11 @@ module Spinoff
 
       ds = self.class.rows
       ds = if !case_sensitive && stored_val.is_a?(String)
-             ds.where(Spinoff.lit("LOWER(#{Spinoff.quote(col_name)}) = LOWER(?)", stored_val))
+             if self.class.db.database_type == :sqlite
+               ds.where(Spinoff.lit("#{Spinoff.quote(col_name)} COLLATE NOCASE = ?", stored_val))
+             else
+               ds.where(Spinoff.lit("LOWER(#{Spinoff.quote(col_name)}) = LOWER(?)", stored_val))
+             end
            else
              ds.where({ col_name => stored_val })
            end
@@ -283,6 +287,10 @@ module Spinoff
       return true if val.is_a?(Integer)
       return INTEGER_TEXT.match?(val) if val.is_a?(String)
       false
+    end
+
+    def finite_number?(num)
+      num.is_a?(Integer) || num.finite?
     end
 
     def check_numeric_bound(column, num, options, key, phrase, msg)
