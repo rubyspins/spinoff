@@ -95,6 +95,7 @@ qualify with the model's table, so joins stay unambiguous. For a hot query built
 book = Book.create(title: "Botchan")     # raises ValidationFailed
 book.update(sold: true)                  # writes the columns that changed
 book.title = "Kokoro"; book.save
+book.set(title: "Mon").try_save          # the record, or false when refused: see book.errors
 Book.find_or_create(title: "Mon") { |b| b.sold = true }
 Book.where(sold: true).update(sold: false)     # every row at once: no validation, no hooks
 book.destroy                             # with hooks; delete goes without
@@ -105,6 +106,9 @@ shows at once; `errors.full_messages` says what is wrong. Write `validate` rules
 `if pages && pages < 1`). If `validate` adds its own error on a missing `null: false` column
 (or on its `belongs_to` association), the generic `"is not present"` message is omitted.
 Constraint errors of the database (`UniqueConstraintViolation`) pass through.
+
+`try_save` answers `false` only when the record itself is refused, and validates once. Constraint errors,
+`StaleObject` and another record's `ValidationFailed` from a hook still raise.
 
 Hooks are methods to override: `before_validation`, `before_create`, `before_save`, `after_create`,
 `after_update`, `after_save`, `before_destroy`, `after_destroy`. They run in the save's

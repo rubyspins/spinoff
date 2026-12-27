@@ -155,8 +155,8 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
   `distinct`, `where.not`/`associated`/`missing`, `find`, `find_by`, `find_by!`, `sole`,
   `find_sole_by`, `exists?`, `pluck`, `pick`, `ids`, `excluding`, `paged_each`, `find_each`,
   `avg`, `last`, `where_enum`, `query`); `ModelQuery` (`Model.from...query`); `validate`; `errors`.
-- `save` raises `ValidationFailed`. A database constraint error passes through unchanged,
-  for example `UniqueConstraintViolation`.
+- `save` raises `ValidationFailed`; `try_save` answers `false` instead. A database constraint
+  error passes through unchanged, for example `UniqueConstraintViolation`.
 - Hooks: `before_validation`, `before_create`, `before_save`, `after_create`,
   `after_update`, `after_save`, `before_destroy`, `after_destroy`, inside the transaction;
   `after_create_commit`, `after_update_commit`, `after_destroy_commit` and `after_commit` after the

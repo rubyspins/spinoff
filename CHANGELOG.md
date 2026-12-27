@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `try_save` on `Spinoff::Model`: `save` that answers `false` for a refused record instead of raising `ValidationFailed`.
+
 ## [0.15.0] - 2026-12-27
 
 ### Added

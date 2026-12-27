@@ -770,6 +770,7 @@ module Spinoff
     def changed_columns: () -> Array[untyped]
     def valid?: () -> bool
     def save: () -> self
+    def try_save: () -> (self | false)
     def refresh: () -> self
     def destroy: () -> self
     def delete: () -> self
