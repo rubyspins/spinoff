@@ -117,6 +117,19 @@ class SpinoffTest < Minitest::Test
     assert_equal "text", @db[:items].where(name: "Nib").get(Spinoff.function(:typeof, :name))
   end
 
+  def test_text_keeps_its_nul_bytes
+    @items.insert(name: "a\0b")
+    assert_equal "a\0b", @items.where(name: "a\0b").get(:name)
+    assert_equal [[3, "text"]], @items.where(name: "a\0b").select_rows(Spinoff.lit("octet_length(name)"), Spinoff.lit("typeof(name)"))
+  end
+
+  def test_the_last_of_two_columns_with_one_name_is_kept
+    assert_equal [{ "n" => 2, "m" => 3 }], @db.fetch_all("SELECT 1 AS n, 2 AS n, 3 AS m")
+    seen = []
+    @db.each_row("SELECT 1 AS n, 2 AS n, 3 AS m", []) { |row| seen << row.to_h }
+    assert_equal [{ "n" => 2, "m" => 3 }], seen
+  end
+
   private
 
   def ids(dataset) = dataset.order(:id).all.map { |r| r["id"] }

@@ -99,3 +99,19 @@ DATA.version
 the first call, which with SQLite has to come after forking, as for any connection. Compare
 versions only within a process. PostgreSQL's also changes with commits to the server's other
 databases, which empties a cache more often than needed but never too late.
+
+`ReadCache` keeps the values themselves, in the process and until anyone commits:
+
+```ruby
+require "spinoff/read_cache"
+
+READS = Spinoff::ReadCache.new(entries: 512) { Spinoff.sqlite("app.sqlite3", readonly: true) }
+
+READS.fetch("room:1") { DB[:rooms].where(id: 1).first }
+READS.pinned do # checks for commits once, for everything a page fetches
+  READS.fetch("room:1") { DB[:rooms].where(id: 1).first }
+end
+```
+
+Every caller gets the same object, so don't change it. Don't `fetch` within a transaction: what it
+wrote may be rolled back, and a rollback empties nothing.

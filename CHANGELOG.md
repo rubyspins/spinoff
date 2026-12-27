@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-27
+
 ### Added
 
 - Validation helpers to call from `Model#validate`, with Rails' default messages and `message:` overrides:
@@ -17,6 +19,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 - `try_save` on `Spinoff::Model`: `save` that answers `false` for a refused record instead of raising `ValidationFailed`.
 - `collate:` on `string`, `text`, `column`, `foreign_key` and `add_column`: `NOCASE`, `RTRIM` or `BINARY` on SQLite, any
   of the database's collations on PostgreSQL. `Schema.dump` keeps it.
+- `Spinoff::ReadCache` (`require "spinoff/read_cache"`): values read from the database, kept in the process until anyone
+  commits.
 
 ### Fixed
 

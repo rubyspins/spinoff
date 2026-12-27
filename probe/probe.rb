@@ -287,6 +287,11 @@ payloads.insert(id: 3, data: "text".b)
 show "binary values", payloads.order(:id).select_map(:data).map(&:bytes)
 show "SQLite storage classes", DB.single_value("SELECT group_concat(typeof(data), ',') FROM payloads", [])
 
+DB.run("CREATE TABLE nul_notes (body TEXT)")
+DB[:nul_notes].insert(body: "a\0b")
+show "text with a NUL", DB[:nul_notes].where(body: "a\0b").select_map(:body).map(&:bytes)
+show "two columns of one name", DB.fetch_all("SELECT 1 AS n, 2 AS n, 3 AS m")
+
 # Reopen the same file through SQLite's read-only path. In production, several apps
 # can read the same data while only the owner of the schema runs writes.
 DB.close
