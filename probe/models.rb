@@ -54,6 +54,7 @@ module Library
 
     def after_save
       raise ArgumentError, "refused" if pages == 13
+      Book.create(title: "darn") if pages == 14
     end
 
     def before_destroy = puts("destroying #{title}")
@@ -85,6 +86,14 @@ show "not present", refused { Book.create(title: nil, pages: "many") }
 show "too long", refused { Book.create(title: "a" * 21) }
 show "rules", [refused { Book.create(title: "Sanshiro", sold: true) }, refused { Book.create(title: "darn") }]
 show "unique", refused { Book.create(title: "Botchan") }
+darn = Book.new(title: "darn")
+show "try_save refused", [darn.try_save, darn.errors.full_messages, darn.new?, Book.count]
+mended = darn.set(title: "Mended").try_save
+show "try_save saved", [mended ? mended.title : nil, darn.new?, Book.count]
+darn.delete
+show "try_save raises", [refused { Book.new(title: "Botchan").try_save }, refused { Book.new(title: "Unlucky", pages: 13).try_save }]
+nested = Book.new(title: "Nested", pages: 14)
+show "try_save raises for another record", [refused { nested.try_save }, nested.errors.empty?, Book.count]
 show "hook undoes", [refused { Book.create(title: "Unlucky", pages: 13) }, Book.count]
 show "unknown column", refused { Book.new({ weight: 1 }) }
 book.title = "Botchan"

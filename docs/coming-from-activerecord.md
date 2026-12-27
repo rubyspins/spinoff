@@ -21,6 +21,8 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | Prebuilt reusable query (hot paths) | `Order.from.joins(...)...where(placed_at: Spinoff::ARG..).query` ([docs/queries.md](queries.md#model-queries)) |
 | `after_create_commit :notify`, and the update, destroy and plain `after_commit` ones | Methods of the same names to override, run once the outermost transaction commits |
 | `stock_previously_was` | `previous(:stock)` |
+| `if order.save … else render` | `if order.try_save` (`save` raises, as `save!` does) |
+| `if order.update(params) … else render` | `if order.set(params).try_save` (`update` raises, as `update!` does) |
 
 Differences that raise `ArgumentError` instead of answering silently:
 
