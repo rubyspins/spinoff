@@ -158,6 +158,20 @@ module Spinoff
     def close: () -> nil
   end
 
+  # What was read, kept until anyone commits (require "spinoff/read_cache").
+  class ReadCache
+    def initialize: (?entries: Integer) { () -> Database } -> void
+
+    # An Integer that changes when another connection commits.
+    def version: () -> Integer
+
+    # Checks the version once for every fetch of this thread within the block.
+    def pinned: [T] () { (Integer version) -> T } -> T
+
+    # The value kept under key, or the block's.
+    def fetch: (String key) { () -> untyped } -> untyped
+  end
+
   # A Time as it is stored: UTC, "2026-12-10 10:00:00.500000".
   def self.timestamp: (Time time) -> String
 

@@ -49,6 +49,7 @@ reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqli
 | models | `Spinoff::Model` (columns, associations, hooks, validation helpers) | ✓ 31 |
 | model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each`, ActiveRecord-style `joins`/`WhereChain`/finders/`ModelQuery`, commit hooks, `validate`-all, `dependent: :destroy`, and quiet-answer guards | ✓ 18 |
 | data_version | `Spinoff::DataVersion`, across connections and a forked process | ✓ 4 |
+| read_cache | `Spinoff::ReadCache`: what is kept, commits, pinning, threads and a forked process | ✓ 10 |
 | date_columns | `:date` and `:datetime` columns, `Date`, through a model | ✓ 1 |
 
 Models and date columns need that revision or later: earlier compilers refuse them, or stop with
@@ -89,6 +90,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff::ARG`, `Spinoff::LIST` | Values a [query](queries.md) is given when it runs. `LIST` takes an Array |
 | `db.user_version`, `db.user_version=`, `db.without_foreign_keys { }`, `db.foreign_key_violations` | SQLite only: `ArgumentError` on PostgreSQL |
 | `db.data_version`, `Spinoff::DataVersion` (`require "spinoff/data_version"`) | An Integer that changes when another connection commits; the class keeps a connection for it per process |
+| `Spinoff::ReadCache` (`require "spinoff/read_cache"`) | `fetch(key) { … }`, `pinned { … }` and `version`: values kept in the process until anyone commits |
 | `Spinoff.ilike(column, pattern)`, `Spinoff.json_at(column, *path)`, `Spinoff.json(value)` | Any-case `like`; a value inside a JSON column, which is text on PostgreSQL and keeps its type on SQLite; a value that binds as JSON |
 
 ### Transactions: stable on all three runtimes

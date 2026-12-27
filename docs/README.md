@@ -6,7 +6,7 @@ Plain-Markdown documentation for the `spin-off` gem (`require "spinoff"`).
 - [Reusable queries](queries.md) — a query built once, run on any connection with values
 - [Migrations](migrations.md) — migrations as a literal list, backups before migrating, rolling back, and Sequel's `schema_info`
 - [Upgrading and restoring](recovery.md) — the write freeze, a failed upgrade, restoring the backup, two migrators, and when a binary rollback is safe
-- [Opening connections](connections.md) — per-connection settings, the options that set them, and fork
+- [Opening connections](connections.md) — per-connection settings, the options that set them, fork, and caches that follow commits
 - [PostgreSQL](postgres.md) — arrays, jsonb, row locks, schemas and notifications
 - [Several processes, one database](concurrency.md) — busy errors, bounded waits, and where to retry
 - [Models](models.md) — `Spinoff::Model`, associations, joins, validations and hooks
