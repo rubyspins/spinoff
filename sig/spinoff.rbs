@@ -751,9 +751,21 @@ module Spinoff
     def delete: () -> untyped
   end
 
+  module Validations
+    def validates_presence: (*untyped columns, ?value: untyped, ?message: String?) -> nil
+    def validates_length: (untyped column, **untyped options) -> nil
+    def validates_format: (untyped column, ?with: Regexp?, ?without: Regexp?, ?allow_nil: bool, ?allow_blank: bool, ?value: untyped, ?message: String?) -> nil
+    def validates_inclusion: (untyped column, **untyped options) -> nil
+    def validates_numericality: (untyped column, **untyped options) -> nil
+    def validates_uniqueness: (untyped column, ?scope: untyped, ?case_sensitive: bool, ?allow_nil: bool, ?allow_blank: bool, ?message: String?) -> nil
+    def validates_confirmation: (untyped column, untyped confirmation, ?value: untyped, ?case_sensitive: bool, ?message: String?) -> nil
+  end
+
   # Instance surface of Spinoff::Model. Class methods are left unsigned because Spinel
   # only applies a class-method return signature when every subclass declares the same one.
   class Model
+    include Validations
+
     def initialize: (?untyped values, ?untyped loaded) -> void
     def errors: () -> Errors
     def new?: () -> bool

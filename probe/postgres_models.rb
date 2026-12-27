@@ -58,6 +58,13 @@ class Book < AppModel
   column :created_at, :datetime
   column :updated_at, :datetime
   many_to_one :author, class_name: "Author", key: :author_code
+
+  def validate
+    validates_presence :title
+    validates_length :title, minimum: 2, maximum: 50
+    validates_numericality :pages, only_integer: true, greater_than: 0, allow_nil: true
+    validates_uniqueness :title, case_sensitive: false
+  end
 end
 
 def show(label, value) = puts "#{label}: #{value.inspect}"
@@ -72,6 +79,8 @@ show "unchanged_bool", book.changed?
 
 book.update(sold: true)
 show "updated", [Book[book.id].sold, Book.where(id: book.id).eager(:author).all.first.author.name]
+dup_book = Book.new(title: "BOTCHAN", pages: 0)
+show "validations", [dup_book.valid?, dup_book.errors.full_messages]
 show "assoc", soseki.books.map { |b| b.title }
 show "bulk", [Book.where(sold: true).update(sold: false), Book.all.map { |b| b.sold }]
 
