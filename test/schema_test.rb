@@ -72,6 +72,21 @@ class SchemaTest < Minitest::Test
     assert_nil sqlite_sql("people")
   end
 
+  def test_changing_null_reads_sql_written_by_hand
+    @db.run(<<~SQL)
+      CREATE TABLE notes (id integer PRIMARY KEY, -- the note's number, never reused
+        /* what (it) says, */ "the body" text,
+        [a, b] text NOT NULL, code text DEFAULT 'x -- y, /* z')
+    SQL
+    @db[:notes].insert("the body" => "hi", "a, b" => "c")
+    @schema.set_column_not_null(:notes, "the body")
+    @schema.set_column_allow_null(:notes, "a, b")
+    assert_equal({"id" => 1, "the body" => "hi", "a, b" => "c", "code" => "x -- y, /* z"}, @db[:notes].first)
+    assert_raises(Spinoff::NotNullConstraintViolation) { @db[:notes].insert("a, b" => "c") }
+    @db[:notes].insert("the body" => "no code")
+    assert_equal 2, @db[:notes].count
+  end
+
   def test_unknown_type
     assert_raises(ArgumentError) { @schema.add_column(:users, :x, :money) }
   end

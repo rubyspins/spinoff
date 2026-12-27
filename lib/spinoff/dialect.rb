@@ -170,7 +170,7 @@ module Spinoff
       old = db[:sqlite_master].where(type: "table", name: source).get(:sql) || raise(ArgumentError, "no table #{source}")
       found = false
       parts = Spinoff.table_parts(old).map do |part|
-        next part unless ["\"#{name}\"", "`#{name}`", "[#{name}]", name.to_s].include?(part.split(" ").first)
+        next part unless Spinoff.defines_column?(part, name)
         found = true
         plain = part.sub(/ NOT NULL\b/i, "").sub(/(?<!DEFAULT) NULL\b/i, "")
         allow_null ? plain : "#{plain} NOT NULL"

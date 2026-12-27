@@ -10,6 +10,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 - `try_save` on `Spinoff::Model`: `save` that answers `false` for a refused record instead of raising `ValidationFailed`.
 
+### Fixed
+
+- `set_column_allow_null` and `set_column_not_null` on SQLite read tables whose SQL has comments, `[names]` with commas or
+  names with spaces.
+
 ## [0.15.0] - 2026-12-27
 
 ### Added

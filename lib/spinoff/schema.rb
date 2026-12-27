@@ -169,17 +169,32 @@ module Spinoff
     parts.join(" AND ")
   end
 
-  # The parts of a CREATE TABLE between its brackets: its columns, then its constraints.
+  # The parts of a CREATE TABLE between its brackets, without comments: its columns, then its constraints.
   def self.table_parts(sql)
+    chars = sql[(sql.index("(") + 1)...sql.rindex(")")].chars
     parts = []
     part = +""
     depth = 0
     quoted = nil
-    sql[(sql.index("(") + 1)...sql.rindex(")")].each_char do |char|
+    i = 0
+    while i < chars.length
+      char = chars[i]
+      following = chars[i + 1]
       if quoted
         quoted = nil if char == quoted
+      elsif char == "-" && following == "-"
+        i += 1 while i < chars.length && chars[i] != "\n"
+        next
+      elsif char == "/" && following == "*"
+        i += 2
+        i += 1 until i >= chars.length || (chars[i] == "*" && chars[i + 1] == "/")
+        i += 2
+        part << " "
+        next
       elsif ["'", "\"", "`"].include?(char)
         quoted = char
+      elsif char == "["
+        quoted = "]"
       elsif char == "("
         depth += 1
       elsif char == ")"
@@ -187,11 +202,20 @@ module Spinoff
       elsif char == "," && depth.zero?
         parts << part.strip
         part = +""
+        i += 1
         next
       end
       part << char
+      i += 1
     end
     parts << part.strip
+  end
+
+  # Whether a part of a CREATE TABLE defines this column, however its name is quoted.
+  def self.defines_column?(part, name)
+    [quote(name), "`#{name}`", "[#{name}]", name.to_s].any? do |written|
+      part.start_with?(written) && (part.length == written.length || part[written.length].match?(/\s/))
+    end
   end
 
   def self.index_sql(table, columns, unique, name, using = nil, only_missing: false)
