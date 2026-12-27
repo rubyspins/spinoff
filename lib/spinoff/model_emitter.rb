@@ -575,7 +575,7 @@ module Spinoff
         return {type: :date, limit: nil, ambiguous: false}
       end
 
-      if up.match?(/\A(?:TIMESTAMP|DATETIME)\z/)
+      if up.match?(/\A(?:TIMESTAMP|DATETIME)(?:\s*\(\d+\))?\z/)
         return {type: :datetime, limit: nil, ambiguous: false}
       end
 
@@ -688,7 +688,7 @@ module Spinoff
       when :date
         up.match?(/\A(?:DATE|TEXT)\z/)
       when :datetime
-        up.match?(/\A(?:TIMESTAMP|DATETIME|TEXT)\z/)
+        up.match?(/\A(?:(?:TIMESTAMP|DATETIME)(?:\s*\(\d+\))?|TEXT)\z/)
       when :float
         up.match?(/\A(?:DOUBLE PRECISION|DOUBLE|REAL|FLOAT|NUMERIC|DECIMAL)\b/)
       else

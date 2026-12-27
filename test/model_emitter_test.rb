@@ -214,6 +214,32 @@ class ModelEmitterTest < Minitest::Test
     end
   end
 
+  def test_reads_a_table_that_rails_made
+    with_tmp_db do |dir, db_path|
+      db = Spinoff.sqlite(db_path)
+      # As Active Record 8.1 writes it.
+      db.run(<<~SQL)
+        CREATE TABLE "posts" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "title" varchar NOT NULL, "seen_at" datetime(3), "sent_at" datetime, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL)
+      SQL
+      db.close
+      model_path = File.join(dir, "post.rb")
+
+      result = Spinoff::ModelEmitter.emit(
+        db_or_path: db_path, table: :posts, class_name: "Post",
+        path: model_path, superclass: "Record", require_line: nil
+      )
+      assert result.ok?, result.errors.inspect
+      assert_empty result.warnings
+      assert_match(/^\s*timestamps$/, result.content)
+      assert_match(/^\s*column :seen_at, :datetime$/, result.content)
+      assert_match(/^\s*column :sent_at, :datetime$/, result.content)
+      refute_includes result.content, ":text"
+
+      check = Spinoff::ModelEmitter.check_files([model_path], db_or_path: db_path)
+      assert check.ok?, check.problems.inspect
+    end
+  end
+
   def test_check_mode_is_readonly_and_detects_missing_db_missing_table_and_all_drift_types
     with_tmp_db do |dir, db_path|
       # 1. Missing database fails without creating the file
