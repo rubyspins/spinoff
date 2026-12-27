@@ -26,6 +26,7 @@
 # Spinel expands into the reader and writer at compile time. Model.schema_problems compares
 # the classes with the database, for a test or a start-up check.
 require_relative "../spinoff"
+require_relative "validations"
 require "json"
 require "date"
 
@@ -622,6 +623,8 @@ module Spinoff
   end
 
   class Model
+    include Validations
+
     # Every model class with a table, for associations and Model.problems.
     def self.models = Model.subclasses_seen.reject { |model| model.table_name.nil? }
 
