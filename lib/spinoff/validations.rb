@@ -47,6 +47,7 @@ module Spinoff
         raise ArgumentError, "in: and within: must be a Range" unless range.is_a?(Range)
         min = range.begin if min.nil? && !range.begin.nil?
         if max.nil? && !range.end.nil?
+          raise ArgumentError, "maximum: must be a non-negative Integer" unless range.end.is_a?(Integer)
           max = range.exclude_end? ? range.end - 1 : range.end
         end
       end

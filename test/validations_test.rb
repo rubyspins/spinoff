@@ -434,6 +434,7 @@ class ValidationsTest < Minitest::Test
     assert_raises(ArgumentError) { rec.validates_length(:username, min: 3) }
     assert_raises(ArgumentError) { rec.validates_length(:username, minimum: -1) }
     assert_raises(ArgumentError) { rec.validates_length(:username, in: [1, 2]) }
+    assert_raises(ArgumentError) { rec.validates_length(:username, in: "a"..."z") }
     assert_raises(ArgumentError) { rec.validates_format(:username) }
     assert_raises(ArgumentError) { rec.validates_format(:username, with: /a/, without: /b/) }
     assert_raises(ArgumentError) { rec.validates_format(:username, with: "not-a-regex") }
