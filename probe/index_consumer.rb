@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 require "spinoff"
 require "spinoff/migration"
 require "spinoff/sqlite"

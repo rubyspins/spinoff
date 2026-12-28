@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # A query built once and run many times. A Dataset copies itself and writes its SQL again on
 # every where, and holds one connection; a Query keeps the SQL text of each way to read it,
 # takes the connection and the values when it runs, and so can be a constant shared by

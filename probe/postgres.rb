@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # End-to-end PostgreSQL dataset, transaction, serialization, and kill/reconnect probe.
 # CRuby and Spinel native must print the exact same lines byte for byte.
 require_relative "../lib/spinoff"

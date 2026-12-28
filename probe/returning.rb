@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for Dataset#returning on insert, upsert, update and delete.
 # CRuby, native FFI and native bundled SQLite must print identical bytes.
 require_relative "../lib/spinoff"

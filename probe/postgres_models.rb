@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # PostgreSQL Spinoff::Model parity probe (CRuby vs Spinel native FFI).
 require_relative "../lib/spinoff"
 require_relative "../lib/spinoff/postgres"

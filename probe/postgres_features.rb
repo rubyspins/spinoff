@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # What PostgreSQL has and SQLite doesn't: arrays, jsonb, row locks, schemas, notifications.
 # CRuby and Spinel native must print the exact same lines byte for byte.
 require_relative "../lib/spinoff"
