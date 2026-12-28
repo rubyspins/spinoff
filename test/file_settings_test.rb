@@ -32,7 +32,7 @@ class FileSettingsTest < Minitest::Test
     assert_empty @db.foreign_key_violations
     answer = @db.without_foreign_keys { @db.transaction { @db[:books].insert(shelf_id: 9) } }
     assert_equal 1, answer
-    assert_equal [{"table" => "books", "rowid" => 1, "parent" => "shelves", "fkid" => 0}], @db.foreign_key_violations
+    assert_equal [{ "table" => "books", "rowid" => 1, "parent" => "shelves", "fkid" => 0 }], @db.foreign_key_violations
     assert_raises(Spinoff::ForeignKeyConstraintViolation) { @db[:books].insert(shelf_id: 9) }
   end
 

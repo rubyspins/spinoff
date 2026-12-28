@@ -51,6 +51,7 @@ module Spinoff
     def self.for(sqlstate, message, bad_connection: false)
       text = clean_message(message)
       return ConnectionLost.new(text) if bad_connection
+
       case sqlstate
       when "23505" then UniqueConstraintViolation.new(text)
       when "23503" then ForeignKeyConstraintViolation.new(text)

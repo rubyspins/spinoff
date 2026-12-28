@@ -8,7 +8,12 @@ require_relative "../lib/spinoff/postgres"
 require_relative "../lib/spinoff/read_cache"
 
 module ReadCacheTests
-  def count = @cache.fetch("count") { @reads += 1; @db[:rc_items].count }
+  def count
+    @cache.fetch("count") do
+      @reads += 1
+      @db[:rc_items].count
+    end
+  end
 
   def test_a_value_is_kept_until_anyone_commits
     assert_equal [0, 0], [count, count]
@@ -22,8 +27,18 @@ module ReadCacheTests
   def test_nil_and_false_are_kept
     asked = 0
     @cache.pinned do
-      2.times { assert_nil @cache.fetch("nil") { asked += 1; nil } }
-      2.times { assert_equal false, @cache.fetch("false") { asked += 1; false } }
+      2.times do
+        assert_nil @cache.fetch("nil") {
+          asked += 1
+          nil
+        }
+      end
+      2.times do
+        assert_equal false, @cache.fetch("false") {
+          asked += 1
+          false
+        }
+      end
     end
     assert_equal 2, asked if quiet?
   end
@@ -137,6 +152,7 @@ class PostgresReadCacheTest < Minitest::Test
 
   def teardown
     return if @db.nil?
+
     @db.drop_table(:rc_items)
     @db.close
   end

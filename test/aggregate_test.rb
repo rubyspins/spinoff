@@ -8,7 +8,7 @@ class AggregateTest < Minitest::Test
     @log = @db[:log]
     [[1, "plie", "2026-12-01", 10], [1, "plie", "2026-12-02", 30], [1, "tendu", "2026-12-02", 20],
      [2, "plie", "2026-12-03", 5]].each do |user, term, day, at|
-      @log.insert(user_id: user, term: term, day: day, at: at)
+      @log.insert(user_id: user, term:, day:, at:)
     end
   end
 
@@ -22,22 +22,22 @@ class AggregateTest < Minitest::Test
 
   def test_group_and_count
     rows = @log.where(user_id: 1).group_and_count(:day).order(:day).all
-    assert_equal [{"day" => "2026-12-01", "count" => 1}, {"day" => "2026-12-02", "count" => 2}], rows
+    assert_equal [{ "day" => "2026-12-01", "count" => 1 }, { "day" => "2026-12-02", "count" => 2 }], rows
   end
 
   # gamification's "terms first reviewed since": group, aggregate, having.
   def test_group_select_function_and_having
     first_at = Spinoff.function(:min, :at)
     rows = @log.where(user_id: 1).group(:term).select(:term, Spinoff.as(first_at, :first_at))
-               .having("min(\"at\") >= ?", 15).all
-    assert_equal [{"term" => "tendu", "first_at" => 20}], rows
+      .having("min(\"at\") >= ?", 15).all
+    assert_equal [{ "term" => "tendu", "first_at" => 20 }], rows
     assert_equal 1, @log.where(user_id: 1).group(:term).having("min(\"at\") >= ?", 15).count
     assert_equal %(SELECT "term", min("at") AS "first_at" FROM "log" WHERE ("user_id" = 1) GROUP BY "term" HAVING (min("at") >= 15)),
-                 @log.where(user_id: 1).group(:term).select(:term, Spinoff.as(first_at, :first_at)).having("min(\"at\") >= ?", 15).sql
+      @log.where(user_id: 1).group(:term).select(:term, Spinoff.as(first_at, :first_at)).having("min(\"at\") >= ?", 15).sql
   end
 
   def test_count_of_a_column
     rows = @log.group(:user_id).select(:user_id, Spinoff.as(Spinoff.function(:count, :term), :total)).order(:user_id).all
-    assert_equal [{"user_id" => 1, "total" => 3}, {"user_id" => 2, "total" => 1}], rows
+    assert_equal [{ "user_id" => 1, "total" => 3 }, { "user_id" => 2, "total" => 1 }], rows
   end
 end

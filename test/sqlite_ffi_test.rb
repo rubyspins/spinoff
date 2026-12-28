@@ -30,7 +30,7 @@ class SQLiteFFITest < Minitest::Test
 
   def test_declarations_match_the_header
     calls = SOURCE.scan(CALL)
-    assert_equal SOURCE.scan(/ffi_func :sqlite3_/).size, calls.size
+    assert_equal SOURCE.scan("ffi_func :sqlite3_").size, calls.size
     refute_empty calls
     checks = calls.map do |name, args, result|
       specs = args.scan(/\w+/).map { |spec| "spec_#{spec}" }.join(", ")

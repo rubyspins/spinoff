@@ -15,6 +15,7 @@ class PostgresConnectionsTest < Minitest::Test
 
   def teardown
     return if @store.nil?
+
     @store.db.run("DROP TABLE IF EXISTS pg_cn_counts")
     @store.close
   end

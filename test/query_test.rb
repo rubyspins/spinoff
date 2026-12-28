@@ -8,9 +8,7 @@ class QueryTest < Minitest::Test
   CHEAP = ITEMS.where(kind: Spinoff::ARG).where("price < ?", 100).where("name != ?", Spinoff::ARG).select(:name).query
   ORDERED = ITEMS.where(kind: Spinoff::ARG).order(Spinoff.lit("abs(price - ?), id", Spinoff::ARG)).select(:name).query
 
-  def setup
-    @db = database(["Pen", "write", 50], ["Ink", "write", 300], ["Pad", "paper", 80])
-  end
+  def setup = @db = database(["Pen", "write", 50], ["Ink", "write", 300], ["Pad", "paper", 80])
 
   def database(*rows)
     db = Spinoff.sqlite(":memory:")
@@ -20,7 +18,7 @@ class QueryTest < Minitest::Test
       t.text :kind
       t.integer :price
     end
-    db[:items].import([:name, :kind, :price], rows)
+    db[:items].import(%i[name kind price], rows)
     db
   end
 
@@ -49,7 +47,7 @@ class QueryTest < Minitest::Test
   def test_values_fill_the_placeholders_between_constants
     assert_equal [], CHEAP.select_map(@db, "write", "Pen")
     assert CHEAP.any?(@db, "paper", "x")
-    assert_equal ["Ink", "Pen"], ORDERED.select_map(@db, "write", 290)
+    assert_equal %w[Ink Pen], ORDERED.select_map(@db, "write", 290)
     assert ORDERED.any?(@db, "write", 290), "the order's value is not in the existence check"
     assert_equal 2, ORDERED.count(@db, "write", 290)
   end
@@ -81,7 +79,10 @@ class QueryTest < Minitest::Test
 
   def test_a_list_keeps_its_values_as_they_are
     db = Spinoff.sqlite(":memory:")
-    db.create_table(:notes) { |t| t.text :body; t.float :score }
+    db.create_table(:notes) do |t|
+      t.text :body
+      t.float :score
+    end
     texts = ["a\"b", "c\\d", "e\nf\u0001", "山田", "[1]", "O'Neil"]
     texts.each { |text| db[:notes].insert(body: text, score: 1.5) }
     query = Spinoff.from(:notes).where(body: Spinoff::LIST).query

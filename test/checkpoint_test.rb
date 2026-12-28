@@ -15,7 +15,11 @@ class CheckpointTest < Minitest::Test
   end
 
   def teardown
-    @open.each { |db| db.close rescue nil }
+    @open.each do |db|
+      db.close
+    rescue StandardError
+      nil
+    end
     Spinoff::FILE_WRITE_LOCKS.clear
     FileUtils.remove_entry(@dir)
   end

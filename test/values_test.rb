@@ -5,10 +5,10 @@ require_relative "../lib/spinoff"
 # The text of JSON and PostgreSQL array values, and what SQLite makes of the shared helpers.
 class ValuesTest < Minitest::Test
   def test_json
-    value = {name: "a\"b\\c\n\u0001山", "list" => [1, 2.5, nil, true, false], deep: {k: []}}
+    value = { name: "a\"b\\c\n\u0001山", "list" => [1, 2.5, nil, true, false], deep: { k: [] } }
     assert_equal JSON.parse(JSON.generate(value)), JSON.parse(Spinoff.json(value).text)
-    assert_equal '{"at":"2026-12-22 10:00:00.000000"}', Spinoff.json({at: Time.utc(2026, 12, 22, 10)}).text
-    assert_equal '[{"a":1}]', Spinoff.json([Spinoff.json({a: 1})]).text
+    assert_equal '{"at":"2026-12-22 10:00:00.000000"}', Spinoff.json({ at: Time.utc(2026, 12, 22, 10) }).text
+    assert_equal '[{"a":1}]', Spinoff.json([Spinoff.json({ a: 1 })]).text
     assert_raises(ArgumentError) { Spinoff.json(Float::INFINITY) }
     assert_raises(ArgumentError) { Spinoff.json([Spinoff.blob("x")]) }
   end
@@ -22,7 +22,7 @@ class ValuesTest < Minitest::Test
 
   def test_array
     assert_nil Spinoff.array(nil)
-    [[], ["a"], ["a b", nil, "NULL", "", "q\"\\,{}", "山"], [["a", "b"], ["c", nil]]].each do |list|
+    [[], ["a"], ["a b", nil, "NULL", "", "q\"\\,{}", "山"], [%w[a b], ["c", nil]]].each do |list|
       assert_equal list, Spinoff.array(Spinoff.array_text(list))
     end
     assert_equal [1, nil, -3], Spinoff.array("{1,NULL,-3}", :integer)
@@ -36,10 +36,14 @@ class ValuesTest < Minitest::Test
 
   def test_portable_expressions
     db = Spinoff.sqlite(":memory:")
-    db.create_table(:hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
+    db.create_table(:hits) do |t|
+      t.string :name, primary_key: true
+      t.integer :n
+      t.integer :top
+    end
     hits = db[:hits]
-    add = hits.insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)},
-                               update_where: Spinoff[:n] < 100)
+    add = hits.insert_conflict(target: [:name], update: { n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3) },
+      update_where: Spinoff[:n] < 100)
     2.times { add.insert(name: "a", n: 2) }
     assert_equal [4, 3], hits.select_rows(:n, :top).first
     assert_equal [1], hits.select_map(Spinoff.function(:min, :n, Spinoff.qualify(:hits, :top)).then { |f| Spinoff.function(:count, f) })
@@ -58,10 +62,14 @@ class ValuesTest < Minitest::Test
 
   def test_an_upsert_reads_its_own_table
     db = Spinoff.sqlite(":memory:")
-    db.create_table(:t) { |t| t.integer :id, primary_key: true; t.text :"odd \"name"; t.integer :n }
+    db.create_table(:t) do |t|
+      t.integer :id, primary_key: true
+      t.text :"odd \"name"
+      t.integer :n
+    end
     rows = db[:t]
     rows.insert(id: 1, "odd \"name": "x", n: 1)
-    change = {n: Spinoff.case({{"odd \"name": "x"} => Spinoff[Spinoff.qualify(:t, :n)] + 1}, Spinoff.lit("'\"n\"'"))}
+    change = { n: Spinoff.case({ { "odd \"name": "x" } => Spinoff[Spinoff.qualify(:t, :n)] + 1 }, Spinoff.lit("'\"n\"'")) }
     rows.insert_conflict(target: [:id], update: change).insert(id: 1, n: 5)
     assert_equal 2, rows.get(:n)
   end
@@ -74,7 +82,7 @@ class ValuesTest < Minitest::Test
       t.timestamptz :at
     end
     items = db[:items]
-    items.insert(id: "x", data: {address: {city: "Kyiv"}, tags: ["a", "b"], "it's" => 1})
+    items.insert(id: "x", data: { address: { city: "Kyiv" }, tags: %w[a b], "it's" => 1 })
     city = Spinoff.json_at(:data, :address, :city)
     assert_equal 1, items.where(city => "Kyiv").count
     assert_equal ["Kyiv", "b", 1], items.select_rows(city, Spinoff.json_at(:data, :tags, 1), Spinoff.json_at(:data, "it's")).first

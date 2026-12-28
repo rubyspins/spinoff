@@ -62,8 +62,10 @@ module Spinoff
             # Another connection changed the columns this statement returns. A transaction
             # is aborted by now, so only a statement on its own can run again.
             raise e unless @used
+
             @stale = true
             raise e if @connection.in_transaction?
+
             renew
             @res = execute
           end
@@ -83,6 +85,7 @@ module Spinoff
       def column_type(i)
         raw = @res.getvalue(@row, i)
         return Postgres::NULL if raw.nil?
+
         Postgres.column_type_for_oid(@res.ftype(i), raw)
       end
 
@@ -95,12 +98,11 @@ module Spinoff
         v.nil? ? "" : Postgres.value_text(@res.ftype(i), v.dup.force_encoding(Encoding::UTF_8))
       end
 
-      def blob(i)
-        PG::Connection.unescape_bytea(@res.getvalue(@row, i)).b
-      end
+      def blob(i) = PG::Connection.unescape_bytea(@res.getvalue(@row, i)).b
 
       def close
         return if @closed
+
         @closed = true
         clear_result
         @connection.deallocate(@name)
@@ -123,14 +125,15 @@ module Spinoff
       end
 
       def clear_result
-        if @res
-          @res.clear
-          @res = nil
-        end
+        return unless @res
+
+        @res.clear
+        @res = nil
       end
 
       def set_param(i, value)
         raise Spinoff::PostgresError, "bind index out of range: #{i}" if i < 1
+
         @params[i - 1] = value
         self
       end
@@ -148,20 +151,21 @@ module Spinoff
     end
 
     def raw = @conn || raise(Spinoff::PostgresError, CLOSED)
-    def changes = @changes
+    attr_reader :changes
+
     def record_changes(n) = (@changes = n)
 
-    def bad?
-      @conn.nil? || @conn.finished? || @conn.status != PG::CONNECTION_OK
-    end
+    def bad? = @conn.nil? || @conn.finished? || @conn.status != PG::CONNECTION_OK
 
     # Non-blocking idle socket check: 0s select costs no network round-trip when healthy,
     # and drains any server-sent FATAL/EOF when the backend terminated while idle.
     def alive?
       return false if bad?
+
       io = @conn.socket_io
       8.times do
         return true if IO.select([io], nil, nil, 0).nil?
+
         @conn.consume_input
         return false if @conn.status != PG::CONNECTION_OK
       end
@@ -172,6 +176,7 @@ module Spinoff
 
     def in_transaction?
       return false if bad?
+
       tx = @conn.transaction_status
       tx == PG::PQTRANS_INTRANS || tx == PG::PQTRANS_INERROR
     end
@@ -181,6 +186,7 @@ module Spinoff
 
     def reset!
       raise Spinoff::PostgresError, CLOSED if @closed
+
       if @conn.nil? || @conn.finished?
         @conn = PG.connect(@conninfo)
       else
@@ -233,8 +239,10 @@ module Spinoff
 
     def deallocate(name)
       return if bad?
+
       tx = @conn.transaction_status
       return unless tx == PG::PQTRANS_IDLE || tx == PG::PQTRANS_INTRANS
+
       res = @conn.exec("DEALLOCATE \"#{name}\"")
       res.clear
       nil
@@ -256,9 +264,7 @@ module Spinoff
 
     def close
       @closed = true
-      if @conn && !@conn.finished?
-        @conn.close
-      end
+      @conn.close if @conn && !@conn.finished?
       @conn = nil
       nil
     end
@@ -284,6 +290,7 @@ module Spinoff
       ntuples = res.ntuples
       nfields = res.nfields
       return [] if ntuples == 0 || nfields == 0
+
       names = (0...nfields).map { |c| res.fname(c) }
       oids = (0...nfields).map { |c| res.ftype(c) }
       rows = []
@@ -304,6 +311,7 @@ module Spinoff
     def read_cell(res, row, col, oid)
       raw = res.getvalue(row, col)
       return nil if raw.nil?
+
       case Postgres.column_type_for_oid(oid, raw)
       when INTEGER then raw.to_i
       when FLOAT then raw.to_f

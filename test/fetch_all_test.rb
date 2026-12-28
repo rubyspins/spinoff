@@ -13,7 +13,7 @@ class FetchAllTest < Minitest::Test
     @db[:users].insert(name: "O'Neil \"Ken\"", email: "ken@example.test")
     [["将棋入門 Шахи", "2026-12-20 10:00:00.000000", 2, nil], ["Tsume", "2026-12-21 10:00:00.000000", 1, "2026-12-01"],
      ["Kifu", "2026-12-19 10:00:00.000000", 3, nil]].each do |title, at, cap, canceled|
-      @db[:workshops].insert(title: title, starts_at: at, capacity: cap, canceled_at: canceled, poster: Spinoff.blob("\x00\xFF".b))
+      @db[:workshops].insert(title:, starts_at: at, capacity: cap, canceled_at: canceled, poster: Spinoff.blob("\x00\xFF".b))
     end
     [[1, 1], [2, 1], [1, 2], [3, 2]].each { |w, u| @db[:bookings].insert(workshop_id: w, user_id: u) }
     @db[:bookings].select(:id).all.each { |b| @db[:confirmations].insert(booking_id: b["id"], status: b["id"].odd? ? "pending" : "sent", attempts: 0) }
@@ -35,7 +35,7 @@ class FetchAllTest < Minitest::Test
 
   def test_aliases_nulls_utf8_blobs_and_quotes
     rows = assert_same_as_each_row("SELECT id AS workshop, title, canceled_at, poster FROM workshops ORDER BY id")
-    assert_equal ["workshop", "title", "canceled_at", "poster"], rows.first.keys
+    assert_equal %w[workshop title canceled_at poster], rows.first.keys
     assert_equal "将棋入門 Шахи", rows.first["title"]
     assert_nil rows.first["canceled_at"]
     assert_equal "\x00\xFF".b, rows.first["poster"]
@@ -50,14 +50,14 @@ class FetchAllTest < Minitest::Test
   def test_binds_are_values_never_sql
     hostile = "x' OR '1'='1"
     assert_equal [], @db.fetch_all("SELECT * FROM users WHERE name = ?", [hostile])
-    assert_equal [{"v" => hostile}], @db.fetch_all("SELECT ? AS v", [hostile])
+    assert_equal [{ "v" => hostile }], @db.fetch_all("SELECT ? AS v", [hostile])
   end
 
   def test_each_call_returns_new_rows
     first = @db.fetch_all("SELECT id FROM users ORDER BY id")
     first.first["id"] = 42
-    first << {"id" => 7}
-    assert_equal [{"id" => 1}, {"id" => 2}], @db.fetch_all("SELECT id FROM users ORDER BY id")
+    first << { "id" => 7 }
+    assert_equal [{ "id" => 1 }, { "id" => 2 }], @db.fetch_all("SELECT id FROM users ORDER BY id")
   end
 
   def test_inside_a_query_with_the_same_sql
@@ -70,7 +70,7 @@ class FetchAllTest < Minitest::Test
   def test_errors_raise_and_the_database_stays_usable
     assert_raises(Spinoff::SQLiteError) { @db.fetch_all("SELECT * FROM nowhere") }
     assert_raises(Spinoff::SQLiteError) { @db.fetch_all("SELECT ?", [1, 2]) }
-    assert_equal [{"n" => 2}], @db.fetch_all("SELECT count(*) AS n FROM users")
+    assert_equal [{ "n" => 2 }], @db.fetch_all("SELECT count(*) AS n FROM users")
   end
 
   # Workshop Desk's three accumulators, as fetch_all calls.

@@ -7,7 +7,7 @@ require "tmpdir"
 require_relative "../lib/spinoff/model_emitter"
 
 class ModelEmitterTest < Minitest::Test
-  def with_tmp_db(&block)
+  def with_tmp_db(&)
     Dir.mktmpdir("spinoff-model-emitter-") do |dir|
       db_path = File.join(dir, "app.sqlite3")
       yield dir, db_path
@@ -42,7 +42,7 @@ class ModelEmitterTest < Minitest::Test
       dry = Spinoff::ModelEmitter.emit(
         db_or_path: db_path, table: :articles, class_name: "Article",
         path: model_path, superclass: "Record", require_line: nil,
-        type_overrides: {tags: :json}, dry_run: true
+        type_overrides: { tags: :json }, dry_run: true
       )
       assert dry.ok?, dry.errors.inspect
       assert dry.changed
@@ -53,7 +53,7 @@ class ModelEmitterTest < Minitest::Test
       first = Spinoff::ModelEmitter.emit(
         db_or_path: db_path, table: :articles, class_name: "Article",
         path: model_path, superclass: "Record", require_line: nil,
-        type_overrides: {tags: :json}
+        type_overrides: { tags: :json }
       )
       assert first.ok?
       assert first.changed
@@ -114,7 +114,7 @@ class ModelEmitterTest < Minitest::Test
 
       res = Spinoff::ModelEmitter.emit(
         db_or_path: db_path, table: :articles, class_name: "Article",
-        path: model_path, type_overrides: {tags: :json}
+        path: model_path, type_overrides: { tags: :json }
       )
       assert res.ok?, res.errors.inspect
       assert res.wrote
@@ -210,7 +210,7 @@ class ModelEmitterTest < Minitest::Test
       refute by_name["active"].ambiguous?
 
       # Shared descriptor shape matches Spinoff::ModelColumn and Road::ResourceField
-      assert_equal({name: "status", type: :string, null: false, default: "open", limit: 30}, by_name["status"].to_h)
+      assert_equal({ name: "status", type: :string, null: false, default: "open", limit: 30 }, by_name["status"].to_h)
     end
   end
 
@@ -266,7 +266,7 @@ class ModelEmitterTest < Minitest::Test
       Spinoff::ModelEmitter.emit(
         db_or_path: db_path, table: :articles, class_name: "Article",
         path: model_path, superclass: "Record", require_line: nil,
-        type_overrides: {tags: :json}
+        type_overrides: { tags: :json }
       )
       original_content = File.read(model_path)
       File.chmod(0o444, db_path)
@@ -349,7 +349,11 @@ class ModelEmitterTest < Minitest::Test
         assert_includes joined, "widgets.name has limit 20, class declares limit 50"
       ensure
         Spinoff::Model.subclasses_seen.delete(klass)
-        read_db.close rescue nil
+        begin
+          read_db.close
+        rescue StandardError
+          nil
+        end
       end
     end
   end
@@ -362,7 +366,7 @@ class ModelEmitterTest < Minitest::Test
       res = Spinoff::ModelEmitter.emit(
         db_or_path: db_path, table: :articles, class_name: "Article",
         path: model_path, superclass: "AppRecord", require_line: nil,
-        type_overrides: {tags: :json}
+        type_overrides: { tags: :json }
       )
       assert res.ok?, res.errors.inspect
 

@@ -170,13 +170,9 @@ module Spinoff
 
     private
 
-    def open_to_interrupts
-      Thread.handle_interrupt(Object => :immediate) { yield }
-    end
+    def open_to_interrupts = Thread.handle_interrupt(Object => :immediate) { yield }
 
-    def run(hooks)
-      open_to_interrupts { hooks.each { |hook| hook.call } }
-    end
+    def run(hooks) = open_to_interrupts { hooks.each { |hook| hook.call } }
 
     def current_state
       state = @state
@@ -225,9 +221,7 @@ module Spinoff
       nil
     end
 
-    def pass_turn(state)
-      state.mutex.synchronize { wake_next(state) }
-    end
+    def pass_turn(state) = state.mutex.synchronize { wake_next(state) }
 
     # With the mutex held: the turn goes straight to whoever has waited longest.
     def wake_next(state)

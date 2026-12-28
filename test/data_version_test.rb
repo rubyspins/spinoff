@@ -34,7 +34,10 @@ module DataVersionTests
     reader, writer = IO.pipe
     pid = fork do
       first = @data.version
-      connect.then { |db| db[:dv_items].insert(n: 3); db.close }
+      connect.then do |db|
+        db[:dv_items].insert(n: 3)
+        db.close
+      end
       writer.write([@opened, first == @data.version].inspect)
       writer.close
       exit!(0)
@@ -46,9 +49,7 @@ module DataVersionTests
     assert_equal 1, @opened, "the parent keeps its connection"
   end
 
-  def test_it_needs_a_block
-    assert_raises(ArgumentError) { Spinoff::DataVersion.new }
-  end
+  def test_it_needs_a_block = assert_raises(ArgumentError) { Spinoff::DataVersion.new }
 
   def counting
     @opened = 0
@@ -92,6 +93,7 @@ class PostgresDataVersionTest < Minitest::Test
 
   def teardown
     return if @writer.nil?
+
     @writer.drop_table(:dv_items)
     @writer.close
   end

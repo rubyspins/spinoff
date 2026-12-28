@@ -22,9 +22,7 @@ module StatementCacheChecks
   # Distinct SQL text for each n, the way an app that writes ids into its SQL makes them.
   def sql_for(n) = "SELECT #{n} AS n"
 
-  def closes
-    @closes ||= []
-  end
+  def closes = @closes ||= []
 
   # Records each statement the connection finalizes.
   def track_closes(db)
@@ -158,6 +156,7 @@ class PostgresStatementCacheTest < Minitest::Test
 
   def teardown
     return if @db.nil?
+
     @db.run("DROP TABLE IF EXISTS nums")
     @db.close
   end

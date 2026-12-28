@@ -52,9 +52,7 @@ module Spinoff
 
   # The problems found by validation, by column.
   class Errors
-    def initialize
-      @list = []
-    end
+    def initialize = @list = []
 
     def add(column, problem)
       @list << [column.to_s, problem.to_s]
@@ -70,9 +68,7 @@ module Spinoff
     end
 
     # ["title is not present", ...]; a problem added on :base stands alone.
-    def full_messages
-      @list.map { |entry| entry[0] == "base" ? entry[1] : "#{entry[0]} #{entry[1]}" }
-    end
+    def full_messages = @list.map { |entry| entry[0] == "base" ? entry[1] : "#{entry[0]} #{entry[1]}" }
 
     def clear = @list.clear
     def entries = @list
@@ -81,12 +77,13 @@ module Spinoff
   # One column of a model: its type, whether it may be null, its default and its longest text.
   class ModelColumn
     LIMIT = 255
-    TYPES = [:integer, :string, :text, :float, :boolean, :date, :datetime, :json, :text_array, :integer_array].freeze
+    TYPES = %i[integer string text float boolean date datetime json text_array integer_array].freeze
 
     attr_reader :name, :type, :null, :default, :limit
 
     def initialize(name, type, null, default, limit)
       raise ArgumentError, "unknown column type: #{type}" unless TYPES.include?(type)
+
       @name = name
       @type = type
       @null = null
@@ -97,6 +94,7 @@ module Spinoff
     # The Ruby value of a stored one.
     def load(stored)
       return nil if stored.nil?
+
       case @type
       when :boolean then stored == 1 || stored == true
       when :date then Date.iso8601(stored)
@@ -113,6 +111,7 @@ module Spinoff
     def dump(value)
       return nil if value.nil?
       return value if value.is_a?(Literal)
+
       case @type
       when :integer then value.is_a?(String) && value.match?(/\A-?\d{1,18}\z/) ? value.to_i : value
       when :float then value.is_a?(Integer) ? value.to_f : value
@@ -129,10 +128,11 @@ module Spinoff
     def problem(stored)
       return @null ? nil : "is not present" if stored.nil?
       return nil if stored.is_a?(Literal)
+
       case @type
       when :integer then stored.is_a?(Integer) ? nil : "is not a whole number"
       when :float then stored.is_a?(Float) ? nil : "is not a number"
-      when :boolean then (stored == true || stored == false || stored == 0 || stored == 1) ? nil : "is not true or false"
+      when :boolean then stored == true || stored == false || stored == 0 || stored == 1 ? nil : "is not true or false"
       when :date then date?(stored) ? nil : "is not a date"
       when :datetime then stored.is_a?(String) && stored.match?(/\A\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d/) ? nil : "is not a time"
       when :text_array, :integer_array then stored.is_a?(String) && stored.start_with?("{", "[") ? nil : "is not a list"
@@ -143,6 +143,7 @@ module Spinoff
     # Whether two stored representations denote the same column value (e.g. SQLite 0/1 vs boolean).
     def same?(a, b)
       return a == b unless @type == :boolean
+
       boolean(a) == boolean(b)
     end
 
@@ -157,11 +158,13 @@ module Spinoff
     def boolean(value)
       return true if value == true || value == 1 || value == "true" || value == "1"
       return false if value == false || value == 0 || value == "false" || value == "0"
+
       value
     end
 
     def text_problem(stored)
       return "is not text" unless stored.is_a?(String)
+
       longest = @limit
       longest && stored.length > longest ? "is longer than #{longest} characters" : nil
     end
@@ -176,12 +179,8 @@ module Spinoff
     def initialize(name, kind, class_name, key, order = nil, reverse_order = nil,
                    join_table = nil, left_key = nil, right_key = nil, dependent = nil)
       unless dependent.nil?
-        unless kind == :one_to_many || kind == :one_to_one
-          raise ArgumentError, "dependent: is not supported on #{kind}"
-        end
-        unless dependent == :destroy
-          raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
-        end
+        raise ArgumentError, "dependent: is not supported on #{kind}" unless kind == :one_to_many || kind == :one_to_one
+        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)" unless dependent == :destroy
       end
       @name = name
       @kind = kind
@@ -199,6 +198,7 @@ module Spinoff
     # with it (needed for joined many_to_many queries).
     def ordered(scope, table: nil)
       return scope.reverse_order(*qualify_columns(@reverse_order, table)) unless @reverse_order.empty?
+
       @order.empty? ? scope : scope.order(*qualify_columns(@order, table))
     end
 
@@ -206,6 +206,7 @@ module Spinoff
 
     def qualify_columns(columns, table)
       return columns if table.nil?
+
       columns.map do |col|
         if col.is_a?(Order)
           c = col.column.is_a?(Identifier) ? col.column : Spinoff.qualify(table, col.column)
@@ -224,29 +225,25 @@ module Spinoff
   #   Order.where.associated(:line_items)
   #   Order.where.missing(:line_items)
   class ModelWhereChain
-    def initialize(dataset)
-      @dataset = dataset
-    end
+    def initialize(dataset) = @dataset = dataset
 
     def not(conditions) = @dataset.exclude(conditions)
 
-    def associated(*associations)
-      filter_presence(associations, present: true)
-    end
+    def associated(*associations) = filter_presence(associations, present: true)
 
-    def missing(*associations)
-      filter_presence(associations, present: false)
-    end
+    def missing(*associations) = filter_presence(associations, present: false)
 
     private
 
     def filter_presence(associations, present:)
       raise ArgumentError, "association name required" if associations.empty?
+
       scope = @dataset
       model = @dataset.model
       associations.each do |name|
         assoc = model.associations[name.to_s]
         raise ArgumentError, "#{model.name} has no association #{name}" if assoc.nil?
+
         other = model.related_class(assoc)
         scope = scope.left_joins(name)
         cond = { other.table_name => { other.key_columns.first => nil } }
@@ -315,6 +312,7 @@ module Spinoff
     def where(conditions = NO_ARG, *args)
       return ModelWhereChain.new(self) if conditions.equal?(NO_ARG) && args.empty?
       raise ArgumentError, "where condition cannot be nil" if conditions.nil?
+
       if conditions.is_a?(String)
         check_condition_args(args)
         return with(@rows.where(conditions, *args))
@@ -328,12 +326,14 @@ module Spinoff
 
     def having(conditions, *args)
       return with(@rows.having(conditions, *args)) if conditions.is_a?(String)
+
       with(@rows.having(conditions))
     end
 
     def excluding(*records)
       list = records.flatten.compact
       return self if list.empty?
+
       pk_col = @model.key_columns.first
       pks = list.map { |r| r.is_a?(Model) ? r.stored(pk_col) : r }
       exclude({ pk_col => pks })
@@ -377,7 +377,7 @@ module Spinoff
     # Iterates through records in keyset batches, running eager loads once per batch. The primary
     # key is added to the order, so records that tie are never skipped.
     def paged_each(rows_per_fetch: 1000)
-      @rows.paged_each_batch(rows_per_fetch: rows_per_fetch, tie_breakers: @model.key_columns) do |batch|
+      @rows.paged_each_batch(rows_per_fetch:, tie_breakers: @model.key_columns) do |batch|
         records = batch.map { |row| @model.load(row) }
         @eager.each { |name| @model.load_association(records, name) }
         records.each { |record| yield record }
@@ -386,28 +386,26 @@ module Spinoff
     end
 
     # ActiveRecord-style batched iteration in primary-key order (never OFFSET).
-    def find_each(batch_size: 1000, &block)
-      order(*@model.key_columns).paged_each(rows_per_fetch: batch_size, &block)
-    end
+    def find_each(batch_size: 1000, &block) = order(*@model.key_columns).paged_each(rows_per_fetch: batch_size, &block)
 
     def map = all.map { |record| yield record }
 
     # The first record, or nil: first, first(slug: "pen").
     def first(conditions = nil)
       return where(conditions).first unless conditions.nil?
+
       limit(1).all.first
     end
 
     def find_by(conditions) = where(conditions).first
 
-    def find_by!(conditions)
-      find_by(conditions) || raise(NoExistingObject, "no #{@model.name} matching #{conditions.inspect}")
-    end
+    def find_by!(conditions) = find_by(conditions) || raise(NoExistingObject, "no #{@model.name} matching #{conditions.inspect}")
 
     def sole
       found = limit(2).all
       raise NoExistingObject, "no #{@model.name} found" if found.empty?
       raise SoleRecordExceeded, "more than one #{@model.name} found" if found.length > 1
+
       found[0]
     end
 
@@ -419,9 +417,7 @@ module Spinoff
       count.nil? ? inverted.first : inverted.limit(count).all
     end
 
-    def where_enum(column, label)
-      where({ column => @model.enum_value(column, label) })
-    end
+    def where_enum(column, label) = where({ column => @model.enum_value(column, label) })
 
     # {1 => record, ...} by one column's stored value.
     def as_hash(column)
@@ -434,13 +430,16 @@ module Spinoff
       rows = @rows
       rows.select(*columns)
     end
+
     def count = @rows.count
     def empty? = @rows.empty?
     def any? = !@rows.empty?
     def none? = @rows.empty?
+
     def exists?(conditions = NO_ARG, *args)
       return any? if conditions.equal?(NO_ARG) && args.empty?
       return false if conditions.nil? || conditions == false
+
       if conditions.is_a?(Hash) || conditions.is_a?(Literal)
         where(conditions).any?
       elsif conditions.is_a?(String)
@@ -451,6 +450,7 @@ module Spinoff
         raise ArgumentError, "exists? takes a Hash, SQL string, or single primary key value (got #{conditions.inspect})"
       end
     end
+
     def get(column) = @rows.get(column)
     def max(column) = @rows.max(column)
     def min(column) = @rows.min(column)
@@ -476,6 +476,7 @@ module Spinoff
 
     def apply_joins(kind, specs)
       raise ArgumentError, "joins needs at least one association" if specs.empty?
+
       base_table = @model.table_name.to_s
       seen = @joined_tables ? @joined_tables.dup : { base_table => [base_table, :base, nil] }
       clauses = []
@@ -526,7 +527,8 @@ module Spinoff
         elsif prev[1] == :base
           raise ArgumentError, "cannot self-join #{origin} onto #{table} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
         elsif prev[0] != origin
-          raise ArgumentError, "cannot join #{origin} onto table #{table}: already joined via #{prev[0]} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
+          raise ArgumentError,
+            "cannot join #{origin} onto table #{table}: already joined via #{prev[0]} (table aliases are not supported yet; use rows.join(..., table_alias: ...))"
         elsif prev[1] == :left && kind == :inner
           replacements[prev[2]] = sql
           seen[table] = [origin, :inner, sql]
@@ -539,6 +541,7 @@ module Spinoff
 
     def qualify_conditions(conditions)
       return conditions unless conditions.is_a?(Hash)
+
       model = @model
       enums = model.enums
       has_enums = !enums.empty?
@@ -580,6 +583,7 @@ module Spinoff
         check_condition_value(key, value.begin) if value.begin.is_a?(Model)
         check_condition_value(key, value.end) if value.end.is_a?(Model)
       end
+
       nil
     end
 
@@ -594,13 +598,9 @@ module Spinoff
       end
     end
 
-    def qualify_column(col)
-      (col.is_a?(Symbol) || col.is_a?(String)) ? @model.qualified_column(col) : col
-    end
+    def qualify_column(col) = col.is_a?(Symbol) || col.is_a?(String) ? @model.qualified_column(col) : col
 
-    def qualify_columns(columns)
-      columns.map { |col| qualify_column(col) }
-    end
+    def qualify_columns(columns) = columns.map { |col| qualify_column(col) }
 
     def qualify_order(columns)
       model = @model
@@ -608,7 +608,7 @@ module Spinoff
         if col.is_a?(Symbol) || col.is_a?(String)
           [model.qualified_column(col)]
         elsif col.is_a?(Order)
-          c = (col.column.is_a?(Symbol) || col.column.is_a?(String)) ? model.qualified_column(col.column) : col.column
+          c = col.column.is_a?(Symbol) || col.column.is_a?(String) ? model.qualified_column(col.column) : col.column
           [Order.new(c, col.descending)]
         elsif col.is_a?(Hash)
           col.map do |k, v|
@@ -639,16 +639,12 @@ module Spinoff
     def self.db = raise(NotImplementedError, "def self.db = ... in #{name}")
 
     # Names the table. A base class an app shares, like its own db, has none.
-    def self.table(table_name)
-      @table_name = Spinoff.table_name(table_name)
-    end
+    def self.table(table_name) = @table_name = Spinoff.table_name(table_name)
 
     def self.table_name = @table_name
 
     # primary_key :player_id, or a composite one: primary_key :list_id, :word_id. Otherwise :id.
-    def self.primary_key(*names)
-      @key_columns = names.map { |n| n.to_s }
-    end
+    def self.primary_key(*names) = @key_columns = names.map { |n| n.to_s }
 
     # The names of the primary key's columns.
     def self.key_columns = (@key_columns ||= ["id"])
@@ -660,9 +656,7 @@ module Spinoff
     # Enables optimistic locking on column (default :lock_version). Every update checks the
     # current version in WHERE and increments it; destroy checks it too. A mismatch raises
     # Spinoff::StaleObject.
-    def self.optimistic_locking(column = :lock_version)
-      @lock_column = column.to_s
-    end
+    def self.optimistic_locking(column = :lock_version) = @lock_column = column.to_s
 
     def self.lock_column = @lock_column
 
@@ -675,12 +669,11 @@ module Spinoff
 
     # Declares allowed enum values for column: an Array of labels ([:draft, :open, :closed])
     # stored as strings, or a Hash ({low: 0, normal: 1, high: 2}) mapping labels to stored values.
-    def self.enum(name, values)
-      @enum_entries = (@enum_entries || []) + [[name.to_s, values]]
-    end
+    def self.enum(name, values) = @enum_entries = (@enum_entries || []) + [[name.to_s, values]]
 
     def self.enums
       return @enums if @enums
+
       found = {}
       enum_entries.each do |entry|
         name = entry[0]
@@ -699,20 +692,24 @@ module Spinoff
     def self.enum_values(column)
       mapping = enums[column.to_s]
       raise ArgumentError, "#{name} has no enum #{column}" if mapping.nil?
+
       mapping.dup
     end
 
     def self.enum_value(column, label)
       mapping = enums[column.to_s]
       raise ArgumentError, "#{name} has no enum #{column}" if mapping.nil?
+
       key = label.to_s
       raise ArgumentError, "unknown #{name}.#{column} enum value: #{label.inspect}" unless mapping.key?(key)
+
       mapping[key]
     end
 
     def self.enum_label(column, stored)
       mapping = enums[column.to_s]
       return nil if mapping.nil?
+
       mapping.each { |label, val| return label if val == stored }
       nil
     end
@@ -731,6 +728,7 @@ module Spinoff
     # often refer to each other: in full, or as seen from this class's own module.
     def self.many_to_one(name, class_name:, key: nil, dependent: nil)
       raise ArgumentError, "dependent: is not supported on many_to_one" unless dependent.nil?
+
       association_arguments[name.to_s] = [:many_to_one, class_name, (key || "#{name}_id").to_s, nil, nil, nil, nil, nil, nil]
       define_method(name) { related(name.to_s) }
     end
@@ -739,9 +737,8 @@ module Spinoff
     # one_to_many :items, class_name: "Item", key: :list_id, order: :position gives items
     # and items_dataset. order: takes one column or several; reverse_order: is descending.
     def self.one_to_many(name, class_name:, key:, order: nil, reverse_order: nil, dependent: nil)
-      unless dependent.nil? || dependent == :destroy
-        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
-      end
+      raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)" unless dependent.nil? || dependent == :destroy
+
       association_arguments[name.to_s] = [:one_to_many, class_name, key.to_s, order, reverse_order, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
@@ -749,9 +746,8 @@ module Spinoff
 
     # The one record whose key column points at this one, or nil.
     def self.one_to_one(name, class_name:, key:, dependent: nil)
-      unless dependent.nil? || dependent == :destroy
-        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
-      end
+      raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)" unless dependent.nil? || dependent == :destroy
+
       association_arguments[name.to_s] = [:one_to_one, class_name, key.to_s, nil, nil, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
     end
@@ -760,6 +756,7 @@ module Spinoff
     # right_key points to the associated table's primary key). Supports eager loading.
     def self.many_to_many(name, class_name:, join_table:, left_key:, right_key:, order: nil, reverse_order: nil, dependent: nil)
       raise ArgumentError, "dependent: is not supported on many_to_many" unless dependent.nil?
+
       association_arguments[name.to_s] = [
         :many_to_many, class_name, nil, order, reverse_order, join_table.to_s, left_key.to_s, right_key.to_s, nil
       ]
@@ -771,23 +768,22 @@ module Spinoff
     # lazily from the association/model name, so the macros only record literals for Spinel.
     def self.belongs_to(name, class_name: nil, key: nil, foreign_key: nil, dependent: nil)
       raise ArgumentError, "dependent: is not supported on belongs_to" unless dependent.nil?
+
       association_arguments[name.to_s] = [:many_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil, nil]
       define_method(name) { related(name.to_s) }
     end
 
     def self.has_many(name, class_name: nil, key: nil, foreign_key: nil, order: nil, reverse_order: nil, dependent: nil)
-      unless dependent.nil? || dependent == :destroy
-        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
-      end
+      raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)" unless dependent.nil? || dependent == :destroy
+
       association_arguments[name.to_s] = [:one_to_many, class_name, foreign_key || key, order, reverse_order, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
       define_method("#{name}_dataset") { related_dataset(name.to_s) }
     end
 
     def self.has_one(name, class_name: nil, key: nil, foreign_key: nil, dependent: nil)
-      unless dependent.nil? || dependent == :destroy
-        raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)"
-      end
+      raise ArgumentError, "unsupported dependent: #{dependent.inspect} (only :destroy is supported)" unless dependent.nil? || dependent == :destroy
+
       association_arguments[name.to_s] = [:one_to_one, class_name, foreign_key || key, nil, nil, nil, nil, nil, dependent]
       define_method(name) { related(name.to_s) }
     end
@@ -795,6 +791,7 @@ module Spinoff
     # The columns by name.
     def self.columns
       return @columns if @columns
+
       found = {}
       column_arguments.each { |name, args| found[name] = ModelColumn.new(name, args[0], args[1], args[2], args[3]) }
       @columns = found
@@ -803,6 +800,7 @@ module Spinoff
     # The associations by name.
     def self.associations
       return @associations if @associations
+
       found = {}
       association_arguments.each do |name, args|
         kind = args[0]
@@ -846,6 +844,7 @@ module Spinoff
       cache = (@related_classes ||= {})
       cached = cache[association.name]
       return cached unless cached.nil?
+
       wanted = association.class_name
       scope = name.split("::")
       until scope.empty?
@@ -865,9 +864,7 @@ module Spinoff
       cache[col] ||= Spinoff.qualify(table_name, col)
     end
 
-    def self.select_all_columns
-      @select_all_columns ||= [Spinoff.all_columns(table_name).sql.freeze].freeze
-    end
+    def self.select_all_columns = @select_all_columns ||= [Spinoff.all_columns(table_name).sql.freeze].freeze
 
     # Cached [other_model, [[table_name, join_sql], ...]] for ModelDataset#joins / left_joins.
     def self.join_plan(assoc_name, kind)
@@ -875,8 +872,10 @@ module Spinoff
       key = "#{kind}:#{assoc_name}"
       cached = cache[key]
       return cached unless cached.nil?
+
       assoc = associations[assoc_name.to_s]
       raise ArgumentError, "#{name} has no association #{assoc_name}" if assoc.nil?
+
       other = related_class(assoc)
       join_kw = kind == :left ? "LEFT JOIN" : "INNER JOIN"
       from_q = Spinoff.quote(table_name)
@@ -908,6 +907,7 @@ module Spinoff
 
     def self.where(conditions = NO_ARG, *args)
       return dataset.where if conditions.equal?(NO_ARG) && args.empty?
+
       conditions.is_a?(String) ? dataset.where(conditions, *args) : dataset.where(conditions)
     end
 
@@ -938,27 +938,29 @@ module Spinoff
     def self.count = rows.count
     def self.empty? = rows.empty?
     def self.any? = !rows.empty?
+
     def self.exists?(conditions = NO_ARG, *args)
       return dataset.exists? if conditions.equal?(NO_ARG) && args.empty?
+
       dataset.exists?(conditions, *args)
     end
+
     def self.select_map(column) = dataset.select_map(column)
     def self.pluck(*columns) = dataset.pluck(*columns)
     def self.pick(*columns) = dataset.pick(*columns)
     def self.ids = dataset.ids
-    def self.find_each(batch_size: 1000, &block) = dataset.find_each(batch_size: batch_size, &block)
+    def self.find_each(batch_size: 1000, &block) = dataset.find_each(batch_size:, &block)
 
     # The record with this primary key, or nil: Book[1], ListItem[list_id, word_id].
     def self.[](*key)
       conds = key_conditions(key)
       return nil if key.include?(nil)
+
       first(conds)
     end
 
     # As [], but raises NoExistingObject.
-    def self.with_pk!(*key)
-      self[*key] || raise(NoExistingObject, "no #{name} #{key.join(", ")}")
-    end
+    def self.with_pk!(*key) = self[*key] || raise(NoExistingObject, "no #{name} #{key.join(", ")}")
 
     def self.key_conditions(key)
       expected = key_columns.length
@@ -969,9 +971,8 @@ module Spinoff
       conditions = {}
       key_columns.each_with_index do |column, i|
         val = key[i]
-        if val.is_a?(Array)
-          raise ArgumentError, "#{name} primary key lookup takes a single value, not an Array (use where(#{column}: ids).all)"
-        end
+        raise ArgumentError, "#{name} primary key lookup takes a single value, not an Array (use where(#{column}: ids).all)" if val.is_a?(Array)
+
         conditions[column] = val
       end
       conditions
@@ -988,20 +989,17 @@ module Spinoff
     def self.find_or_create(values)
       found = first(values)
       return found if found
+
       record = new(values)
       yield record if block_given?
       record.save
     end
 
     # The record of a row Hash read from the table.
-    def self.load(row)
-      new(row, true)
-    end
+    def self.load(row) = new(row, true)
 
     # The record of a flat value Array paired with a shared {column_name => index} map.
-    def self.load_values(values, col_map)
-      new(values, col_map)
-    end
+    def self.load_values(values, col_map) = new(values, col_map)
 
     # Ruby values as they are stored, for a write that goes past the records.
     def self.dump(values)
@@ -1021,9 +1019,7 @@ module Spinoff
       col.dump(value)
     end
 
-    def self.column!(name)
-      columns[name.to_s] || raise(ArgumentError, "#{self.name} has no column #{name}")
-    end
+    def self.column!(name) = columns[name.to_s] || raise(ArgumentError, "#{self.name} has no column #{name}")
 
     # Loads one association for many records in one query.
     def self.load_association(records, name)
@@ -1044,10 +1040,10 @@ module Spinoff
           other_pk = other.key_columns.first
           owner_alias = "_spinoff_m2m_key"
           scope = other.rows
-                       .join(join_table, association.right_key => other_pk)
-                       .where(Spinoff.qualify(join_table, association.left_key) => keys)
-                       .select(Spinoff.all_columns(other_table),
-                               Spinoff.as(Spinoff.qualify(join_table, association.left_key), owner_alias))
+            .join(join_table, association.right_key => other_pk)
+            .where(Spinoff.qualify(join_table, association.left_key) => keys)
+            .select(Spinoff.all_columns(other_table),
+              Spinoff.as(Spinoff.qualify(join_table, association.left_key), owner_alias))
           scope = association.ordered(scope, table: other_table)
           scope.all.each do |row|
             owner_key = row.delete(owner_alias)
@@ -1076,6 +1072,7 @@ module Spinoff
       actual = {}
       db.dialect.table_columns(db, table_name).each { |row| actual[row["name"]] = row }
       return ["#{name}: no table #{table_name}"] if actual.empty?
+
       found = (actual.keys - columns.keys).map { |column| "#{name}: #{table_name}.#{column} has no column in the class" }
       columns.each do |column, declared|
         row = actual[column]
@@ -1211,6 +1208,7 @@ module Spinoff
         next if @new && val.nil? && self.class.key_columns == [name] && column.type == :integer # numbered by SQLite
         next if @new && val.nil? && name == lock_col
         next if val.nil? && self.class.timestamps? && ((@new && name == "created_at") || ((@new || changed?) && name == "updated_at"))
+
         mapping = self.class.enums[name]
         if mapping
           if val.nil?
@@ -1232,6 +1230,7 @@ module Spinoff
           problem = entry[1]
           missing = entry[2]
           next if missing && missing_covered_by_app?(app_entries, name)
+
           errors.add(name, problem)
         end
         app_entries.each { |entry| errors.add(entry[0], entry[1]) }
@@ -1245,6 +1244,7 @@ module Spinoff
       self.class.db.transaction do
         touch
         raise ValidationFailed, errors unless valid?
+
         created = @new
         before_create if created
         before_save
@@ -1268,6 +1268,7 @@ module Spinoff
       save
     rescue ValidationFailed => e
       raise e unless e.errors.equal?(errors)
+
       false
     end
 
@@ -1275,6 +1276,7 @@ module Spinoff
     def refresh
       row = this.first
       raise NoExistingObject, "#{self.class.name} #{pk.inspect} is gone" unless row
+
       adopt(row)
       self
     end
@@ -1287,6 +1289,7 @@ module Spinoff
       set = db.destroying_set
       key = "#{self.class.table_name}:#{pk.inspect}"
       return self if set[key]
+
       set[key] = true
       begin
         db.transaction do
@@ -1331,10 +1334,9 @@ module Spinoff
 
     def missing_covered_by_app?(app_entries, name)
       return true if app_entries.any? { |entry| entry[0] == name }
+
       self.class.associations.each_value do |assoc|
-        if assoc.kind == :many_to_one && assoc.key == name
-          return true if app_entries.any? { |entry| entry[0] == assoc.name }
-        end
+        return true if assoc.kind == :many_to_one && assoc.key == name && app_entries.any? { |entry| entry[0] == assoc.name }
       end
       false
     end
@@ -1342,8 +1344,10 @@ module Spinoff
     def destroy_dependents
       pk_val = stored_value(self.class.key_columns.first)
       return if pk_val.nil?
+
       self.class.associations.each_value do |assoc|
         next unless assoc.dependent == :destroy
+
         if assoc.kind == :one_to_many
           related_dataset(assoc.name).all.each { |child| child.destroy }
         elsif assoc.kind == :one_to_one
@@ -1358,6 +1362,7 @@ module Spinoff
     def stored_value(name)
       s = @stored
       return s[name] unless s.nil?
+
       idx = @col_map[name]
       idx.nil? ? nil : @values[idx]
     end
@@ -1365,6 +1370,7 @@ module Spinoff
     def ensure_stored!
       s = @stored
       return s unless s.nil?
+
       row = {}
       vals = @values
       @col_map.each { |name, idx| row[name] = vals[idx] }
@@ -1390,6 +1396,7 @@ module Spinoff
       stored = self.class.dump_column(name, value)
       row = ensure_stored!
       return if row.key?(name) && col.same?(row[name], stored)
+
       was = (@was ||= {})
       was[name] = row[name] unless was.key?(name)
       row[name] = stored
@@ -1400,6 +1407,7 @@ module Spinoff
     # created_at and updated_at, when the class keeps them.
     def touch
       return unless self.class.timestamps? && (@new || changed?)
+
       now = Time.now
       write("created_at", now) if @new && stored_value("created_at").nil?
       write("updated_at", now) if self.class.columns.key?("updated_at") && !(@changed && @changed.include?("updated_at"))
@@ -1417,6 +1425,7 @@ module Spinoff
 
     def update_row
       return if @changed.nil? || @changed.empty?
+
       row = ensure_stored!
       values = {}
       @changed.each { |name| values[name] = row[name] }
@@ -1428,6 +1437,7 @@ module Spinoff
         if this.where({ lock_col => current_version }).update(values).zero?
           raise StaleObject, "#{self.class.name} #{pk.inspect} was modified or deleted"
         end
+
         row[lock_col] = next_version
       elsif this.update(values).zero?
         raise NoExistingObject, "#{self.class.name} #{pk.inspect} is gone"
@@ -1450,6 +1460,7 @@ module Spinoff
 
     def related(name)
       return @related[name] if @related && @related.key?(name)
+
       self.class.load_association([self], name)
       @related[name]
     end
@@ -1461,9 +1472,9 @@ module Spinoff
       if association.kind == :many_to_many
         other_table = other.table_name
         rows = other.rows
-                    .join(association.join_table, association.right_key => other.key_columns.first)
-                    .where(Spinoff.qualify(association.join_table, association.left_key) => pk_val)
-                    .select(Spinoff.all_columns(other_table))
+          .join(association.join_table, association.right_key => other.key_columns.first)
+          .where(Spinoff.qualify(association.join_table, association.left_key) => pk_val)
+          .select(Spinoff.all_columns(other_table))
         return ModelDataset.new(other, association.ordered(rows, table: other_table))
       end
       association.ordered(other.where({ association.key => pk_val }))

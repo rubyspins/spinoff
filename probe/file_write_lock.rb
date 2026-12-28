@@ -66,9 +66,7 @@ def hear(pipe)
   line.nil? ? "gone" : line.chomp
 end
 
-def waiting?(pipe)
-  IO.select([pipe], nil, nil, 0.3).nil?
-end
+def waiting?(pipe) = IO.select([pipe], nil, nil, 0.3).nil?
 
 a_pid, a_in, a_out = worker(path, "a")
 b_pid, b_in, b_out = worker(path, "b")
@@ -124,7 +122,12 @@ hear(blocker_r)
 lock = Spinoff.file_write_lock(path)
 ticks = 0
 got = false
-ticking = Thread.new { loop { ticks += 1; sleep 0.01 } }
+ticking = Thread.new do
+  loop do
+    ticks += 1
+    sleep 0.01
+  end
+end
 waiter = Thread.new do
   lock.lock
   got = true
@@ -155,7 +158,10 @@ threads = 4.times.map do
   Thread.new do
     5.times do
       lock.lock
-      guard.synchronize { overlaps += 1 if inside > 0; inside += 1 }
+      guard.synchronize do
+        overlaps += 1 if inside > 0
+        inside += 1
+      end
       guard.synchronize { inside -= 1 }
       lock.unlock
     end
@@ -178,13 +184,17 @@ loop_thread = Thread.new do
   end
 end
 sleep 0.05 until rounds > 100
-waiter = Thread.new { lock.lock; lock.unlock; true }
+waiter = Thread.new do
+  lock.lock
+  lock.unlock
+  true
+end
 fair = !waiter.join(LIMIT).nil?
 looping = false
 loop_thread.join(LIMIT)
 puts "a looping thread does not starve a waiter: #{fair}"
 
 db = Spinoff.sqlite(path)
-puts "rows: #{db[:rows].count}"           # a, b and a; c's killed transaction is gone
+puts "rows: #{db[:rows].count}" # a, b and a; c's killed transaction is gone
 puts "writers: #{db[:rows].select_map(:who).sort.join(",")}"
 db.close

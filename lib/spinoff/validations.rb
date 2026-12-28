@@ -4,21 +4,21 @@ module Spinoff
   # Validation rules to call from Model#validate, with Rails' default messages.
   # Every rule takes message: to override the text, and value: for non-column attributes.
   module Validations
-    LENGTH_OPTIONS = [
-      :minimum, :maximum, :is, :in, :within,
-      :allow_nil, :allow_blank, :value,
-      :message, :too_short, :too_long, :wrong_length
+    LENGTH_OPTIONS = %i[
+      minimum maximum is in within
+      allow_nil allow_blank value
+      message too_short too_long wrong_length
     ].freeze
 
-    INCLUSION_OPTIONS = [:in, :within, :allow_nil, :allow_blank, :value, :message].freeze
+    INCLUSION_OPTIONS = %i[in within allow_nil allow_blank value message].freeze
 
-    NUMERICALITY_COMPARES = [
-      :greater_than, :greater_than_or_equal_to, :equal_to,
-      :less_than, :less_than_or_equal_to, :other_than
+    NUMERICALITY_COMPARES = %i[
+      greater_than greater_than_or_equal_to equal_to
+      less_than less_than_or_equal_to other_than
     ].freeze
 
     NUMERICALITY_OPTIONS = (
-      NUMERICALITY_COMPARES + [:only_integer, :in, :odd, :even, :allow_nil, :allow_blank, :value, :message]
+      NUMERICALITY_COMPARES + %i[only_integer in odd even allow_nil allow_blank value message]
     ).freeze
 
     INTEGER_TEXT = /\A[+-]?\d+\z/
@@ -28,6 +28,7 @@ module Spinoff
     def validates_presence(*columns, value: NO_ARG, message: nil)
       raise ArgumentError, "validates_presence needs at least one column" if columns.empty?
       raise ArgumentError, "value: cannot be used with multiple columns" if !value.equal?(NO_ARG) && columns.length > 1
+
       columns.each do |column|
         val = validation_value(column, value)
         errors.add(column, message || "can't be blank") if blank_value?(val)
@@ -39,21 +40,23 @@ module Spinoff
     def validates_length(column, **options)
       check_validation_options(options, LENGTH_OPTIONS)
       raise ArgumentError, "pass only one of in: or within:" if options.key?(:in) && options.key?(:within)
+
       range = options.key?(:in) ? options[:in] : options[:within]
       min = options[:minimum]
       max = options[:maximum]
       exact = options[:is]
       unless range.nil?
         raise ArgumentError, "in: and within: must be a Range" unless range.is_a?(Range)
+
         min = range.begin if min.nil? && !range.begin.nil?
         if max.nil? && !range.end.nil?
           raise ArgumentError, "maximum: must be a non-negative Integer" unless range.end.is_a?(Integer)
+
           max = range.exclude_end? ? range.end - 1 : range.end
         end
       end
-      if min.nil? && max.nil? && exact.nil?
-        raise ArgumentError, "validates_length needs minimum:, maximum:, is:, in:, or within:"
-      end
+      raise ArgumentError, "validates_length needs minimum:, maximum:, is:, in:, or within:" if min.nil? && max.nil? && exact.nil?
+
       check_length_bound(:minimum, min) unless min.nil?
       check_length_bound(:maximum, max) unless max.nil?
       check_length_bound(:is, exact) unless exact.nil?
@@ -62,7 +65,7 @@ module Spinoff
       return nil if options[:allow_nil] && val.nil?
       return nil if options[:allow_blank] && blank_value?(val)
 
-      len = (val.is_a?(String) || val.is_a?(Array)) ? val.length : val.to_s.length
+      len = val.is_a?(String) || val.is_a?(Array) ? val.length : val.to_s.length
       msg = options[:message]
       if !exact.nil? && (val.nil? || len != exact)
         errors.add(column, msg || options[:wrong_length] || "is the wrong length (should be #{pluralize_characters(exact)})")
@@ -78,9 +81,8 @@ module Spinoff
 
     # Checks that the attribute matches with: or does not match without:.
     def validates_format(column, with: nil, without: nil, allow_nil: false, allow_blank: false, value: NO_ARG, message: nil)
-      if with.nil? == without.nil?
-        raise ArgumentError, "validates_format needs either with: or without: (not both)"
-      end
+      raise ArgumentError, "validates_format needs either with: or without: (not both)" if with.nil? == without.nil?
+
       pattern = with || without
       raise ArgumentError, "with: / without: must be a Regexp" unless pattern.is_a?(Regexp)
 
@@ -98,6 +100,7 @@ module Spinoff
     def validates_inclusion(column, **options)
       check_validation_options(options, INCLUSION_OPTIONS)
       raise ArgumentError, "pass only one of in: or within:" if options.key?(:in) && options.key?(:within)
+
       has_list = options.key?(:in) || options.key?(:within)
       list = options.key?(:in) ? options[:in] : options[:within]
       unless has_list && (list.is_a?(Array) || list.is_a?(Range))
@@ -108,9 +111,7 @@ module Spinoff
       return nil if options[:allow_nil] && val.nil?
       return nil if options[:allow_blank] && blank_value?(val)
 
-      unless list_includes?(list, val)
-        errors.add(column, options[:message] || "is not included in the list")
-      end
+      errors.add(column, options[:message] || "is not included in the list") unless list_includes?(list, val)
       nil
     end
 
@@ -119,12 +120,11 @@ module Spinoff
       check_validation_options(options, NUMERICALITY_OPTIONS)
       NUMERICALITY_COMPARES.each do |key|
         next unless options.key?(key)
+
         bound = options[key]
         raise ArgumentError, "#{key}: must be a number" unless bound.is_a?(Integer) || bound.is_a?(Float)
       end
-      if options.key?(:in) && !options[:in].is_a?(Range)
-        raise ArgumentError, "in: must be a Range"
-      end
+      raise ArgumentError, "in: must be a Range" if options.key?(:in) && !options[:in].is_a?(Range)
 
       val = validation_value(column, options.key?(:value) ? options[:value] : NO_ARG)
       return nil if options[:allow_nil] && val.nil?
@@ -152,12 +152,8 @@ module Spinoff
         range = options[:in]
         errors.add(column, msg || "must be in #{range}") unless range.cover?(num)
       end
-      if options[:odd] && !(finite_number?(num) && num.to_i.odd?)
-        errors.add(column, msg || "must be odd")
-      end
-      if options[:even] && !(finite_number?(num) && num.to_i.even?)
-        errors.add(column, msg || "must be even")
-      end
+      errors.add(column, msg || "must be odd") if options[:odd] && !(finite_number?(num) && num.to_i.odd?)
+      errors.add(column, msg || "must be even") if options[:even] && !(finite_number?(num) && num.to_i.even?)
       nil
     end
 
@@ -165,15 +161,14 @@ module Spinoff
     # Adds the error on :"#{column}_confirmation" (e.g. :password_confirmation).
     def validates_confirmation(column, confirmation, value: NO_ARG, case_sensitive: true, message: nil)
       return nil if confirmation.nil?
+
       val = validation_value(column, value)
       matched = if !case_sensitive && val.is_a?(String) && confirmation.is_a?(String)
                   val.casecmp(confirmation) == 0
                 else
                   val == confirmation
                 end
-      unless matched
-        errors.add(:"#{column}_confirmation", message || "doesn't match #{human_column(column)}")
-      end
+      errors.add(:"#{column}_confirmation", message || "doesn't match #{human_column(column)}") unless matched
       nil
     end
 
@@ -208,6 +203,7 @@ module Spinoff
           sc_col = self.class.column!(sc_name)
           sc_val = stored_value(sc_name)
           return nil if !sc_val.nil? && !queryable_value?(sc_col, sc_val)
+
           ds = ds.where({ sc_name => sc_val })
         end
       end
@@ -216,7 +212,7 @@ module Spinoff
         own = {}
         was = @was
         self.class.key_columns.each do |k|
-          own[k] = (!was.nil? && was.key?(k)) ? was[k] : stored_value(k)
+          own[k] = !was.nil? && was.key?(k) ? was[k] : stored_value(k)
         end
         ds = ds.exclude(own) if own.values.none?(&:nil?)
       end
@@ -229,12 +225,15 @@ module Spinoff
 
     def validation_value(column, value)
       return value unless value.equal?(NO_ARG)
+
       name = column.to_s
       col = self.class.columns[name]
       raise ArgumentError, "#{self.class.name} has no column #{column} (pass value: for a non-column attribute)" if col.nil?
+
       raw = stored_value(name)
       return nil if raw.nil?
       return raw unless col.problem(raw).nil?
+
       cast(name, raw)
     end
 
@@ -242,6 +241,7 @@ module Spinoff
       return true if val.nil? || val == false
       return val.strip.empty? if val.is_a?(String)
       return val.empty? if val.is_a?(Array) || val.is_a?(Hash)
+
       false
     end
 
@@ -253,22 +253,17 @@ module Spinoff
     end
 
     def check_length_bound(name, value)
-      unless value.is_a?(Integer) && value >= 0
-        raise ArgumentError, "#{name}: must be a non-negative Integer"
-      end
+      raise ArgumentError, "#{name}: must be a non-negative Integer" unless value.is_a?(Integer) && value >= 0
+
       nil
     end
 
-    def pluralize_characters(count)
-      count == 1 ? "1 character" : "#{count} characters"
-    end
+    def pluralize_characters(count) = count == 1 ? "1 character" : "#{count} characters"
 
     def list_includes?(list, val)
       if list.is_a?(Range)
         edge = list.begin.nil? ? list.end : list.begin
-        if edge.is_a?(Integer) || edge.is_a?(Float) || edge.is_a?(Time) || edge.is_a?(Date)
-          return list.cover?(val)
-        end
+        return list.cover?(val) if edge.is_a?(Integer) || edge.is_a?(Float) || edge.is_a?(Time) || edge.is_a?(Date)
       end
       list.include?(val)
     end
@@ -276,6 +271,7 @@ module Spinoff
     def parse_number(val)
       return val if val.is_a?(Integer)
       return val.nan? ? nil : val if val.is_a?(Float)
+
       if val.is_a?(String)
         return val.to_i if INTEGER_TEXT.match?(val)
         return val.to_f if FLOAT_TEXT.match?(val)
@@ -286,15 +282,15 @@ module Spinoff
     def integer_value?(val)
       return true if val.is_a?(Integer)
       return INTEGER_TEXT.match?(val) if val.is_a?(String)
+
       false
     end
 
-    def finite_number?(num)
-      num.is_a?(Integer) || num.finite?
-    end
+    def finite_number?(num) = num.is_a?(Integer) || num.finite?
 
     def check_numeric_bound(column, num, options, key, phrase, msg)
       return nil unless options.key?(key)
+
       bound = options[key]
       errors.add(column, msg || "#{phrase} #{bound}") unless yield(num, bound)
       nil
@@ -307,6 +303,7 @@ module Spinoff
 
     def queryable_value?(col, stored_val)
       return stored_val.is_a?(String) if col.type == :string || col.type == :text
+
       col.problem(stored_val).nil?
     end
   end

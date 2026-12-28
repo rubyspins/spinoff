@@ -7,9 +7,7 @@ module Spinoff
   class Json
     attr_reader :text
 
-    def initialize(text)
-      @text = text
-    end
+    def initialize(text) = @text = text
 
     def to_s = @text
   end
@@ -27,6 +25,7 @@ module Spinoff
     when Integer then value.to_s
     when Float
       raise ArgumentError, "JSON holds only finite numbers" unless value.finite?
+
       value.to_s
     when Time then "\"#{timestamp(value)}\""
     when Json then value.text
@@ -37,13 +36,12 @@ module Spinoff
     end
   end
 
-  def self.json_string(text)
-    "\"#{text.gsub(/["\\\x00-\x1f]/) { |char| "\\u#{char.ord.to_s(16).rjust(4, "0")}" }}\""
-  end
+  def self.json_string(text) = "\"#{text.gsub(/["\\\x00-\x1f]/) { |char| "\\u#{char.ord.to_s(16).rjust(4, "0")}" }}\""
 
   # The Array given for a LIST, checked: a flat one of plain values.
   def self.check_list(values)
     raise ArgumentError, "Spinoff::LIST takes an Array" unless values.is_a?(Array)
+
     values.each do |value|
       case value
       when Array, Hash, Json, Blob, Literal, Arg
@@ -74,6 +72,7 @@ module Spinoff
 
   def self.array_item(text)
     return text unless text.empty? || text.match?(/[{}",\\\s]/) || text.casecmp("NULL") == 0
+
     "\"#{text.gsub(/["\\]/) { |char| "\\#{char}" }}\""
   end
 
@@ -83,7 +82,8 @@ module Spinoff
   # type is :text, :integer, :float, :boolean or :datetime.
   def self.array(text, type = :text)
     return nil if text.nil?
-    raise ArgumentError, "unknown array type: #{type}" unless [:text, :integer, :float, :boolean, :datetime].include?(type)
+    raise ArgumentError, "unknown array type: #{type}" unless %i[text integer float boolean datetime].include?(type)
+
     ArrayReader.new(text, type).read
   end
 
@@ -119,6 +119,7 @@ module Spinoff
         mark = @chars[@at]
         @at += 1
         return list if mark == "}"
+
         bad! unless mark == ","
       end
     end
@@ -126,6 +127,7 @@ module Spinoff
     def read_item
       return read_list if @chars[@at] == "{"
       return convert(read_quoted) if @chars[@at] == "\""
+
       item = +""
       while @at < @chars.size && @chars[@at] != "," && @chars[@at] != "}"
         item << @chars[@at]

@@ -19,13 +19,16 @@ MIGS = [
       t.index :name, unique: true, name: "authors_unique_name"
     end
   end,
-  Spinoff::Migration.new(2, down: ->(s) { s.drop_table(:awards); s.drop_table(:books) }) do |s|
+  Spinoff::Migration.new(2, down: lambda { |s|
+    s.drop_table(:awards)
+    s.drop_table(:books)
+  }) do |s|
     s.create_table(:books) do |t|
       t.primary_key :id
       t.foreign_key :author_id, :authors, null: false, on_delete: :cascade
       t.string :title, null: false
       t.integer :pages, default: 0
-      t.index [:author_id, :title]
+      t.index %i[author_id title]
     end
     s.create_table(:awards) do |t|
       t.primary_key :id

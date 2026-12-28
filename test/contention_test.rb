@@ -76,7 +76,7 @@ class ContentionTest < Minitest::Test
     end
     assert_operator seconds, :<, 1.0, "a stale snapshot cannot become a writer, so waiting does not help"
     assert_equal 0, reader.single_value("SELECT qty FROM items", []) # retry sees the new data
-    reader.transaction { reader[:orders].insert(buyer: "after") }   # and the handle still works
+    reader.transaction { reader[:orders].insert(buyer: "after") } # and the handle still works
     assert_equal 1, reader[:orders].count
   end
 
@@ -86,7 +86,10 @@ class ContentionTest < Minitest::Test
     holder.run("BEGIN IMMEDIATE")
     assert_raises(Spinoff::DatabaseBusy) { waiter.transaction(immediate: true) { flunk "block ran" } }
     holder.run("COMMIT")
-    assert_equal :done, waiter.transaction(immediate: true) { waiter[:orders].insert(buyer: "w"); :done }
+    assert_equal :done, waiter.transaction(immediate: true) {
+      waiter[:orders].insert(buyer: "w")
+      :done
+    }
     assert_equal 1, waiter[:orders].count
   end
 
@@ -106,7 +109,10 @@ class ContentionTest < Minitest::Test
     assert_equal 0, writer[:orders].count, "no partial records after a failed COMMIT"
     writer.transaction do
       begin
-        writer.transaction { writer[:orders].insert(buyer: "x"); writer[:orders].insert(buyer: "x") }
+        writer.transaction do
+          writer[:orders].insert(buyer: "x")
+          writer[:orders].insert(buyer: "x")
+        end
       rescue Spinoff::UniqueConstraintViolation
         nil
       end

@@ -26,7 +26,7 @@ attempt("write while locked") { db.write("INSERT INTO notes (body) VALUES (?)", 
 attempt("read while locked") { db.single_value("SELECT count(*) FROM notes", []) }
 attempt("transaction while locked") { db.transaction(immediate: true) { db.write("DELETE FROM notes", []) } }
 holder.run("COMMIT")
-attempt("write after commit") { db.write("UPDATE notes SET body = ? WHERE body = ?", ["after", "held"]) }
+attempt("write after commit") { db.write("UPDATE notes SET body = ? WHERE body = ?", %w[after held]) }
 attempt("transaction after commit") { db.transaction(immediate: true) { db.single_value("SELECT count(*) FROM notes", []) } }
 attempt("rows") { db.single_value("SELECT group_concat(body) FROM notes", []) }
 db.close

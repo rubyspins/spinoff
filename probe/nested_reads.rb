@@ -10,7 +10,7 @@ path = ARGV.length > 0 ? ARGV[0] : "build/nested_reads.db"
 [path, "#{path}-wal", "#{path}-shm"].each { |f| File.delete(f) if File.exist?(f) }
 db = Spinoff.sqlite(path, journal_mode: "wal")
 db.run("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
-db.write("INSERT INTO items (name) VALUES (?), (?)", ["Pen", "Pad"])
+db.write("INSERT INTO items (name) VALUES (?), (?)", %w[Pen Pad])
 ids_sql = "SELECT id FROM items ORDER BY id"
 name_sql = "SELECT name FROM items WHERE id = ?"
 

@@ -12,7 +12,7 @@ class SpinoffTest < Minitest::Test
   end
 
   def test_rows_keep_sqlite_types
-    assert_equal({"id" => 1, "name" => "Pen", "price" => 120, "weight" => 0.5, "status" => "active"}, @items.where(id: 1).first)
+    assert_equal({ "id" => 1, "name" => "Pen", "price" => 120, "weight" => 0.5, "status" => "active" }, @items.where(id: 1).first)
     assert_nil @items.where(id: 9).first
   end
 
@@ -23,9 +23,7 @@ class SpinoffTest < Minitest::Test
     assert_equal [3], @items.where("price > ?", 200).all.map { |r| r["id"] }
   end
 
-  def test_exclude_negates_the_whole_hash
-    assert_equal [2, 3], @items.exclude(name: "Pen", status: "active").order(:id).all.map { |r| r["id"] }
-  end
+  def test_exclude_negates_the_whole_hash = assert_equal [2, 3], @items.exclude(name: "Pen", status: "active").order(:id).all.map { |r| r["id"] }
 
   def test_datasets_are_immutable
     base = @items.where(status: "active")
@@ -37,7 +35,7 @@ class SpinoffTest < Minitest::Test
   def test_limit_offset_and_sql
     assert_equal [2], @items.order(:id).limit(1, 1).select(:id).all.map { |r| r["id"] }
     assert_equal %(SELECT "name" FROM "items" WHERE ("name" = 'O''Neil') ORDER BY "id" DESC LIMIT 2),
-                 @items.where(name: "O'Neil").select(:name).order(Spinoff.desc(:id)).limit(2).sql
+      @items.where(name: "O'Neil").select(:name).order(Spinoff.desc(:id)).limit(2).sql
   end
 
   def test_writes
@@ -71,7 +69,7 @@ class SpinoffTest < Minitest::Test
     assert_equal [1], ids(@items.where(price: ...300))
     assert_equal [3], ids(@items.exclude(price: 0..200)) # NULL price matches neither, as in SQL
     assert_equal %(SELECT * FROM "items" WHERE ("price" BETWEEN 1 AND 5) AND ("price" >= 1 AND "price" < 5)),
-                 @items.where(price: 1..5).where(price: 1...5).sql
+      @items.where(price: 1..5).where(price: 1...5).sql
   end
 
   def test_reverse_order_map_and_select_map
@@ -83,7 +81,7 @@ class SpinoffTest < Minitest::Test
 
   def test_literal_values_in_insert_and_update
     id = @items.insert(name: Spinoff.lit("upper(?)", "pen"), price: Spinoff.lit("? * 2", 50))
-    assert_equal({"name" => "PEN", "price" => 100}, @items.where(id: id).select(:name, :price).first)
+    assert_equal({ "name" => "PEN", "price" => 100 }, @items.where(id:).select(:name, :price).first)
     @items.where(id: [1, 2]).update(price: Spinoff.lit("coalesce(\"price\", ?) + ?", 0, 1), status: "x")
     assert_equal [121, 1], @items.where(id: [1, 2]).order(:id).select_map(:price)
     assert_equal 2, @items.where(status: "x").count
@@ -99,14 +97,17 @@ class SpinoffTest < Minitest::Test
 
   def test_insert_conflict_update_with_guard
     @db.run("CREATE UNIQUE INDEX items_name ON items (name)")
-    newer = @items.insert_conflict(target: [:name], update: {price: Spinoff.excluded(:price), status: "upd"},
-                                   update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"items\".\"price\", ?)", 0))
+    newer = @items.insert_conflict(target: [:name], update: { price: Spinoff.excluded(:price), status: "upd" },
+      update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"items\".\"price\", ?)", 0))
     newer.insert(name: "Pen", price: 500, status: "new")
     newer.insert(name: "Ink", price: 1, status: "new") # guard fails: 1 < 300
     newer.insert(name: "Cap", price: 7, status: "new")
     assert_equal [[500, "upd"], [300, "active"], [7, "new"]],
-                 %w[Pen Ink Cap].map { |n| r = @items.where(name: n).first; [r["price"], r["status"]] }
-    assert_raises(ArgumentError) { @items.insert_conflict(update: {price: 1}) }
+      %w[Pen Ink Cap].map { |n|
+        r = @items.where(name: n).first
+        [r["price"], r["status"]]
+      }
+    assert_raises(ArgumentError) { @items.insert_conflict(update: { price: 1 }) }
   end
 
   # A binary String (a Rack path segment) is bound as TEXT, so it matches text written by code.

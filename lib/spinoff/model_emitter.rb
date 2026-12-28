@@ -44,9 +44,7 @@ module Spinoff
       def ambiguous? = !!ambiguous
       def unsupported? = !!unsupported
 
-      def to_h
-        {name: name, type: type, null: !!null, default: default, limit: limit}
-      end
+      def to_h = { name:, type:, null: !!null, default:, limit: }
 
       def to_descriptor = to_h
 
@@ -87,17 +85,13 @@ module Spinoff
     # Opens an existing SQLite database strictly read-only. Refuses missing files
     # without creating them, and never migrates or modifies the database.
     def open_readonly(db_path, migrate_command: DEFAULT_MIGRATE_COMMAND)
-      if db_path.is_a?(Database)
-        return [db_path, false]
-      end
+      return [db_path, false] if db_path.is_a?(Database)
 
       path = db_path.to_s
-      if path.empty? || path == ":memory:"
-        raise MissingDatabaseError, "explicit SQLite database path is required"
-      end
+      raise MissingDatabaseError, "explicit SQLite database path is required" if path.empty? || path == ":memory:"
       unless File.file?(path)
         raise MissingDatabaseError,
-              "database file not found: #{path} (create and migrate it first with `#{migrate_command}`)"
+          "database file not found: #{path} (create and migrate it first with `#{migrate_command}`)"
       end
 
       [Spinoff.sqlite(path, readonly: true), true]
@@ -107,13 +101,13 @@ module Spinoff
     # `type_overrides` lets callers resolve ambiguous SQLite columns explicitly
     # (e.g. `{ tags: :json }`).
     def introspect(db_or_path, table, type_overrides: {}, migrate_command: DEFAULT_MIGRATE_COMMAND)
-      db, owned = open_readonly(db_or_path, migrate_command: migrate_command)
+      db, owned = open_readonly(db_or_path, migrate_command:)
       begin
         table_name = table.to_s
         rows = db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table_name)})")
         if rows.empty?
           raise MissingTableError,
-                "no table #{table_name.inspect} in database (run migrations first with `#{migrate_command}`)"
+            "no table #{table_name.inspect} in database (run migrations first with `#{migrate_command}`)"
         end
 
         create_sql = db[:sqlite_master].where(type: "table", name: table_name).get(:sql).to_s
@@ -124,9 +118,7 @@ module Spinoff
         pk_rows = rows.select { |r| r["pk"].to_i > 0 }.sort_by { |r| r["pk"].to_i }
         pk_columns = pk_rows.map { |r| r["name"] }
 
-        if pk_columns.empty?
-          errors << "table #{table_name} has no primary key; Spinoff::Model requires a primary key"
-        end
+        errors << "table #{table_name} has no primary key; Spinoff::Model requires a primary key" if pk_columns.empty?
 
         columns = rows.map do |row|
           col = build_column(row, table_name, create_sql, overrides, pk_columns.size)
@@ -144,12 +136,12 @@ module Spinoff
 
         TableSchema.new(
           table: table_name,
-          columns: columns,
+          columns:,
           primary_key: pk_columns,
           timestamps: has_timestamps,
-          warnings: warnings,
-          errors: errors,
-          create_sql: create_sql,
+          warnings:,
+          errors:,
+          create_sql:
         )
       ensure
         db.close if owned
@@ -168,6 +160,7 @@ module Spinoff
       lines << "#{indent}timestamps" if schema.timestamps
       schema.columns.each do |col|
         next if col.unsupported?
+
         lines << "#{indent}#{col.column_declaration}"
       end
       lines << "#{indent}#{MARKER_END}" if include_markers
@@ -198,6 +191,7 @@ module Spinoff
       if existing
         parse_model_source(existing).each do |decl|
           next unless decl[:table].nil? || decl[:table] == table.to_s
+
           decl[:columns].each do |col_name, col_info|
             inferred_overrides[col_name] = :json if col_info[:type] == :json
           end
@@ -205,19 +199,19 @@ module Spinoff
       end
       merged_overrides = inferred_overrides.merge(normalize_type_overrides(type_overrides))
 
-      schema = introspect(db_or_path, table, type_overrides: merged_overrides, migrate_command: migrate_command)
-      if !schema.valid?
+      schema = introspect(db_or_path, table, type_overrides: merged_overrides, migrate_command:)
+      unless schema.valid?
         return EmitResult.new(
-          table: table.to_s, class_name: class_name, content: existing,
-          changed: false, wrote: false, dry_run: dry_run,
-          schema: schema, warnings: schema.warnings, errors: schema.errors,
+          table: table.to_s, class_name:, content: existing,
+          changed: false, wrote: false, dry_run:,
+          schema:, warnings: schema.warnings, errors: schema.errors
         )
       end
 
       content = if existing
-                  merge_into_existing(existing, schema, class_name: class_name)
+                  merge_into_existing(existing, schema, class_name:)
                 else
-                  render_model(schema, class_name: class_name, superclass: superclass, require_line: require_line)
+                  render_model(schema, class_name:, superclass:, require_line:)
                 end
 
       changed = existing != content
@@ -229,9 +223,9 @@ module Spinoff
       end
 
       EmitResult.new(
-        table: table.to_s, class_name: class_name, content: content,
-        changed: changed, wrote: wrote, dry_run: dry_run,
-        schema: schema, warnings: schema.warnings, errors: [],
+        table: table.to_s, class_name:, content:,
+        changed:, wrote:, dry_run:,
+        schema:, warnings: schema.warnings, errors: []
       )
     end
 
@@ -240,15 +234,11 @@ module Spinoff
     # column type, primary key, limit, and literal default drift checks.
     def check_models(models = nil, db_or_path: nil, migrate_command: DEFAULT_MIGRATE_COMMAND)
       target_models = models || Model.models
-      if target_models.empty?
-        return CheckResult.new(ok: false, problems: ["no Spinoff::Model classes loaded"], warnings: [], checked_tables: [])
-      end
+      return CheckResult.new(ok: false, problems: ["no Spinoff::Model classes loaded"], warnings: [], checked_tables: []) if target_models.empty?
 
       db = nil
       owned = false
-      if db_or_path
-        db, owned = open_readonly(db_or_path, migrate_command: migrate_command)
-      end
+      db, owned = open_readonly(db_or_path, migrate_command:) if db_or_path
 
       problems = []
       warnings = []
@@ -258,6 +248,7 @@ module Spinoff
         target_models.each do |model|
           table_name = model.table_name
           next if table_name.nil?
+
           checked << table_name
           conn = db || model.db
 
@@ -276,7 +267,7 @@ module Spinoff
           problems.concat(base_problems)
 
           # Detailed introspection checks (types, primary keys, limits, defaults)
-          schema = introspect(conn, table_name, migrate_command: migrate_command)
+          schema = introspect(conn, table_name, migrate_command:)
           warnings.concat(schema.warnings)
           problems.concat(schema.errors.map { |e| "#{model.name}: #{e}" })
 
@@ -291,6 +282,7 @@ module Spinoff
           model.columns.each do |col_name, declared|
             actual = by_name[col_name]
             next if actual.nil? || actual.unsupported?
+
             unless types_compatible?(declared.type, actual)
               problems << "#{model.name}: #{table_name}.#{col_name} has SQLite type #{actual.sql_type.inspect} (:#{actual.type}), class declares :#{declared.type}"
             end
@@ -306,13 +298,13 @@ module Spinoff
         db.close if owned && db
       end
 
-      CheckResult.new(ok: problems.empty?, problems: problems, warnings: warnings, checked_tables: checked.uniq)
+      CheckResult.new(ok: problems.empty?, problems:, warnings:, checked_tables: checked.uniq)
     end
 
     # Read-only drift check directly against one or more model source files without
     # modifying any file or database.
     def check_files(paths, db_or_path:, migrate_command: DEFAULT_MIGRATE_COMMAND)
-      db, owned = open_readonly(db_or_path, migrate_command: migrate_command)
+      db, owned = open_readonly(db_or_path, migrate_command:)
       problems = []
       warnings = []
       checked = []
@@ -333,10 +325,11 @@ module Spinoff
             table_name = decl[:table]
             label = decl[:class_name] || file_path
             next unless table_name
+
             checked << table_name
 
             begin
-              schema = introspect(db, table_name, migrate_command: migrate_command)
+              schema = introspect(db, table_name, migrate_command:)
             rescue MissingTableError
               problems << "#{label}: no table #{table_name} (run migrations first with `#{migrate_command}`)"
               next
@@ -390,7 +383,7 @@ module Spinoff
         db.close if owned && db
       end
 
-      CheckResult.new(ok: problems.empty?, problems: problems, warnings: warnings, checked_tables: checked.uniq)
+      CheckResult.new(ok: problems.empty?, problems:, warnings:, checked_tables: checked.uniq)
     end
 
     # Parses literal table, primary_key, timestamps, and column declarations from Ruby source.
@@ -408,7 +401,7 @@ module Spinoff
             table: nil,
             primary_key: nil,
             timestamps: false,
-            columns: {},
+            columns: {}
           }
           models << current
           next
@@ -425,20 +418,23 @@ module Spinoff
         elsif line.start_with?("column ")
           head, after_name = line.delete_prefix("column").split(",", 2)
           next unless head && after_name
+
           nm = head.strip.match(/\A(?::([a-z0-9_]+)|["']([a-z0-9_]+)["'])\z/)
           next unless nm
+
           name = nm[1] || nm[2]
           type_tok, rest = after_name.split(",", 2)
           tm = type_tok.to_s.strip.match(/\A:([a-z0-9_]+)\z/)
           next unless tm
+
           type = tm[1].to_sym
           opts = parse_column_options(rest.to_s)
           current[:columns][name] = {
-            name: name,
-            type: type,
+            name:,
+            type:,
             null: opts.fetch(:null, true),
             default: opts[:default],
-            limit: opts[:limit],
+            limit: opts[:limit]
           }
         end
       end
@@ -455,12 +451,13 @@ module Spinoff
         unless ModelColumn::TYPES.include?(sym)
           raise ArgumentError, "unknown override type :#{sym} for #{k}; supported: #{ModelColumn::TYPES.join(", ")}"
         end
+
         out[k.to_s] = sym
       end
       out
     end
 
-    def build_column(row, table_name, create_sql, overrides, pk_count)
+    def build_column(row, _table_name, create_sql, overrides, pk_count)
       name = row["name"].to_s
       sql_type = row["type"].to_s.strip
       notnull = row["notnull"].to_i != 0
@@ -468,30 +465,30 @@ module Spinoff
       is_pk = pk_pos > 0
       raw_default = row["dflt_value"]
 
-      if !IDENTIFIER.match?(name)
+      unless IDENTIFIER.match?(name)
         return ColumnDescriptor.new(
-          name: name, type: nil, null: !notnull, default: nil, limit: nil,
-          sql_type: sql_type, pk: is_pk, pk_position: pk_pos,
+          name:, type: nil, null: !notnull, default: nil, limit: nil,
+          sql_type:, pk: is_pk, pk_position: pk_pos,
           unsupported: true,
-          unsupported_reason: "column name #{name.inspect} is not a valid Ruby method identifier",
+          unsupported_reason: "column name #{name.inspect} is not a valid Ruby method identifier"
         )
       end
 
       if RESERVED_COLUMNS.include?(name)
         return ColumnDescriptor.new(
-          name: name, type: nil, null: !notnull, default: nil, limit: nil,
-          sql_type: sql_type, pk: is_pk, pk_position: pk_pos,
+          name:, type: nil, null: !notnull, default: nil, limit: nil,
+          sql_type:, pk: is_pk, pk_position: pk_pos,
           unsupported: true,
-          unsupported_reason: "column name #{name.inspect} collides with a Spinoff::Model or Object method",
+          unsupported_reason: "column name #{name.inspect} collides with a Spinoff::Model or Object method"
         )
       end
 
       inferred = classify_sqlite_type(sql_type, name, create_sql, overrides[name])
       if inferred[:unsupported]
         return ColumnDescriptor.new(
-          name: name, type: nil, null: !notnull, default: nil, limit: nil,
-          sql_type: sql_type, pk: is_pk, pk_position: pk_pos,
-          unsupported: true, unsupported_reason: inferred[:reason],
+          name:, type: nil, null: !notnull, default: nil, limit: nil,
+          sql_type:, pk: is_pk, pk_position: pk_pos,
+          unsupported: true, unsupported_reason: inferred[:reason]
         )
       end
 
@@ -507,20 +504,20 @@ module Spinoff
                   end
 
       ColumnDescriptor.new(
-        name: name,
-        type: type,
+        name:,
+        type:,
         null: null_flag,
         default: default_val,
-        limit: limit,
-        sql_type: sql_type,
+        limit:,
+        sql_type:,
         pk: is_pk,
         pk_position: pk_pos,
         ambiguous: inferred[:ambiguous] || false,
         ambiguity_reason: inferred[:ambiguity_reason],
         unsupported: false,
         unsupported_reason: nil,
-        raw_default: raw_default,
-        default_warning: default_warning,
+        raw_default:,
+        default_warning:
       )
     end
 
@@ -528,28 +525,28 @@ module Spinoff
       up = sql_type.upcase.strip
 
       if up == "BLOB"
-        return {unsupported: true, reason: "SQLite BLOB column is not supported by Spinoff::Model (use raw Dataset with Spinoff.blob)"}
+        return { unsupported: true, reason: "SQLite BLOB column is not supported by Spinoff::Model (use raw Dataset with Spinoff.blob)" }
       end
 
       if override
         limit = override == :string ? extract_varchar_limit(up) || STRING_LIMIT : nil
-        return {type: override, limit: limit, ambiguous: false}
+        return { type: override, limit:, ambiguous: false }
       end
 
       if up.empty?
         return {
           type: :text, limit: nil, ambiguous: true,
-          ambiguity_reason: "untyped SQLite column (no declared type); defaulted to :text — confirm or pass a type override",
+          ambiguity_reason: "untyped SQLite column (no declared type); defaulted to :text — confirm or pass a type override"
         }
       end
 
       if up.match?(/\A(?:INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT8)\b/)
-        return {type: :integer, limit: nil, ambiguous: false}
+        return { type: :integer, limit: nil, ambiguous: false }
       end
 
       if (m = up.match(/\A(?:N?VARCHAR|VARYING CHARACTER|N?CHAR|CHARACTER)\s*(?:\((\d+)\))?\z/))
         limit = m[1] ? m[1].to_i : STRING_LIMIT
-        return {type: :string, limit: limit, ambiguous: false}
+        return { type: :string, limit:, ambiguous: false }
       end
 
       if up.match?(/\A(?:TEXT|CLOB)\z/)
@@ -557,39 +554,31 @@ module Spinoff
         if create_sql.match?(/json_valid\s*\(\s*["`]?#{Regexp.escape(col_name)}["`]?\s*\)/i)
           return {
             type: :json, limit: nil, ambiguous: true,
-            ambiguity_reason: "SQLite TEXT column has json_valid CHECK; emitted :json (SQLite stores JSON as TEXT)",
+            ambiguity_reason: "SQLite TEXT column has json_valid CHECK; emitted :json (SQLite stores JSON as TEXT)"
           }
         end
-        return {type: :text, limit: nil, ambiguous: false}
+        return { type: :text, limit: nil, ambiguous: false }
       end
 
-      if up.match?(/\A(?:DOUBLE PRECISION|DOUBLE|REAL|FLOAT)\z/)
-        return {type: :float, limit: nil, ambiguous: false}
-      end
+      return { type: :float, limit: nil, ambiguous: false } if up.match?(/\A(?:DOUBLE PRECISION|DOUBLE|REAL|FLOAT)\z/)
 
-      if up.match?(/\A(?:BOOLEAN|BOOL)\z/)
-        return {type: :boolean, limit: nil, ambiguous: false}
-      end
+      return { type: :boolean, limit: nil, ambiguous: false } if up.match?(/\A(?:BOOLEAN|BOOL)\z/)
 
-      if up == "DATE"
-        return {type: :date, limit: nil, ambiguous: false}
-      end
+      return { type: :date, limit: nil, ambiguous: false } if up == "DATE"
 
-      if up.match?(/\A(?:TIMESTAMP|DATETIME)(?:\s*\(\d+\))?\z/)
-        return {type: :datetime, limit: nil, ambiguous: false}
-      end
+      return { type: :datetime, limit: nil, ambiguous: false } if up.match?(/\A(?:TIMESTAMP|DATETIME)(?:\s*\(\d+\))?\z/)
 
       if up.match?(/\AJSONB?\z/)
         return {
           type: :json, limit: nil, ambiguous: true,
-          ambiguity_reason: "SQLite #{sql_type.inspect} has NUMERIC affinity in SQLite; emitted :json — confirm JSON encoding",
+          ambiguity_reason: "SQLite #{sql_type.inspect} has NUMERIC affinity in SQLite; emitted :json — confirm JSON encoding"
         }
       end
 
       if up.match?(/\A(?:NUMERIC|DECIMAL)(?:\s*\([^)]+\))?\z/)
         return {
           type: :float, limit: nil, ambiguous: true,
-          ambiguity_reason: "ambiguous SQLite #{sql_type.inspect} (NUMERIC affinity); emitted :float — confirm :float vs :integer or :string",
+          ambiguity_reason: "ambiguous SQLite #{sql_type.inspect} (NUMERIC affinity); emitted :float — confirm :float vs :integer or :string"
         }
       end
 
@@ -607,7 +596,7 @@ module Spinoff
         type: affinity_type,
         limit: nil,
         ambiguous: true,
-        ambiguity_reason: "ambiguous SQLite type #{sql_type.inspect}; inferred :#{affinity_type} by affinity — confirm or pass a type override",
+        ambiguity_reason: "ambiguous SQLite type #{sql_type.inspect}; inferred :#{affinity_type} by affinity — confirm or pass a type override"
       }
     end
 
@@ -621,9 +610,7 @@ module Spinoff
 
       s = raw.to_s.strip
       # Strip balanced outer parens added by Sequel/Spinoff: DEFAULT (0), DEFAULT ('open')
-      while s.start_with?("(") && s.end_with?(")") && balanced_parens?(s[1...-1])
-        s = s[1...-1].strip
-      end
+      s = s[1...-1].strip while s.start_with?("(") && s.end_with?(")") && balanced_parens?(s[1...-1])
       return [nil, nil] if s.casecmp("NULL").zero?
 
       case type
@@ -636,18 +623,18 @@ module Spinoff
         if s.match?(/\A-?\d+\z/)
           return [s.to_i, nil]
         elsif s.match?(/\A-?\d+\.\d+\z/)
-          return [nil, "float SQL default #{raw.inspect} omitted from column macro (Spinel compile-time macros accept Integer, Boolean and String literals; SQLite applies the table default)"]
+          return [nil,
+                  "float SQL default #{raw.inspect} omitted from column macro (Spinel compile-time macros accept Integer, Boolean and String literals; SQLite applies the table default)"]
         end
       when :string, :text, :date, :datetime
-        if s.start_with?("'") && s.end_with?("'") && s.length >= 2
-          return [s[1...-1].gsub("''", "'"), nil]
-        end
+        return [s[1...-1].gsub("''", "'"), nil] if s.start_with?("'") && s.end_with?("'") && s.length >= 2
       when :json
         if s.start_with?("'") && s.end_with?("'") && s.length >= 2
           inner = s[1...-1].gsub("''", "'")
           begin
             JSON.parse(inner)
-            return [nil, "JSON SQL default #{raw.inspect} omitted from column macro (Spinel compile-time macros accept scalar literals; SQLite applies the table default)"]
+            return [nil,
+                    "JSON SQL default #{raw.inspect} omitted from column macro (Spinel compile-time macros accept scalar literals; SQLite applies the table default)"]
           rescue JSON::ParserError
             return [nil, "default #{raw.inspect} is not valid JSON; omitted from column macro"]
           end
@@ -674,6 +661,7 @@ module Spinoff
 
     def types_compatible?(declared_type, actual_col)
       return true if declared_type == actual_col.type
+
       up = actual_col.sql_type.to_s.upcase.strip
 
       case declared_type
@@ -739,8 +727,13 @@ module Spinoff
       return nil if raw == "nil"
       return raw.to_i if raw.match?(/\A-?\d+\z/)
       return raw.to_f if raw.match?(/\A-?\d+\.\d+\z/)
+
       if (raw.start_with?('"') && raw.end_with?('"')) || (raw.start_with?("[") && raw.end_with?("]")) || (raw.start_with?("{") && raw.end_with?("}"))
-        JSON.parse(raw) rescue raw
+        begin
+          JSON.parse(raw)
+        rescue StandardError
+          raw
+        end
       elsif raw.start_with?("'") && raw.end_with?("'")
         raw[1...-1]
       else
@@ -758,7 +751,7 @@ module Spinoff
       if start_idx && end_idx
         end_idx += start_idx + 1
         indent = lines[start_idx][/\A[ \t]*/] || "  "
-        replacement = render_declarations(schema, indent: indent, include_markers: true) + "\n"
+        replacement = render_declarations(schema, indent:, include_markers: true) + "\n"
         lines[start_idx..end_idx] = [replacement]
         return lines.join
       end
@@ -766,9 +759,7 @@ module Spinoff
       # 2. Fallback for an unmarked model file: replace the contiguous table/primary_key/
       #    timestamps/column declaration block inside the target class, leaving everything else intact.
       class_idx = lines.index { |l| l.lstrip.start_with?("class #{class_name}") }
-      unless class_idx
-        raise Error, "existing file does not define class #{class_name} or #{MARKER_START}..#{MARKER_END} markers"
-      end
+      raise Error, "existing file does not define class #{class_name} or #{MARKER_START}..#{MARKER_END} markers" unless class_idx
 
       class_indent = lines[class_idx][/\A([ \t]*)/, 1]
       body_indent = "#{class_indent}  "
@@ -778,10 +769,9 @@ module Spinoff
       while i < lines.length
         line = lines[i]
         break if line.match?(/\A#{Regexp.escape(class_indent)}end\b/)
+
         stripped = line.strip
-        if stripped.match?(/\A(?:table|primary_key|timestamps|column)\b/)
-          decl_indices << i
-        end
+        decl_indices << i if stripped.match?(/\A(?:table|primary_key|timestamps|column)\b/)
         i += 1
       end
 

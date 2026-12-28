@@ -13,7 +13,7 @@ module ModelQueriesFixtures
     column :id, :integer
     column :name, :string, null: false
     many_to_many :articles, class_name: "Article", join_table: :article_tags,
-                            left_key: :tag_id, right_key: :article_id, order: :id
+      left_key: :tag_id, right_key: :article_id, order: :id
   end
 
   class Article < Base
@@ -25,12 +25,12 @@ module ModelQueriesFixtures
     column :score, :integer
     column :lock_version, :integer, null: false, default: 0
 
-    enum :status, [:draft, :open, :closed]
+    enum :status, %i[draft open closed]
     enum :priority, { low: 0, normal: 1, high: 2 }
     optimistic_locking
 
     many_to_many :tags, class_name: "Tag", join_table: :article_tags,
-                        left_key: :article_id, right_key: :tag_id, order: :name
+      left_key: :article_id, right_key: :tag_id, order: :name
 
     def self.open_articles = where_enum(:status, :open)
   end
@@ -83,12 +83,12 @@ class ModelQueriesTest < Minitest::Test
     t_db = ModelQueriesFixtures::Tag.create(name: "db")
     t_perf = ModelQueriesFixtures::Tag.create(name: "perf")
 
-    @db[:article_tags].import([:article_id, :tag_id], [
-      [a1.id, t_ruby.id],
-      [a1.id, t_db.id],
-      [a2.id, t_ruby.id],
-      [a2.id, t_perf.id]
-    ])
+    @db[:article_tags].import(%i[article_id tag_id], [
+                                [a1.id, t_ruby.id],
+                                [a1.id, t_db.id],
+                                [a2.id, t_ruby.id],
+                                [a2.id, t_perf.id]
+                              ])
 
     # Lazy access & dataset
     assert_equal %w[db ruby], a1.tags.map { |t| t.name }

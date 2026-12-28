@@ -14,24 +14,24 @@ DB.run("CREATE SCHEMA #{Spinoff.quote(schema_name)}")
 DB.run("SET search_path TO #{Spinoff.quote(schema_name)}")
 
 Spinoff::Migrator.run(DB, [
-  Spinoff::Migration.new(1) do |s|
-    s.create_table(:authors) do |t|
-      t.string :code, primary_key: true
-      t.string :name, null: false
-    end
-    s.create_table(:books) do |t|
-      t.primary_key :id
-      t.string :title, null: false, unique: true
-      t.string :author_code
-      t.boolean :sold, null: false, default: false
-      t.integer :pages
-      t.date :published_on
-      t.text :tags
-      t.datetime :created_at
-      t.datetime :updated_at
-    end
-  end
-])
+                        Spinoff::Migration.new(1) do |s|
+                          s.create_table(:authors) do |t|
+                            t.string :code, primary_key: true
+                            t.string :name, null: false
+                          end
+                          s.create_table(:books) do |t|
+                            t.primary_key :id
+                            t.string :title, null: false, unique: true
+                            t.string :author_code
+                            t.boolean :sold, null: false, default: false
+                            t.integer :pages
+                            t.date :published_on
+                            t.text :tags
+                            t.datetime :created_at
+                            t.datetime :updated_at
+                          end
+                        end
+                      ])
 
 class AppModel < Spinoff::Model
   def self.db = DB

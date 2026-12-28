@@ -85,7 +85,7 @@ module SequelFixture
         "current" => Sequel::Migrator.is_current?(db, MIGRATIONS),
         "authors" => db[:authors].order(:id).select(:id, :name, :bio, :book_count).all,
         "books" => db[:books].order(:id).select(:id, :author_id, :title, :cover, :price_cents).all
-                             .map { |b| b.merge(cover: b[:cover] && b[:cover].to_s.b) }
+          .map { |b| b.merge(cover: b[:cover] && b[:cover].to_s.b) }
       }
     ensure
       db.disconnect

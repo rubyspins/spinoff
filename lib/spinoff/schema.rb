@@ -19,6 +19,7 @@ module Spinoff
   def self.column_type(type)
     return type.sql if type.is_a?(Literal)
     raise ArgumentError, "SQLite has no array columns: use json" if type.is_a?(Array)
+
     case type
     when :integer then "integer"
     when :string then "varchar(255)"
@@ -63,60 +64,38 @@ module Spinoff
       end
     end
 
-    def integer(name, null: true, default: nil, unique: false, primary_key: false)
-      column(name, :integer, null: null, default: default, unique: unique, primary_key: primary_key)
-    end
+    def integer(name, null: true, default: nil, unique: false, primary_key: false) = column(name, :integer, null:, default:, unique:, primary_key:)
 
     # collate: "NOCASE" compares and sorts without regard to the case of ASCII letters; on
     # PostgreSQL it names one of the database's collations.
     def string(name, null: true, default: nil, unique: false, primary_key: false, collate: nil)
-      column(name, :string, null: null, default: default, unique: unique, primary_key: primary_key, collate: collate)
+      column(name, :string, null:, default:, unique:, primary_key:, collate:)
     end
 
-    def text(name, null: true, default: nil, unique: false, collate: nil)
-      column(name, :text, null: null, default: default, unique: unique, collate: collate)
-    end
+    def text(name, null: true, default: nil, unique: false, collate: nil) = column(name, :text, null:, default:, unique:, collate:)
 
-    def float(name, null: true, default: nil)
-      column(name, :float, null: null, default: default)
-    end
+    def float(name, null: true, default: nil) = column(name, :float, null:, default:)
 
-    def boolean(name, null: true, default: nil)
-      column(name, :boolean, null: null, default: default)
-    end
+    def boolean(name, null: true, default: nil) = column(name, :boolean, null:, default:)
 
-    def date(name, null: true, default: nil)
-      column(name, :date, null: null, default: default)
-    end
+    def date(name, null: true, default: nil) = column(name, :date, null:, default:)
 
     # Holds a Time, written as Spinoff.timestamp; read it back with Spinoff.time.
-    def datetime(name, null: true, default: nil)
-      column(name, :datetime, null: null, default: default)
-    end
+    def datetime(name, null: true, default: nil) = column(name, :datetime, null:, default:)
 
     # PostgreSQL's timestamptz, a moment in any zone; datetime on SQLite.
-    def timestamptz(name, null: true, default: nil)
-      column(name, :timestamptz, null: null, default: default)
-    end
+    def timestamptz(name, null: true, default: nil) = column(name, :timestamptz, null:, default:)
 
     # PostgreSQL's json, jsonb and uuid; text on SQLite.
-    def json(name, null: true, default: nil)
-      column(name, :json, null: null, default: default)
-    end
+    def json(name, null: true, default: nil) = column(name, :json, null:, default:)
 
-    def jsonb(name, null: true, default: nil)
-      column(name, :jsonb, null: null, default: default)
-    end
+    def jsonb(name, null: true, default: nil) = column(name, :jsonb, null:, default:)
 
     #   t.uuid :id, primary_key: true, default: Spinoff.lit("gen_random_uuid()")
-    def uuid(name, null: true, default: nil, unique: false, primary_key: false)
-      column(name, :uuid, null: null, default: default, unique: unique, primary_key: primary_key)
-    end
+    def uuid(name, null: true, default: nil, unique: false, primary_key: false) = column(name, :uuid, null:, default:, unique:, primary_key:)
 
     # A PostgreSQL array: t.array :tags, :text, null: false, default: [].
-    def array(name, type, null: true, default: nil)
-      column(name, [type], null: null, default: default)
-    end
+    def array(name, type, null: true, default: nil) = column(name, [type], null:, default:)
 
     # A column of type (:integer, :string, :text, :float, :boolean, :date, :datetime, :blob,
     # :timestamptz, :json, :jsonb or :uuid), or another SQL type: Spinoff.lit("mood").
@@ -130,9 +109,7 @@ module Spinoff
       @columns << Spinoff.column_sql(name, type, null, nil, unique, primary_key, table, on_delete, key, @dialect, collate)
     end
 
-    def unique(columns)
-      @constraints << "UNIQUE (#{Spinoff.column_list(columns)})"
-    end
+    def unique(columns) = @constraints << "UNIQUE (#{Spinoff.column_list(columns)})"
 
     # A named CHECK over columns: check :votes_value, value: [-1, 1], or check :price, "price > 0".
     def check(name, condition)
@@ -145,15 +122,13 @@ module Spinoff
       @indexes << Spinoff.index_sql(@name, columns, unique, name, using, only_missing: @only_missing)
     end
 
-    def create_sql
-      "CREATE TABLE #{"IF NOT EXISTS " if @only_missing}#{Spinoff.quote(@name)} (#{(@columns + @constraints).join(", ")})"
-    end
+    def create_sql = "CREATE TABLE #{"IF NOT EXISTS " if @only_missing}#{Spinoff.quote(@name)} (#{(@columns + @constraints).join(", ")})"
   end
 
   # One column definition, in the order Sequel writes it.
   def self.column_sql(name, type, null, default, unique, primary_key, table, on_delete, key = nil,
                       dialect = Spinoff.sqlite_dialect, collate = nil)
-    sql = +"#{quote(name)} #{dialect.column_type(type)}"
+    sql = "#{quote(name)} #{dialect.column_type(type)}"
     sql << " COLLATE #{dialect.collation_sql(collate)}" unless collate.nil?
     sql << dialect.default_sql(default) unless default.nil?
     sql << " NOT NULL" if !null || primary_key
@@ -237,19 +212,15 @@ module Spinoff
     list = columns.is_a?(Array) ? columns : [columns]
     index_name = name || default_index_name(table, list)
     method = using ? " USING #{quote(using)}" : ""
-    "CREATE #{unique ? "UNIQUE " : ""}INDEX #{"IF NOT EXISTS " if only_missing}#{quote(index_name)} ON #{quote(table)}#{method} (#{column_list(list)})"
+    "CREATE #{"UNIQUE " if unique}INDEX #{"IF NOT EXISTS " if only_missing}#{quote(index_name)} ON #{quote(table)}#{method} (#{column_list(list)})"
   end
 
   # <table>_<columns>_index, without the schema of a qualified table.
-  def self.default_index_name(table, columns)
-    "#{column_key(table) || table}_#{columns.map { |c| c.to_s }.join("_")}_index"
-  end
+  def self.default_index_name(table, columns) = "#{column_key(table) || table}_#{columns.map { |c| c.to_s }.join("_")}_index"
 
   # The schema operations a migration runs, on one Database.
   class Schema
-    def initialize(db)
-      @db = db
-    end
+    def initialize(db) = @db = db
 
     def [](table) = @db[table]
     def run(sql) = @db.run(sql)
@@ -386,12 +357,12 @@ module Spinoff
           fk = fk_by_col[cname]
           on_del = normalize_on_delete(fk["on_delete"])
           key = fk["to"] && fk["to"] != "id" ? fk["to"] : nil
-          builder.foreign_key(cname, fk["table"], type: type, null: !col["notnull"],
-                              on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key: key,
-                              collate: col["collation"])
+          builder.foreign_key(cname, fk["table"], type:, null: !col["notnull"],
+            on_delete: on_del, primary_key: pks.length == 1 && col["pk"] == 1, key:,
+            collate: col["collation"])
         else
           builder.column(cname, type, null: !col["notnull"], default: default_val,
-                         primary_key: pks.length == 1 && col["pk"] == 1, collate: col["collation"])
+            primary_key: pks.length == 1 && col["pk"] == 1, collate: col["collation"])
         end
       end
       builder.primary_key(pks.map { |c| c["name"] }) if pks.length > 1
@@ -441,24 +412,23 @@ module Spinoff
           opts << "primary_key: true" if pks.length == 1 && col["pk"] == 1
           opts << "collate: #{col["collation"].inspect}" if col["collation"]
           suffix = opts.empty? ? "" : ", #{opts.join(", ")}"
-          if type == :blob || (col["collation"] && type != :string && type != :text)
-            lines << "t.column :#{cname}, #{type.inspect}#{suffix}"
-          elsif type.is_a?(Array)
-            lines << "t.array :#{cname}, :#{type.first}#{suffix}"
-          else
-            lines << "t.#{type} :#{cname}#{suffix}"
-          end
+          lines << if type == :blob || (col["collation"] && type != :string && type != :text)
+                     "t.column :#{cname}, #{type.inspect}#{suffix}"
+                   elsif type.is_a?(Array)
+                     "t.array :#{cname}, :#{type.first}#{suffix}"
+                   else
+                     "t.#{type} :#{cname}#{suffix}"
+                   end
         end
       end
-      if pks.length > 1
-        lines << "t.primary_key [#{pks.map { |c| ":#{c["name"]}" }.join(", ")}]"
-      end
+      lines << "t.primary_key [#{pks.map { |c| ":#{c["name"]}" }.join(", ")}]" if pks.length > 1
       tbl["uniques"].each do |ucols|
         arg = ucols.length == 1 ? ":#{ucols[0]}" : "[#{ucols.map { |c| ":#{c}" }.join(", ")}]"
         lines << "t.unique #{arg}"
       end
       tbl["indexes"].each do |idx|
         next if idx["sql"]
+
         cols = idx["columns"]
         arg = cols.length == 1 ? ":#{cols[0]}" : "[#{cols.map { |c| ":#{c}" }.join(", ")}]"
         opts = []
@@ -484,38 +454,39 @@ module Spinoff
       return :blob if low == "blob" || low == "bytea"
       return :date if low == "date"
       return :datetime if low.start_with?("timestamp", "datetime")
+
       :text
     end
 
     def self.parse_default(raw, type)
       return nil if raw.nil?
+
       s = raw.to_s.strip
       # Strip matching outer parentheses (SQLite writes DEFAULT (0) or DEFAULT ('it''s')).
-      while s.length >= 2 && s.start_with?("(") && s.end_with?(")")
-        s = s[1..-2].strip
-      end
+      s = s[1..-2].strip while s.length >= 2 && s.start_with?("(") && s.end_with?(")")
       # Strip PostgreSQL type cast suffix like 'abc'::character varying.
       cast_idx = s.index("::")
       s = s[0...cast_idx].strip if cast_idx && !s.start_with?("'")
       if s.start_with?("'")
         close_q = s.rindex("'")
-        if close_q && close_q > 0
-          return s[1...close_q].gsub("''", "'")
-        end
+        return s[1...close_q].gsub("''", "'") if close_q && close_q > 0
       end
       return nil if s.casecmp("NULL") == 0
+
       if type == :boolean
         return true if s == "1" || s.casecmp("TRUE") == 0
         return false if s == "0" || s.casecmp("FALSE") == 0
       end
       return s.to_i if s.match?(/\A-?\d+\z/)
       return s.to_f if s.match?(/\A-?\d+\.\d+\z/)
+
       Spinoff.lit(raw.to_s.strip) # an expression, such as CURRENT_TIMESTAMP
     end
 
     def self.normalize_on_delete(action)
       low = action.to_s.upcase.strip
       return nil if low.empty? || low == "NO ACTION"
+
       low.downcase.tr(" ", "_").to_sym
     end
 

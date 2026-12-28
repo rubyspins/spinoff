@@ -6,16 +6,14 @@ require_relative "../lib/spinoff"
 # Spinoff.sqlite's connection options: applied on each open, read back, validated first.
 # probe/connections.rb prints the same inventory on both runtimes.
 class ConnectionSettingsTest < Minitest::Test
-  OPTIONS = {journal_mode: "wal", synchronous: "normal", foreign_keys: true, busy_timeout: 1500}.freeze
+  OPTIONS = { journal_mode: "wal", synchronous: "normal", foreign_keys: true, busy_timeout: 1500 }.freeze
 
   def setup
     @dir = Dir.mktmpdir("spinoff-settings")
     @path = File.join(@dir, "app.db")
   end
 
-  def teardown
-    FileUtils.remove_entry(@dir)
-  end
+  def teardown = FileUtils.remove_entry(@dir)
 
   def pragma(db, name) = db.single_value("PRAGMA #{name}", [])
 
@@ -54,8 +52,8 @@ class ConnectionSettingsTest < Minitest::Test
   end
 
   def test_invalid_options_raise_before_opening
-    [{foreign_keys: "yes"}, {busy_timeout: -1}, {busy_timeout: 1.5}, {journal_mode: "fast"},
-     {synchronous: "sometimes"}, {cache_size: "big"}, {mmap_size: -1}, {temp_store: "disk"}, {locking_mode: "shared"}].each do |options|
+    [{ foreign_keys: "yes" }, { busy_timeout: -1 }, { busy_timeout: 1.5 }, { journal_mode: "fast" },
+     { synchronous: "sometimes" }, { cache_size: "big" }, { mmap_size: -1 }, { temp_store: "disk" }, { locking_mode: "shared" }].each do |options|
       assert_raises(ArgumentError, options.inspect) { Spinoff.sqlite(@path, **options) }
     end
     refute File.exist?(@path)

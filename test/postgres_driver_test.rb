@@ -83,10 +83,10 @@ class PostgresDriverTest < Minitest::Test
   end
 
   def teardown
-    if @pg
-      @pg.exec("DROP TABLE IF EXISTS pg_driver_items") unless @pg.bad?
-      @pg.close
-    end
+    return unless @pg
+
+    @pg.exec("DROP TABLE IF EXISTS pg_driver_items") unless @pg.bad?
+    @pg.close
   end
 
   def test_exec_params_and_types
@@ -113,9 +113,9 @@ class PostgresDriverTest < Minitest::Test
 
   def test_prepared_statements_and_rebind
     @pg.exec_params("INSERT INTO pg_driver_items (name, big, ratio, active, raw) VALUES ($1, $2, $3, $4, $5)",
-                    ["empty-blob", nil, nil, false, Spinoff.blob("".b)])
+      ["empty-blob", nil, nil, false, Spinoff.blob("".b)])
     @pg.exec_params("INSERT INTO pg_driver_items (name, big, ratio, active, raw) VALUES ($1, $2, $3, $4, $5)",
-                    ["min-int", -9_223_372_036_854_775_808, -0.5, true, nil])
+      ["min-int", -9_223_372_036_854_775_808, -0.5, true, nil])
 
     st = @pg.prepare("SELECT name, big, ratio, active, raw FROM pg_driver_items WHERE active = $1 ORDER BY id")
     st.reset

@@ -10,9 +10,9 @@ Gem::Specification.new do |s|
   s.authors = ["Spinoff contributors"]
   s.license = "MIT"
   s.homepage = "https://github.com/rubyspins/spinoff"
-  s.metadata = {"changelog_uri" => "https://github.com/rubyspins/spinoff/blob/main/CHANGELOG.md",
+  s.metadata = { "changelog_uri" => "https://github.com/rubyspins/spinoff/blob/main/CHANGELOG.md",
                 "source_code_uri" => "https://github.com/rubyspins/spinoff",
-                "rubygems_mfa_required" => "true"}
+                "rubygems_mfa_required" => "true" }
   s.files = Dir["lib/**/*.rb", "spinoff/*.rb", "sig/**/*.rbs"] + ["spin.toml", "spinoff.rb", "spin-off.rb"] +
             ["README.md", "LICENSE", "CHANGELOG.md"]
   s.required_ruby_version = ">= 3.3"

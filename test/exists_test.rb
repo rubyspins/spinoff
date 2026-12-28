@@ -13,7 +13,7 @@ class ExistsTest < Minitest::Test
       t.integer :room_id
       t.integer :user_id
     end
-    @db.add_index(:memberships, [:room_id, :user_id], unique: true, name: "member")
+    @db.add_index(:memberships, %i[room_id user_id], unique: true, name: "member")
     @db[:users].insert(name: "Aya")
     @db[:memberships].insert(room_id: 1, user_id: 1)
     @members = @db[:memberships]

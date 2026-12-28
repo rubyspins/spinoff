@@ -12,9 +12,9 @@ class SchemaTest < Minitest::Test
     end
   end
 
-  def one_line(sql) = sql.strip.gsub("\n", " ")
+  def one_line(sql) = sql.strip.tr("\n", " ")
 
-  def sqlite_sql(name) = @db[:sqlite_master].where(name: name).get(:sql)
+  def sqlite_sql(name) = @db[:sqlite_master].where(name:).get(:sql)
 
   def test_create_table_writes_sequel_shaped_sql
     assert_equal one_line(<<~SQL), sqlite_sql("users")
@@ -28,8 +28,8 @@ class SchemaTest < Minitest::Test
       t.foreign_key :user_id, :users, null: false, on_delete: :cascade
       t.string :term_id, null: false
       t.integer :stage, null: false, default: 0
-      t.unique [:user_id, :term_id]
-      t.index [:user_id, :stage]
+      t.unique %i[user_id term_id]
+      t.index %i[user_id stage]
       t.index :term_id, unique: true
     end
     assert_equal one_line(<<~SQL), sqlite_sql("srs_items")
@@ -37,7 +37,7 @@ class SchemaTest < Minitest::Test
       "term_id" varchar(255) NOT NULL, "stage" integer DEFAULT (0) NOT NULL, UNIQUE ("user_id", "term_id"))
     SQL
     assert_equal %(CREATE INDEX "srs_items_user_id_stage_index" ON "srs_items" ("user_id", "stage")),
-                 sqlite_sql("srs_items_user_id_stage_index")
+      sqlite_sql("srs_items_user_id_stage_index")
     assert_match(/\ACREATE UNIQUE INDEX "srs_items_term_id_index"/, sqlite_sql("srs_items_term_id_index"))
   end
 
@@ -45,7 +45,7 @@ class SchemaTest < Minitest::Test
     @schema.create_table(:days) do |t|
       t.foreign_key :user_id, :users, null: false, on_delete: :cascade
       t.string :day, null: false
-      t.primary_key [:user_id, :day]
+      t.primary_key %i[user_id day]
     end
     @schema.create_table(:goals) do |t|
       t.foreign_key :user_id, :users, null: false, on_delete: :cascade, primary_key: true
@@ -59,11 +59,11 @@ class SchemaTest < Minitest::Test
     @schema.add_column(:users, :avatar, :string)
     @schema.add_column(:users, :score, :integer, null: false, default: 0)
     @schema.rename_column(:users, :avatar, :picture)
-    @schema.add_index(:users, [:name, :score])
+    @schema.add_index(:users, %i[name score])
     @db[:users].insert(name: "a")
-    assert_equal({"picture" => nil, "score" => 0}, @db[:users].select(:picture, :score).first)
+    assert_equal({ "picture" => nil, "score" => 0 }, @db[:users].select(:picture, :score).first)
     refute_nil sqlite_sql("users_name_score_index")
-    @schema.drop_index(:users, [:name, :score])
+    @schema.drop_index(:users, %i[name score])
     assert_nil sqlite_sql("users_name_score_index")
     @schema.drop_column(:users, :picture)
     @schema.rename_table(:users, :people)
@@ -81,7 +81,7 @@ class SchemaTest < Minitest::Test
     @db[:notes].insert("the body" => "hi", "a, b" => "c")
     @schema.set_column_not_null(:notes, "the body")
     @schema.set_column_allow_null(:notes, "a, b")
-    assert_equal({"id" => 1, "the body" => "hi", "a, b" => "c", "code" => "x -- y, /* z"}, @db[:notes].first)
+    assert_equal({ "id" => 1, "the body" => "hi", "a, b" => "c", "code" => "x -- y, /* z" }, @db[:notes].first)
     assert_raises(Spinoff::NotNullConstraintViolation) { @db[:notes].insert("a, b" => "c") }
     @db[:notes].insert("the body" => "no code")
     assert_equal 2, @db[:notes].count
@@ -111,9 +111,7 @@ class SchemaTest < Minitest::Test
     assert_equal 'SQLite has no collation "NOCASE; --": use NOCASE, RTRIM or BINARY', error.message
   end
 
-  def test_unknown_type
-    assert_raises(ArgumentError) { @schema.add_column(:users, :x, :money) }
-  end
+  def test_unknown_type = assert_raises(ArgumentError) { @schema.add_column(:users, :x, :money) }
 
   # The DDL Sequel writes for DateTime and TrueClass columns.
   def test_datetime_and_boolean_columns
@@ -133,10 +131,10 @@ class SchemaTest < Minitest::Test
       t.string :name, null: false
       t.index :name
     end
-    @db.add_index(:pens, [:name, :id], unique: true, name: "pens_unique")
+    @db.add_index(:pens, %i[name id], unique: true, name: "pens_unique")
     assert_equal 1, @db[:pens].insert(name: "Fude")
     indexes = @db.fetch_all("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pens' ORDER BY name", [])
-    assert_equal ["pens_name_index", "pens_unique"], indexes.map { |row| row["name"] }
+    assert_equal %w[pens_name_index pens_unique], indexes.map { |row| row["name"] }
 
     @db.drop_table(:pens)
     assert_raises(Spinoff::SQLiteError) { @db[:pens].count }

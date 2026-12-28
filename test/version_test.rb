@@ -6,9 +6,7 @@ require_relative "../lib/spinoff/version"
 class VersionTest < Minitest::Test
   CHANGELOG = File.read(File.expand_path("../CHANGELOG.md", __dir__))
 
-  def test_source_version_format
-    assert_match(/\A\d+\.\d+\.\d+(?:\.dev|\.pre\d+)?\z/, Spinoff::VERSION)
-  end
+  def test_source_version_format = assert_match(/\A\d+\.\d+\.\d+(?:\.dev|\.pre\d+)?\z/, Spinoff::VERSION)
 
   def test_newest_release_is_dated_and_consistent_with_source
     heading = CHANGELOG[/^## \[(\d+\.\d+\.\d+(?:\.pre\d+)?)\][^\n]*/]
@@ -22,9 +20,7 @@ class VersionTest < Minitest::Test
     assert_match(/ - \d{4}-\d{2}-\d{2}\z/, heading, "the release heading needs a date")
   end
 
-  def test_unreleased_comes_first
-    assert_operator CHANGELOG.index("## [Unreleased]"), :<, CHANGELOG.index(/^## \[\d/)
-  end
+  def test_unreleased_comes_first = assert_operator CHANGELOG.index("## [Unreleased]"), :<, CHANGELOG.index(/^## \[\d/)
 
   def test_gemspec_uses_the_version
     spec = Gem::Specification.load(File.expand_path("../spinoff.gemspec", __dir__))

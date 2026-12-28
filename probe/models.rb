@@ -55,6 +55,7 @@ module Library
 
     def after_save
       raise ArgumentError, "refused" if pages == 13
+
       Book.create(title: "darn") if pages == 14
     end
 

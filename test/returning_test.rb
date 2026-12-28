@@ -18,9 +18,7 @@ class ReturningTest < Minitest::Test
     @items = @db[:items]
   end
 
-  def teardown
-    @db.close
-  end
+  def teardown = @db.close
 
   def test_insert_returning_all_and_selected_columns
     rows = @items.returning.insert(name: "Pen", price: 120, weight: 0.5)
@@ -60,7 +58,7 @@ class ReturningTest < Minitest::Test
       update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"items\".\"price\", ?)", 0)
     )
     assert_equal [{ "id" => id1, "price" => 500, "status" => "updated" }],
-                 upsert.returning(:id, :price, :status).insert(name: "Pen", price: 500)
+      upsert.returning(:id, :price, :status).insert(name: "Pen", price: 500)
 
     # Guarded update that skips returns [].
     assert_equal [], upsert.returning(:id, :price).insert(name: "Ink", price: 1)
@@ -81,7 +79,7 @@ class ReturningTest < Minitest::Test
     id3 = @items.insert(name: "Ink", price: 300, status: "active")
 
     updated = @items.where(status: "active").returning(:id, :price, :status)
-                    .update(price: Spinoff.lit("coalesce(\"price\", ?) + ?", 0, 10), status: "sold")
+      .update(price: Spinoff.lit("coalesce(\"price\", ?) + ?", 0, 10), status: "sold")
     assert_equal [
       { "id" => id1, "price" => 110, "status" => "sold" },
       { "id" => id3, "price" => 310, "status" => "sold" }
@@ -113,9 +111,9 @@ class ReturningTest < Minitest::Test
   def test_returning_chaining_order_and_joined_refusal
     id1 = @items.insert(name: "Pen", price: 100, status: "active")
     assert_equal [{ "id" => id1, "price" => 250 }],
-                 @items.returning(:id, :price).where(name: "Pen").update(price: 250)
+      @items.returning(:id, :price).where(name: "Pen").update(price: 250)
     assert_equal [{ "id" => id1 }],
-                 @items.returning(:id).where(name: "Pen").delete
+      @items.returning(:id).where(name: "Pen").delete
 
     @db.run("CREATE TABLE tags (id INTEGER PRIMARY KEY, item_id INTEGER)")
     joined = @items.join(:tags, item_id: :id).returning(:id)
@@ -158,7 +156,7 @@ class ReturningTest < Minitest::Test
     ts = Time.utc(2026, 12, 16, 5, 30, 0, 123_456)
 
     inserted = @items.returning(:id, :name, :price, :status, :raw)
-                     .insert(name: tricky, price: nil, status: ts, raw: Spinoff.blob(bytes))
+      .insert(name: tricky, price: nil, status: ts, raw: Spinoff.blob(bytes))
     assert_equal 1, inserted.length
     row = inserted.first
     assert_equal tricky, row["name"]

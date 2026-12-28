@@ -30,39 +30,74 @@ class PostgresTransactionTest < Minitest::Test
   end
 
   def committed = @reader[:pg_tx_items].order(:n).select_map(:n)
-  def add(n) = @db[:pg_tx_items].insert(n: n)
+  def add(n) = @db[:pg_tx_items].insert(n:)
 
   def test_normal_next_break_return_throw_commit
-    assert_equal :done, @db.transaction { add(1); :done }
+    assert_equal :done, @db.transaction {
+      add(1)
+      :done
+    }
     assert_equal [1], committed
 
-    assert_equal :next, @db.transaction { add(2); next :next }
+    assert_equal :next, @db.transaction {
+      add(2)
+      next :next
+    }
     assert_equal [1, 2], committed
 
-    result = @db.transaction { add(3); break :broke }
+    result = @db.transaction do
+      add(3)
+      break :broke
+    end
     assert_equal :broke, result
     assert_equal [1, 2, 3], committed
 
-    fn = -> { @db.transaction { add(4); return :ret } }
+    fn = lambda {
+      @db.transaction do
+        add(4)
+        return :ret
+      end
+    }
     assert_equal :ret, fn.call
     assert_equal [1, 2, 3, 4], committed
 
-    caught = catch(:out) { @db.transaction { add(5); throw :out, :thrown } }
+    caught = catch(:out) do
+      @db.transaction do
+        add(5)
+        throw :out, :thrown
+      end
+    end
     assert_equal :thrown, caught
     assert_equal [1, 2, 3, 4, 5], committed
   end
 
   def test_errors_and_rollback_option_undo
-    assert_raises(ArgumentError) { @db.transaction { add(1); raise ArgumentError, "boom" } }
+    assert_raises(ArgumentError) do
+      @db.transaction do
+        add(1)
+        raise ArgumentError, "boom"
+      end
+    end
     assert_equal [], committed
 
-    assert_raises(Halt) { @db.transaction { add(2); raise Halt } }
+    assert_raises(Halt) do
+      @db.transaction do
+        add(2)
+        raise Halt
+      end
+    end
     assert_equal [], committed
 
-    assert_equal :kept, @db.transaction(rollback: true) { add(3); :kept }
+    assert_equal :kept, @db.transaction(rollback: true) {
+      add(3)
+      :kept
+    }
     assert_equal [], committed
 
-    assert_equal :broke, @db.transaction(rollback: true) { add(4); break :broke }
+    assert_equal :broke, @db.transaction(rollback: true) {
+      add(4)
+      break :broke
+    }
     assert_equal [], committed
 
     # Connection is healthy for a fresh transaction afterwards.
@@ -76,7 +111,10 @@ class PostgresTransactionTest < Minitest::Test
       # Inner constraint error aborts the savepoint in PG; rolling back the savepoint
       # recovers the outer transaction cleanly.
       assert_raises(Spinoff::UniqueConstraintViolation) do
-        @db.transaction { add(2); add(1) }
+        @db.transaction do
+          add(2)
+          add(1)
+        end
       end
       @db.transaction(rollback: true) { add(3) }
       @db.transaction { add(4) }

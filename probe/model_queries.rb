@@ -36,7 +36,7 @@ class MqTag < MqBase
   column :id, :integer
   column :name, :string, null: false
   many_to_many :articles, class_name: "MqArticle", join_table: :article_tags,
-                          left_key: :tag_id, right_key: :article_id, order: :id
+    left_key: :tag_id, right_key: :article_id, order: :id
 end
 
 class MqArticle < MqBase
@@ -48,12 +48,12 @@ class MqArticle < MqBase
   column :score, :integer
   column :lock_version, :integer, null: false, default: 0
 
-  enum :status, [:draft, :open, :closed]
+  enum :status, %i[draft open closed]
   enum :priority, { low: 0, normal: 1, high: 2 }
   optimistic_locking
 
   many_to_many :tags, class_name: "MqTag", join_table: :article_tags,
-                      left_key: :article_id, right_key: :tag_id, order: :name
+    left_key: :article_id, right_key: :tag_id, order: :name
 
   def self.open_articles = where_enum(:status, :open)
 end
@@ -61,9 +61,7 @@ end
 class QueryCounter
   attr_reader :count
 
-  def initialize
-    @count = 0
-  end
+  def initialize = @count = 0
 
   def hello(_a, _b) = nil
   def query_start(_id, _op, _cache, _src) = (@count += 1)
@@ -83,9 +81,9 @@ a3 = MqArticle.create(title: "Gamma", status: :draft, priority: :low, score: 30)
 t_ruby = MqTag.create(name: "ruby")
 t_db = MqTag.create(name: "db")
 t_perf = MqTag.create(name: "perf")
-MQ_DB[:article_tags].import([:article_id, :tag_id], [
-  [a1.id, t_ruby.id], [a1.id, t_db.id], [a2.id, t_ruby.id], [a2.id, t_perf.id]
-])
+MQ_DB[:article_tags].import(%i[article_id tag_id], [
+                              [a1.id, t_ruby.id], [a1.id, t_db.id], [a2.id, t_ruby.id], [a2.id, t_perf.id]
+                            ])
 
 # many_to_many lazy, dataset, reverse, and single-query eager
 show "m2m_lazy", [a1.tags.map { |t| t.name }, a3.tags.map { |t| t.name }]
@@ -193,7 +191,7 @@ LineItem.create(order_id: o1.id, product_id: book.id)
 LineItem.create(order_id: o2.id, product_id: book.id)
 LineItem.create(order_id: o3.id, product_id: book.id)
 LineItem.create(order_id: o4.id, product_id: mug.id)
-o_empty = Order.create(customer_id: dk.id, status: "pending", placed_at: now - 4 * 86_400)
+Order.create(customer_id: dk.id, status: "pending", placed_at: now - 4 * 86_400)
 
 dyn = Order
   .joins(:customer, line_items: :product)

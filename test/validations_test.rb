@@ -88,7 +88,7 @@ module ValidationFixtures
       when :unique_scoped
         validates_uniqueness :code, scope: :role
       when :unique_multi_scope
-        validates_uniqueness :code, scope: [:role, :age], case_sensitive: false
+        validates_uniqueness :code, scope: %i[role age], case_sensitive: false
       when :unique_allow
         validates_uniqueness :email, allow_nil: true
         validates_uniqueness :bio, allow_blank: true
@@ -105,9 +105,7 @@ module ValidationFixtures
     column :user_id, :integer, null: false
     column :handle, :string, null: false
 
-    def validate
-      validates_uniqueness :handle, scope: :org_id, case_sensitive: false
-    end
+    def validate = validates_uniqueness :handle, scope: :org_id, case_sensitive: false
   end
 end
 

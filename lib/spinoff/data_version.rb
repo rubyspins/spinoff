@@ -15,6 +15,7 @@ module Spinoff
   class DataVersion
     def initialize(&connect)
       raise ArgumentError, "DataVersion needs a block that opens a connection" if connect.nil?
+
       @connect = connect
       @lock = Mutex.new
       @db = nil

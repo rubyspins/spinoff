@@ -29,8 +29,8 @@ show "plain_insert", plain_id
 
 # Alias, function, qualified column, and replacing an earlier returning clause.
 show "alias_fn", items.returning(:id)
-                      .returning(Spinoff.as(:id, :item_id), Spinoff.as(Spinoff.function(:upper, :name), :uname))
-                      .insert(name: "Nib", price: 50)
+  .returning(Spinoff.as(:id, :item_id), Spinoff.as(Spinoff.function(:upper, :name), :uname))
+  .insert(name: "Nib", price: 50)
 show "qualified", items.returning(Spinoff.qualify(:items, :id)).insert(name: "Cap", price: 75)
 
 # Validation errors.
@@ -57,14 +57,14 @@ show "conflict_nothing_skip", items.insert_conflict.returning(:id, :name).insert
 show "conflict_nothing_new", items.insert_conflict.returning(:id, :name).insert(name: "Lead", price: 40)
 
 # Update returning multiple rows, literal expression binds, zero matches, and plain update count.
-updated = items.where(name: ["Pen", "Pad"]).returning(:id, :price, :status)
-               .update(price: Spinoff.lit("coalesce(\"price\", ?) + ?", 0, 10), status: "sold")
+updated = items.where(name: %w[Pen Pad]).returning(:id, :price, :status)
+  .update(price: Spinoff.lit("coalesce(\"price\", ?) + ?", 0, 10), status: "sold")
 show "update_ret", updated.sort_by { |r| r["id"] }
 show "update_empty", items.where(name: "Missing").returning(:id).update(price: 1)
 show "plain_update", items.where(name: "Cap").update(status: "kept")
 
 # Delete returning multiple rows, empty list, zero matches, and plain delete count.
-deleted = items.where(name: ["Nib", "Lead"]).returning(:id, :name).delete
+deleted = items.where(name: %w[Nib Lead]).returning(:id, :name).delete
 show "delete_ret", deleted.sort_by { |r| r["id"] }
 show "delete_empty_in", items.where(id: []).returning(:id).delete
 show "update_empty_in", items.where(id: []).returning(:id).update(price: 999)
@@ -77,13 +77,13 @@ in_res = items.returning(:id, :name).insert(name: "Quill", price: 80) { |r| stre
 show "block_insert", [in_res, stream_in]
 
 stream_up = []
-up_res = items.where(name: ["Pen", "Ink"]).returning(:id, :price).update(price: 77) do |r|
+up_res = items.where(name: %w[Pen Ink]).returning(:id, :price).update(price: 77) do |r|
   stream_up << [r["id"], r["price"], items.count]
 end
 show "block_update", [up_res, stream_up.sort_by { |x| x[0] }]
 
 broke = []
-items.where(name: ["Pad", "Quill"]).returning(:id).delete do |r|
+items.where(name: %w[Pad Quill]).returning(:id).delete do |r|
   broke << r["id"]
   break
 end
@@ -94,16 +94,14 @@ tricky = "O'Neil \"quoted\" Café ✓ ; DROP TABLE items; --"
 blob = "\x00\x01\x7f\x80\xff\x00".b
 ts = Time.utc(2026, 12, 16, 5, 30, 0, 123_456)
 bound_rows = items.returning(:name, :price, :status, :raw)
-                  .insert(name: tricky, price: nil, status: ts, raw: Spinoff.blob(blob))
+  .insert(name: tricky, price: nil, status: ts, raw: Spinoff.blob(blob))
 r0 = bound_rows.first
 show "bound_roundtrip", [r0["name"], r0["price"], r0["status"], r0["raw"].bytes]
 
 max_vars = 32_766
 DB.fetch_all("PRAGMA compile_options").each do |opt|
   val = opt["compile_options"].to_s
-  if val.start_with?("MAX_VARIABLE_NUMBER=")
-    max_vars = val.delete_prefix("MAX_VARIABLE_NUMBER=").to_i
-  end
+  max_vars = val.delete_prefix("MAX_VARIABLE_NUMBER=").to_i if val.start_with?("MAX_VARIABLE_NUMBER=")
 end
 too_many = Array.new(max_vars + 1) { |idx| 1_000_000 + idx }
 begin

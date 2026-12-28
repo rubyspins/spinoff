@@ -16,7 +16,11 @@ class FileWriteLockTest < Minitest::Test
   end
 
   def teardown
-    @open.each { |db| db.close rescue nil }
+    @open.each do |db|
+      db.close
+    rescue StandardError
+      nil
+    end
     Spinoff::FILE_WRITE_LOCKS.clear
     FileUtils.remove_entry(@dir)
   end
@@ -46,9 +50,7 @@ class FileWriteLockTest < Minitest::Test
     refute_path_exists "#{@path}-writer"
   end
 
-  def test_an_empty_path_is_refused
-    assert_raises(ArgumentError) { Spinoff::FileWriteLock.new("") }
-  end
+  def test_an_empty_path_is_refused = assert_raises(ArgumentError) { Spinoff::FileWriteLock.new("") }
 
   def test_threads_of_one_process_take_turns
     # The first lock must not give each thread its own Mutex: they would all reach the
@@ -61,7 +63,10 @@ class FileWriteLockTest < Minitest::Test
       Thread.new do
         5.times do
           lock.lock
-          guard.synchronize { overlaps += 1 if inside > 0; inside += 1 }
+          guard.synchronize do
+            overlaps += 1 if inside > 0
+            inside += 1
+          end
           sleep 0.002
           guard.synchronize { inside -= 1 }
           lock.unlock
@@ -87,7 +92,11 @@ class FileWriteLockTest < Minitest::Test
       end
     end
     sleep 0.05 until rounds > 100 # the loop has the lock warm
-    waiter = Thread.new { lock.lock; lock.unlock; true }
+    waiter = Thread.new do
+      lock.lock
+      lock.unlock
+      true
+    end
     got = waiter.join(10)
     looping = false
     loop_thread.join(10)
@@ -112,7 +121,11 @@ class FileWriteLockTest < Minitest::Test
     lock.lock
     other = Thread.new { lock.unlock } # this thread never took it
     other.join(5)
-    taker = Thread.new { lock.lock; lock.unlock; true }
+    taker = Thread.new do
+      lock.lock
+      lock.unlock
+      true
+    end
     refute taker.join(0.5), "a stray unlock released the holder's lock"
     lock.unlock
     assert taker.join(5), "the lock was not released"
@@ -198,8 +211,16 @@ class FileWriteLockTest < Minitest::Test
     assert_equal "held", reader.read(4)
 
     ticks = 0
-    ticking = Thread.new { loop { ticks += 1; sleep 0.01 } }
-    waiter = Thread.new { lock.lock; lock.unlock }
+    ticking = Thread.new do
+      loop do
+        ticks += 1
+        sleep 0.01
+      end
+    end
+    waiter = Thread.new do
+      lock.lock
+      lock.unlock
+    end
     waiter.join(5)
     ticking.kill
     Process.wait(pid)

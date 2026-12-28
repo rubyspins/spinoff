@@ -18,7 +18,7 @@ module ModelAdditionsFixtures
     column :status, :string, null: false, default: "draft"
     column :created_at, :datetime, null: false
     column :updated_at, :datetime, null: false
-    enum :status, [:draft, :published]
+    enum :status, %i[draft published]
     has_many :comments, dependent: :destroy, order: :id
     has_one :summary, dependent: :destroy
 
@@ -47,7 +47,7 @@ module ModelAdditionsFixtures
 
     def before_destroy
       ModelAdditionsFixtures.events << "comment:before_destroy:#{id}"
-      raise RuntimeError, "veto comment destroy" if body == "veto"
+      raise "veto comment destroy" if body == "veto"
     end
 
     def after_destroy = ModelAdditionsFixtures.events << "comment:after_destroy:#{id}"

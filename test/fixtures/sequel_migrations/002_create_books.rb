@@ -7,7 +7,7 @@ Sequel.migration do
       String :title, null: false
       File :cover
       Integer :price_cents
-      index [:author_id, :title], unique: true
+      index %i[author_id title], unique: true
     end
     run "CREATE TRIGGER books_count AFTER INSERT ON books BEGIN " \
         "UPDATE authors SET book_count = book_count + 1 WHERE id = NEW.author_id; END"

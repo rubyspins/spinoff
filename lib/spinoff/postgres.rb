@@ -39,7 +39,7 @@ module Spinoff
         raise e
       end
     end
-    Database.new(conn, PostgresDialect.new(readonly: readonly), statement_cache_size: statement_cache_size)
+    Database.new(conn, PostgresDialect.new(readonly:), statement_cache_size:)
   end
 
   class Postgres
@@ -84,6 +84,7 @@ module Spinoff
           return INTEGER if val >= INT64_MIN && val <= INT64_MAX
         end
         return FLOAT if text.include?(".") || text.include?("e") || text.include?("E")
+
         TEXT
       else TEXT
       end
@@ -93,9 +94,11 @@ module Spinoff
     # so a time reads as it was written, as on SQLite, and compares as text.
     def self.value_text(oid, text)
       return text unless oid == TIMESTAMPOID || oid == TIMESTAMPTZOID
+
       zone = text.end_with?("+00") ? "+00" : ""
       time = zone.empty? ? text : text[0, text.length - 3]
       return text unless time.match?(/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?\z/)
+
       time = "#{time}." if time.length == 19
       "#{time.ljust(26, "0")}#{zone}"
     end
@@ -113,12 +116,11 @@ module Spinoff
 
     def self.check_text!(value)
       raise Spinoff::PostgresError, "string contains null byte" if value.include?("\0")
+
       value
     end
 
-    def self.format_time(time)
-      time.getutc.strftime("%Y-%m-%d %H:%M:%S.%6N")
-    end
+    def self.format_time(time) = time.getutc.strftime("%Y-%m-%d %H:%M:%S.%6N")
   end
 end
 
@@ -538,7 +540,7 @@ if RUBY_ENGINE == "spinel"
     ffi_func :spinoff_pg_status, [:long], :int
     ffi_func :spinoff_pg_tx_status, [:long], :int
     ffi_func :spinoff_pg_alive, [:long], :int
-    ffi_func :spinoff_pg_wait_notify, [:long, :int], :long, blocking: true
+    ffi_func :spinoff_pg_wait_notify, %i[long int], :long, blocking: true
     ffi_func :spinoff_pg_notify_channel, [:long], :str
     ffi_func :spinoff_pg_notify_payload, [:long], :str
     ffi_func :spinoff_pg_notify_pid, [:long], :int
@@ -550,28 +552,28 @@ if RUBY_ENGINE == "spinel"
     ffi_func :spinoff_pg_params_new, [], :long
     ffi_func :spinoff_pg_params_clear, [:long], :void
     ffi_func :spinoff_pg_params_free, [:long], :void
-    ffi_func :spinoff_pg_params_set_null, [:long, :int], :int
-    ffi_func :spinoff_pg_params_set_text, [:long, :int, :int, :binstr, :long], :int
-    ffi_func :spinoff_pg_params_set_blob, [:long, :int, :binstr, :long], :int
+    ffi_func :spinoff_pg_params_set_null, %i[long int], :int
+    ffi_func :spinoff_pg_params_set_text, %i[long int int binstr long], :int
+    ffi_func :spinoff_pg_params_set_blob, %i[long int binstr long], :int
 
-    ffi_func :spinoff_pg_exec, [:long, :str], :long, blocking: true
-    ffi_func :spinoff_pg_exec_params, [:long, :str, :long], :long, blocking: true
-    ffi_func :spinoff_pg_prepare, [:long, :str, :str], :long, blocking: true
-    ffi_func :spinoff_pg_exec_prepared, [:long, :str, :long], :long, blocking: true
+    ffi_func :spinoff_pg_exec, %i[long str], :long, blocking: true
+    ffi_func :spinoff_pg_exec_params, %i[long str long], :long, blocking: true
+    ffi_func :spinoff_pg_prepare, %i[long str str], :long, blocking: true
+    ffi_func :spinoff_pg_exec_prepared, %i[long str long], :long, blocking: true
 
     ffi_func :spinoff_pg_res_status, [:long], :int
     ffi_func :spinoff_pg_res_sqlstate, [:long], :str
     ffi_func :spinoff_pg_res_errmsg, [:long], :str
     ffi_func :spinoff_pg_res_ntuples, [:long], :int
     ffi_func :spinoff_pg_res_nfields, [:long], :int
-    ffi_func :spinoff_pg_res_fname, [:long, :int], :str
-    ffi_func :spinoff_pg_res_ftype, [:long, :int], :int
-    ffi_func :spinoff_pg_res_isnull, [:long, :int, :int], :int
-    ffi_func :spinoff_pg_res_int, [:long, :int, :int], :long
-    ffi_func :spinoff_pg_res_float, [:long, :int, :int], :double
-    ffi_func :spinoff_pg_res_bool, [:long, :int, :int], :int
-    ffi_func :spinoff_pg_res_text, [:long, :int, :int], :binstr
-    ffi_func :spinoff_pg_res_blob, [:long, :int, :int], :binstr
+    ffi_func :spinoff_pg_res_fname, %i[long int], :str
+    ffi_func :spinoff_pg_res_ftype, %i[long int], :int
+    ffi_func :spinoff_pg_res_isnull, %i[long int int], :int
+    ffi_func :spinoff_pg_res_int, %i[long int int], :long
+    ffi_func :spinoff_pg_res_float, %i[long int int], :double
+    ffi_func :spinoff_pg_res_bool, %i[long int int], :int
+    ffi_func :spinoff_pg_res_text, %i[long int int], :binstr
+    ffi_func :spinoff_pg_res_blob, %i[long int int], :binstr
     ffi_func :spinoff_pg_res_cmd_tuples, [:long], :long
     ffi_func :spinoff_pg_res_clear, [:long], :void
   end
@@ -635,9 +637,7 @@ if RUBY_ENGINE == "spinel"
           check_bind(i, SpinoffPG.spinoff_pg_params_set_blob(@params, i, bytes, bytes.bytesize))
         end
 
-        def bind_null(i)
-          check_bind(i, SpinoffPG.spinoff_pg_params_set_null(@params, i))
-        end
+        def bind_null(i) = check_bind(i, SpinoffPG.spinoff_pg_params_set_null(@params, i))
 
         def step
           unless @executed
@@ -649,8 +649,10 @@ if RUBY_ENGINE == "spinel"
               # Another connection changed the columns this statement returns. A transaction
               # is aborted by now, so only a statement on its own can run again.
               raise e unless @used
+
               @stale = true
               raise e if @connection.in_transaction?
+
               renew
               @res = execute
             end
@@ -669,6 +671,7 @@ if RUBY_ENGINE == "spinel"
 
         def column_type(i)
           return Postgres::NULL if SpinoffPG.spinoff_pg_res_isnull(@res, @row, i) == 1
+
           oid = SpinoffPG.spinoff_pg_res_ftype(@res, i)
           raw = oid == Postgres::NUMERICOID ? SpinoffPG.spinoff_pg_res_text(@res, @row, i) : nil
           Postgres.column_type_for_oid(oid, raw)
@@ -687,6 +690,7 @@ if RUBY_ENGINE == "spinel"
 
         def close
           return if @closed
+
           @closed = true
           clear_result
           if @params != 0
@@ -718,14 +722,15 @@ if RUBY_ENGINE == "spinel"
         end
 
         def clear_result
-          if @res != 0
-            SpinoffPG.spinoff_pg_res_clear(@res)
-            @res = 0
-          end
+          return unless @res != 0
+
+          SpinoffPG.spinoff_pg_res_clear(@res)
+          @res = 0
         end
 
         def check_bind(i, rc)
           raise Spinoff::PostgresError, "bind index out of range: #{i}" unless rc == 0
+
           self
         end
       end
@@ -746,30 +751,27 @@ if RUBY_ENGINE == "spinel"
       end
 
       def handle = @conn
-      def changes = @changes
+      attr_reader :changes
+
       def record_changes(n) = (@changes = n)
 
-      def bad?
-        @conn == 0 || SpinoffPG.spinoff_pg_status(@conn) != CONNECTION_OK
-      end
+      def bad? = @conn == 0 || SpinoffPG.spinoff_pg_status(@conn) != CONNECTION_OK
 
-      def alive?
-        @conn != 0 && SpinoffPG.spinoff_pg_alive(@conn) == 1
-      end
+      def alive? = @conn != 0 && SpinoffPG.spinoff_pg_alive(@conn) == 1
 
       def in_transaction?
         return false if bad?
+
         tx = SpinoffPG.spinoff_pg_tx_status(@conn)
         tx == PQTRANS_INTRANS || tx == PQTRANS_INERROR
       end
 
       # True after an error inside a transaction, until it is rolled back.
-      def aborted?
-        !bad? && SpinoffPG.spinoff_pg_tx_status(@conn) == PQTRANS_INERROR
-      end
+      def aborted? = !bad? && SpinoffPG.spinoff_pg_tx_status(@conn) == PQTRANS_INERROR
 
       def reset!
         raise Spinoff::PostgresError, CLOSED if @closed
+
         if @conn == 0
           @conn = SpinoffPG.spinoff_pg_connect(@conninfo)
         else
@@ -828,8 +830,10 @@ if RUBY_ENGINE == "spinel"
 
       def deallocate(name)
         return if @conn == 0 || bad?
+
         tx = SpinoffPG.spinoff_pg_tx_status(@conn)
         return unless tx == PQTRANS_IDLE || tx == PQTRANS_INTRANS
+
         res = SpinoffPG.spinoff_pg_exec(@conn, "DEALLOCATE \"#{name}\"")
         SpinoffPG.spinoff_pg_res_clear(res) if res != 0
         nil
@@ -839,14 +843,13 @@ if RUBY_ENGINE == "spinel"
       # seconds (nil waits for ever). It waits a second at a time, so signals are seen.
       def wait_for_notification(timeout)
         raise Spinoff::PostgresError, CLOSED if @closed
+
         ends = timeout ? Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout : 0.0
         while true
           left = timeout ? ends - Process.clock_gettime(Process::CLOCK_MONOTONIC) : 1.0
           left = 0.0 if left < 0
           note = SpinoffPG.spinoff_pg_wait_notify(@conn, left > 1 ? 1000 : (left * 1000).ceil)
-          if note == -1
-            raise Spinoff::PostgresError.for("", SpinoffPG.spinoff_pg_errmsg(@conn), bad_connection: true)
-          end
+          raise Spinoff::PostgresError.for("", SpinoffPG.spinoff_pg_errmsg(@conn), bad_connection: true) if note == -1
           return take_notification(note) unless note == 0
           return nil if timeout && left <= 1 && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= ends
         end
@@ -863,11 +866,11 @@ if RUBY_ENGINE == "spinel"
 
       def check_result!(res)
         raise Spinoff::PostgresError, CLOSED if @closed
-        if res == 0
-          raise Spinoff::PostgresError.for("", SpinoffPG.spinoff_pg_errmsg(@conn), bad_connection: bad?)
-        end
+        raise Spinoff::PostgresError.for("", SpinoffPG.spinoff_pg_errmsg(@conn), bad_connection: bad?) if res == 0
+
         status = SpinoffPG.spinoff_pg_res_status(res)
         return if status == PGRES_COMMAND_OK || status == PGRES_TUPLES_OK || status == PGRES_EMPTY_QUERY
+
         sqlstate = SpinoffPG.spinoff_pg_res_sqlstate(res)
         msg = SpinoffPG.spinoff_pg_res_errmsg(res)
         msg = SpinoffPG.spinoff_pg_errmsg(@conn) if msg.empty?
@@ -911,6 +914,7 @@ if RUBY_ENGINE == "spinel"
         ntuples = SpinoffPG.spinoff_pg_res_ntuples(res)
         nfields = SpinoffPG.spinoff_pg_res_nfields(res)
         return [] if ntuples == 0 || nfields == 0
+
         names = (0...nfields).map { |c| SpinoffPG.spinoff_pg_res_fname(res, c) }
         oids = (0...nfields).map { |c| SpinoffPG.spinoff_pg_res_ftype(res, c) }
         rows = []
@@ -930,6 +934,7 @@ if RUBY_ENGINE == "spinel"
 
       def read_cell(res, row, col, oid)
         return nil if SpinoffPG.spinoff_pg_res_isnull(res, row, col) == 1
+
         raw = oid == NUMERICOID ? SpinoffPG.spinoff_pg_res_text(res, row, col) : nil
         case Postgres.column_type_for_oid(oid, raw)
         when INTEGER then SpinoffPG.spinoff_pg_res_int(res, row, col)

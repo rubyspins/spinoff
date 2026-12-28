@@ -24,7 +24,7 @@ class SharedWriterTest < Minitest::Test
   end
 
   def connect = Spinoff.sqlite(@path, journal_mode: "wal", synchronous: "normal", foreign_keys: true, busy_timeout: 5000)
-  def add(db, who) = db[:rows].insert(who: who)
+  def add(db, who) = db[:rows].insert(who:)
   def names = @db[:rows].order(:who).select_map(:who)
 
   # Runs each block on its own thread so that all of them share the first one's commit: the
@@ -60,13 +60,9 @@ class SharedWriterTest < Minitest::Test
   def state = @writer.instance_variable_get(:@state)
   def waiting = state.waiting.length
 
-  def wait_for
-    Timeout.timeout(5) { sleep 0.001 until yield }
-  end
+  def wait_for = Timeout.timeout(5) { sleep 0.001 until yield }
 
-  def test_keeps_the_pages_savepoints_may_restore_in_memory
-    assert_equal 2, @writer.transaction { |db| db.single_value("PRAGMA temp_store", []) }
-  end
+  def test_keeps_the_pages_savepoints_may_restore_in_memory = assert_equal 2, @writer.transaction { |db| db.single_value("PRAGMA temp_store", []) }
 
   def test_a_lone_write_returns_its_value_once_committed
     assert_equal 1, @writer.transaction { |db| add(db, "a") }
@@ -76,7 +72,10 @@ class SharedWriterTest < Minitest::Test
   def test_waiting_threads_share_one_commit
     seen = nil
     versions = [@db.single_value("PRAGMA data_version", [])]
-    results = together(->(db) { add(db, "a") }, ->(db) { add(db, "b") }, ->(db) { seen = names; add(db, "c") })
+    results = together(->(db) { add(db, "a") }, ->(db) { add(db, "b") }, lambda { |db|
+      seen = names
+      add(db, "c")
+    })
     versions << @db.single_value("PRAGMA data_version", [])
     assert_equal [1, 2, 3], results
     assert_equal [], seen, "nothing is visible outside before the commit"
@@ -85,14 +84,20 @@ class SharedWriterTest < Minitest::Test
   end
 
   def test_an_error_undoes_only_its_own_block
-    results = together(->(db) { add(db, "a") }, ->(db) { add(db, "x"); raise "mine" }, ->(db) { add(db, "a") }, ->(db) { add(db, "c") })
+    results = together(->(db) { add(db, "a") }, lambda { |db|
+      add(db, "x")
+      raise "mine"
+    }, ->(db) { add(db, "a") }, ->(db) { add(db, "c") })
     assert_equal "mine", results[1].message
     assert_kind_of Spinoff::UniqueConstraintViolation, results[2]
     assert_equal %w[a c], names
   end
 
   def test_the_first_block_failing_leaves_the_others_alone
-    results = together(->(db) { add(db, "a"); raise "first" }, ->(db) { add(db, "b") })
+    results = together(lambda { |db|
+      add(db, "a")
+      raise "first"
+    }, ->(db) { add(db, "b") })
     assert_equal "first", results[0].message
     assert_equal ["b"], names
   end
@@ -106,7 +111,11 @@ class SharedWriterTest < Minitest::Test
   end
 
   def test_when_sqlite_rolls_back_by_itself_no_one_is_told_the_wrong_thing
-    results = together(->(db) { add(db, "a") }, ->(db) { add(db, "b"); db.run("ROLLBACK"); raise "disk full" }, ->(db) { add(db, "c") })
+    results = together(->(db) { add(db, "a") }, lambda { |db|
+      add(db, "b")
+      db.run("ROLLBACK")
+      raise "disk full"
+    }, ->(db) { add(db, "c") })
     assert_kind_of Spinoff::Error, results[0]
     assert_equal "disk full", results[1].message
     assert_kind_of Integer, results[2]
@@ -115,13 +124,16 @@ class SharedWriterTest < Minitest::Test
 
   def test_hooks_run_on_their_own_thread_after_the_commit
     log = Queue.new
-    hook = ->(db, name) do
+    hook = lambda do |db, name|
       me = Thread.current
       db.after_commit { log << [name, me == Thread.current, names.include?(name)] }
       db.after_rollback { log << [name, "rolled back"] }
       add(db, name)
     end
-    together(->(db) { hook.(db, "a") }, ->(db) { hook.(db, "b") }, ->(db) { hook.(db, "x"); raise "no" })
+    together(->(db) { hook.call(db, "a") }, ->(db) { hook.call(db, "b") }, lambda { |db|
+      hook.call(db, "x")
+      raise "no"
+    })
     assert_equal [["a", true, true], ["b", true, true], ["x", "rolled back"]], Array.new(3) { log.pop }.sort_by(&:first)
     assert_empty log
   end
@@ -129,20 +141,39 @@ class SharedWriterTest < Minitest::Test
   def test_a_transaction_inside_another_is_a_savepoint
     @writer.transaction do |db|
       add(db, "outer")
-      assert_raises(RuntimeError) { @writer.transaction { |inner| add(inner, "inner"); raise "undo" } }
+      assert_raises(RuntimeError) do
+        @writer.transaction do |inner|
+          add(inner, "inner")
+          raise "undo"
+        end
+      end
     end
     assert_equal ["outer"], names
   end
 
   def test_leaving_the_block_early_keeps_its_writes
-    @writer.transaction { |db| add(db, "a"); break }
-    together(->(db) { add(db, "b") }, ->(db) { add(db, "c"); next 7 })
+    @writer.transaction do |db|
+      add(db, "a")
+      break
+    end
+    together(->(db) { add(db, "b") }, lambda { |db|
+      add(db, "c")
+      next 7
+    })
     assert_equal %w[a b c], names
   end
 
   def test_a_thread_killed_while_waiting_does_not_take_a_turn
     entered = Queue.new
-    holder = Thread.new { @writer.transaction { |db| entered << 1; wait_for { waiting == 2 }; entered << 2; wait_for { waiting == 1 }; add(db, "a") } }
+    holder = Thread.new do
+      @writer.transaction do |db|
+        entered << 1
+        wait_for { waiting == 2 }
+        entered << 2
+        wait_for { waiting == 1 }
+        add(db, "a")
+      end
+    end
     entered.pop
     doomed = Thread.new { @writer.transaction { |db| add(db, "never") } }
     wait_for { waiting == 1 }
@@ -158,7 +189,13 @@ class SharedWriterTest < Minitest::Test
     [0, 1].each do |others|
       entered = Queue.new
       go = Queue.new
-      first = Thread.new { @writer.transaction { |db| entered << 1; go.pop; add(db, "a#{others}") } }
+      first = Thread.new do
+        @writer.transaction do |db|
+          entered << 1
+          go.pop
+          add(db, "a#{others}")
+        end
+      end
       entered.pop
       doomed = Thread.new { @writer.transaction { |db| add(db, "never") } }
       wait_for { waiting == 1 }
@@ -181,8 +218,16 @@ class SharedWriterTest < Minitest::Test
   def test_threads_killed_at_any_moment_leave_the_rest_working
     told = Queue.new
     150.times do |round|
-      threads = Array.new(8) { |i| Thread.new { @writer.transaction { |db| add(db, "#{round}-#{i}") }; told << "#{round}-#{i}" } }
-      threads.sample(3).each { |thread| sleep(rand * 0.0006); thread.kill }
+      threads = Array.new(8) do |i|
+        Thread.new do
+          @writer.transaction { |db| add(db, "#{round}-#{i}") }
+          told << "#{round}-#{i}"
+        end
+      end
+      threads.sample(3).each do |thread|
+        sleep(rand * 0.0006)
+        thread.kill
+      end
       Timeout.timeout(5) { threads.each(&:join) }
     end
     assert_empty Array.new(told.size) { told.pop } - names, "told it was committed, but it was not"
@@ -193,7 +238,13 @@ class SharedWriterTest < Minitest::Test
   def test_closing_commits_what_others_are_waiting_for
     entered = Queue.new
     go = Queue.new
-    writer = Thread.new { @writer.transaction { |db| entered << true; go.pop; add(db, "a") } }
+    writer = Thread.new do
+      @writer.transaction do |db|
+        entered << true
+        go.pop
+        add(db, "a")
+      end
+    end
     entered.pop
     closer = Thread.new { @writer.close }
     wait_for { waiting == 1 }
@@ -205,13 +256,23 @@ class SharedWriterTest < Minitest::Test
   end
 
   def test_threads_that_write_and_close_do_not_wait_for_ever
-    threads = Array.new(6) { |t| Thread.new { 30.times { |i| @writer.transaction { |db| add(db, "#{t}-#{i}") }; @writer.close if i % 3 == t % 3 } } }
+    threads = Array.new(6) do |t|
+      Thread.new do
+        30.times do |i|
+          @writer.transaction { |db| add(db, "#{t}-#{i}") }
+          @writer.close if i % 3 == t % 3
+        end
+      end
+    end
     Timeout.timeout(30) { threads.each(&:join) }
     assert_equal 180, names.length
   end
 
   def test_closing_within_a_transaction_is_refused
-    @writer.transaction { |db| add(db, "a"); assert_raises(Spinoff::SQLiteError) { @writer.close } }
+    @writer.transaction do |db|
+      add(db, "a")
+      assert_raises(Spinoff::SQLiteError) { @writer.close }
+    end
     assert_equal ["a"], names
   end
 

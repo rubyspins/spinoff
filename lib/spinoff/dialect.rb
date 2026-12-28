@@ -10,6 +10,7 @@ module Spinoff
     # SQLite calls the greatest and least of several values max and min.
     def translate_sql(sql)
       return sql unless sql.include?("GREATEST(") || sql.include?("LEAST(")
+
       sql.gsub("GREATEST(", "max(").gsub("LEAST(", "min(")
     end
 
@@ -21,7 +22,8 @@ module Spinoff
     # Only SQLite's own collations: one an app defines is missing from every other connection.
     def collation_sql(name)
       sql = name.to_s.upcase
-      return sql if ["NOCASE", "RTRIM", "BINARY"].include?(sql)
+      return sql if %w[NOCASE RTRIM BINARY].include?(sql)
+
       raise ArgumentError, "SQLite has no collation #{name.inspect}: use NOCASE, RTRIM or BINARY"
     end
 
@@ -31,9 +33,7 @@ module Spinoff
 
     def check_commit!(_db) = nil
 
-    def table_exists?(db, name)
-      !db.single_value("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [name.to_s]).nil?
-    end
+    def table_exists?(db, name) = !db.single_value("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [name.to_s]).nil?
 
     def table_columns(db, table)
       db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map do |row|
@@ -49,6 +49,7 @@ module Spinoff
         "ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name"
       )
       return "" if rows.empty?
+
       "#{rows.map { |r| r["sql"] }.join(";\n")};\n"
     end
 
@@ -93,9 +94,10 @@ module Spinoff
         db.fetch_all("PRAGMA index_list(#{Spinoff.quote(tname)})").each do |idx|
           origin = idx["origin"].to_s
           next if origin == "pk"
+
           keys = db.fetch_all("PRAGMA index_xinfo(#{Spinoff.quote(idx["name"])})")
-                    .select { |r| r["key"].to_i == 1 }
-                    .sort_by { |r| r["seqno"].to_i }
+            .select { |r| r["key"].to_i == 1 }
+            .sort_by { |r| r["seqno"].to_i }
           idx_cols = keys.map { |r| r["name"].to_s }
           # A partial, expression or descending index is kept as its own SQL, and so is one with
           # another collation than its column's.
@@ -104,6 +106,7 @@ module Spinoff
                       r["name"].nil? || r["desc"].to_i == 1 || r["coll"].to_s.upcase != collations[r["name"]]
                     end
           next if idx_cols.empty?
+
           if origin == "u"
             uniques << idx_cols
           elsif origin == "c"
@@ -126,17 +129,17 @@ module Spinoff
     def list_sql(sql) = sql
 
     # One row of a JsonQuery as a JSON object, and all of them as an array.
-    def json_row_sql(columns)
-      "json_object(#{columns.map { |name| "'#{name.gsub("'", "''")}', #{Spinoff.quote(name)}" }.join(", ")})"
-    end
+    def json_row_sql(columns) = "json_object(#{columns.map { |name| "'#{name.gsub("'", "''")}', #{Spinoff.quote(name)}" }.join(", ")})"
 
     def json_rows_sql(columns) = "json_group_array(#{json_row_sql(columns)})"
     def lock_sql(_lock) = ""
     def advisory_lock(_db, _key) = nil
     def data_version(db) = db.single_value("PRAGMA data_version", [])
     def user_version(db) = db.single_value("PRAGMA user_version", []).to_i
+
     def set_user_version(db, version)
       raise ArgumentError, "user_version is an Integer, not #{version.inspect}" unless version.is_a?(Integer)
+
       db.run("PRAGMA user_version = #{version}")
     end
 
@@ -177,6 +180,7 @@ module Spinoff
 
     def insert(db, _table, sql, binds)
       return nil if db.write(sql, binds).zero?
+
       db.last_insert_id
     end
 
@@ -185,15 +189,18 @@ module Spinoff
       unless db.single_value("PRAGMA foreign_keys", []) == 0
         raise ArgumentError, "#{source}.#{name}: changing null rebuilds the table; do it in a migration"
       end
+
       old = db[:sqlite_master].where(type: "table", name: source).get(:sql) || raise(ArgumentError, "no table #{source}")
       found = false
       parts = Spinoff.table_parts(old).map do |part|
         next part unless Spinoff.defines_column?(part, name)
+
         found = true
         plain = part.sub(/ NOT NULL\b/i, "").sub(/(?<!DEFAULT) NULL\b/i, "")
         allow_null ? plain : "#{plain} NOT NULL"
       end
       raise ArgumentError, "no column #{source}.#{name}" unless found
+
       rebuild_table(db, source, parts)
     end
 
@@ -217,6 +224,7 @@ module Spinoff
           end
         rescue StandardError => e
           raise e unless backup
+
           raise MigrationError, "migration #{migration.version} failed: #{e.message} (#{e.class}); " \
                                 "the database is at migration #{Migrator.current(db)}, and its copy from before migrating is #{backup}"
         end
@@ -248,6 +256,7 @@ module Spinoff
           end
         rescue StandardError => e
           raise e unless backup
+
           raise MigrationError, "migration #{migration.version} down failed: #{e.message} (#{e.class}); " \
                                 "the database is at migration #{Migrator.current(db)}, and its copy from before migrating is #{backup}"
         end
@@ -268,7 +277,7 @@ module Spinoff
 
     # SQLite's own procedure: a new table, the rows, then the new one in the old one's place.
     def rebuild_table(db, table, parts)
-      kept = db[:sqlite_master].where(type: ["index", "trigger"], tbl_name: table).exclude(sql: nil).order(:name).select_map(:sql)
+      kept = db[:sqlite_master].where(type: %w[index trigger], tbl_name: table).exclude(sql: nil).order(:name).select_map(:sql)
       numbered = db.table_exists?(:sqlite_sequence) ? db[:sqlite_sequence].where(name: table).get(:seq) : nil
       names = db.fetch_all("PRAGMA table_info(#{Spinoff.quote(table)})").map { |row| Spinoff.quote(row["name"]) }
       copy = "#{table}_rebuilt"
@@ -282,7 +291,5 @@ module Spinoff
     end
   end
 
-  def self.sqlite_dialect
-    @sqlite_dialect ||= SQLiteDialect.new
-  end
+  def self.sqlite_dialect = @sqlite_dialect ||= SQLiteDialect.new
 end

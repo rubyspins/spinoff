@@ -32,26 +32,24 @@ Process.wait(pid)
 
 module Tally
   LOCK = Mutex.new
-  COUNTS = {"saved" => 0, "refused" => 0, "raised" => 0, "hooks" => 0, "undone" => 0}
+  COUNTS = { "saved" => 0, "refused" => 0, "raised" => 0, "hooks" => 0, "undone" => 0 }
   def self.add(name) = LOCK.synchronize { COUNTS[name] += 1 }
 end
 
 # Of 50 writes a thread makes, one repeats a name and one raises.
 def work(t)
   50.times do |i|
-    begin
-      WRITER.transaction do |db|
-        db.after_commit { Tally.add("hooks") }
-        db.after_rollback { Tally.add("undone") }
-        add(db, i == 20 ? "lone" : "#{t}-#{i}")
-        raise ArgumentError, "mine" if i == 30
-      end
-      Tally.add("saved")
-    rescue Spinoff::UniqueConstraintViolation
-      Tally.add("refused")
-    rescue ArgumentError
-      Tally.add("raised")
+    WRITER.transaction do |db|
+      db.after_commit { Tally.add("hooks") }
+      db.after_rollback { Tally.add("undone") }
+      add(db, i == 20 ? "lone" : "#{t}-#{i}")
+      raise ArgumentError, "mine" if i == 30
     end
+    Tally.add("saved")
+  rescue Spinoff::UniqueConstraintViolation
+    Tally.add("refused")
+  rescue ArgumentError
+    Tally.add("raised")
   end
 end
 
@@ -66,7 +64,10 @@ end
 WRITER.transaction do |db|
   add(db, "outer")
   begin
-    WRITER.transaction { |inner| add(inner, "inner"); raise ArgumentError, "undo" }
+    WRITER.transaction do |inner|
+      add(inner, "inner")
+      raise ArgumentError, "undo"
+    end
   rescue ArgumentError => e
     puts "nested: #{e.message}"
   end
