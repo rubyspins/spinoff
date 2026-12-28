@@ -16,23 +16,21 @@ class QueriesTest < Minitest::Test
     @items = @db[:items]
   end
 
-  def teardown
-    @db.close
-  end
+  def teardown = @db.close
 
   # --- #2: multi_insert and import ---
 
   def test_multi_insert_and_import_basic_empty_and_sparse
     assert_equal 0, @items.multi_insert([])
-    assert_equal 0, @items.import([:name, :price], [])
+    assert_equal 0, @items.import(%i[name price], [])
     assert_equal [], @items.returning(:id).multi_insert([])
     assert_nil(@items.returning(:id).multi_insert([]) { |_r| flunk "should not yield" })
 
     n = @items.multi_insert([
-      { name: "Pen", kind: "write", price: 120 },
-      { name: "O'Neil \"q\"", price: nil },
-      { "name" => "Café ✓", "kind" => "write", "price" => 300 }
-    ])
+                              { name: "Pen", kind: "write", price: 120 },
+                              { name: "O'Neil \"q\"", price: nil },
+                              { "name" => "Café ✓", "kind" => "write", "price" => 300 }
+                            ])
     assert_equal 3, n
     assert_equal [
       { "name" => "Pen", "kind" => "write", "price" => 120 },
@@ -40,10 +38,10 @@ class QueriesTest < Minitest::Test
       { "name" => "Café ✓", "kind" => "write", "price" => 300 }
     ], @items.order(:id).select(:name, :kind, :price).all
 
-    n2 = @items.import([:name, :kind, :price], [
-      ["Ink", "write", 450],
-      ["Pad", "paper", Spinoff.lit("? * 2", 50)]
-    ])
+    n2 = @items.import(%i[name kind price], [
+                         ["Ink", "write", 450],
+                         ["Pad", "paper", Spinoff.lit("? * 2", 50)]
+                       ])
     assert_equal 2, n2
     assert_equal 100, @items.where(name: "Pad").get(:price)
   end
@@ -51,7 +49,7 @@ class QueriesTest < Minitest::Test
   def test_import_splits_at_bind_limit_inside_one_transaction
     # 600 rows * 3 columns = 1800 binds > SQLiteDialect#max_bind_variables (999)
     rows = (1..600).map { |i| ["item-#{i}", i.even? ? "even" : "odd", i * 10] }
-    inserted = @items.import([:name, :kind, :price], rows)
+    inserted = @items.import(%i[name kind price], rows)
     assert_equal 600, inserted
     assert_equal 600, @items.count
     assert_equal 6000, @items.where(name: "item-600").get(:price)
@@ -59,25 +57,25 @@ class QueriesTest < Minitest::Test
     # Atomicity across chunks: duplicate in chunk 2 rolls back chunk 1 too.
     bad_rows = (1..500).map { |i| ["tx-#{i}", "k", i] } + [["item-1", "dup", 0]]
     assert_raises(Spinoff::UniqueConstraintViolation) do
-      @items.import([:name, :kind, :price], bad_rows, slice: 200)
+      @items.import(%i[name kind price], bad_rows, slice: 200)
     end
     assert_equal 600, @items.count
     assert_equal 0, @items.where(name: "tx-1").count
   end
 
   def test_multi_insert_and_import_with_conflict_and_returning
-    @items.import([:name, :kind, :price], [["Pen", "w", 100], ["Ink", "w", 200]])
+    @items.import(%i[name kind price], [["Pen", "w", 100], ["Ink", "w", 200]])
 
     # DO NOTHING skips Pen, inserts Nib
     ret = @items.insert_conflict.returning(:name, :price)
-                .multi_insert([{ name: "Pen", kind: "w", price: 1 }, { name: "Nib", kind: "w", price: 50 }])
+      .multi_insert([{ name: "Pen", kind: "w", price: 1 }, { name: "Nib", kind: "w", price: 50 }])
     assert_equal [{ "name" => "Nib", "price" => 50 }], ret
 
     # DO UPDATE returns updated and inserted rows across multiple slices
     streamed = []
     upsert = @items.insert_conflict(target: [:name], update: { price: Spinoff.excluded(:price) })
     res = upsert.returning(:name, :price).import(
-      [:name, :kind, :price],
+      %i[name kind price],
       [["Pen", "w", 500], ["Cap", "w", 75], ["Ink", "w", 600]],
       slice: 2
     ) { |row| streamed << row }
@@ -89,7 +87,7 @@ class QueriesTest < Minitest::Test
     ], streamed
 
     assert_raises(ArgumentError) { @items.import([], [["a"]]) }
-    assert_raises(ArgumentError) { @items.import([:name, :price], [["only-one"]]) }
+    assert_raises(ArgumentError) { @items.import(%i[name price], [["only-one"]]) }
     assert_raises(ArgumentError) { @items.import([:name], [["a"]], slice: 0) }
   end
 
@@ -170,13 +168,13 @@ class QueriesTest < Minitest::Test
   # --- #4: paged_each (keyset pagination) ---
 
   def test_paged_each_single_and_composite_orders_and_errors
-    @items.import([:name, :kind, :price], [
-      ["a", "k1", 10],
-      ["b", "k1", 30],
-      ["c", "k2", 20],
-      ["d", "k1", 30],
-      ["e", "k2", 10]
-    ])
+    @items.import(%i[name kind price], [
+                    ["a", "k1", 10],
+                    ["b", "k1", 30],
+                    ["c", "k2", 20],
+                    ["d", "k1", 30],
+                    ["e", "k2", 10]
+                  ])
 
     # Single ASC key
     seen = []
@@ -220,12 +218,12 @@ class QueriesTest < Minitest::Test
   # --- #6: union, exists, avg, last ---
 
   def test_union_exists_avg_and_last
-    @items.import([:name, :kind, :price], [
-      ["Pen", "write", 100],
-      ["Ink", "write", 300],
-      ["Pad", "paper", 200],
-      ["Box", "store", nil]
-    ])
+    @items.import(%i[name kind price], [
+                    ["Pen", "write", 100],
+                    ["Ink", "write", 300],
+                    ["Pad", "paper", 200],
+                    ["Box", "store", nil]
+                  ])
 
     # avg
     assert_in_delta 200.0, @items.avg(:price), 1e-9
@@ -240,7 +238,7 @@ class QueriesTest < Minitest::Test
 
     # exists
     @db.run("CREATE TABLE tags (id INTEGER PRIMARY KEY, item_id INTEGER, label TEXT)")
-    @db[:tags].import([:item_id, :label], [[1, "sale"], [2, "new"]])
+    @db[:tags].import(%i[item_id label], [[1, "sale"], [2, "new"]])
     tagged = @db[:tags].where("\"tags\".\"item_id\" = \"items\".\"id\"").where(label: "sale")
     assert_equal ["Pen"], @items.where(tagged.exists).select_map(:name)
     assert_equal %w[Ink Pad Box], @items.exclude(tagged.exists).order(:id).select_map(:name)
@@ -264,13 +262,13 @@ class QueriesTest < Minitest::Test
   # --- #7: with (CTE), with_recursive, and window functions (over) ---
 
   def test_with_cte_with_recursive_and_window_over
-    @items.import([:name, :kind, :price], [
-      ["Pen", "write", 100],
-      ["Ink", "write", 300],
-      ["Nib", "write", 200],
-      ["Pad", "paper", 150],
-      ["Card", "paper", 50]
-    ])
+    @items.import(%i[name kind price], [
+                    ["Pen", "write", 100],
+                    ["Ink", "write", 300],
+                    ["Nib", "write", 200],
+                    ["Pad", "paper", 150],
+                    ["Card", "paper", 50]
+                  ])
 
     # Non-recursive CTE with bound values in both CTE and outer query
     expensive = @items.where("price >= ?", 150).select(:name, :kind, :price)
@@ -282,16 +280,16 @@ class QueriesTest < Minitest::Test
 
     # Recursive CTE for a category tree
     @db.run("CREATE TABLE nodes (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL)")
-    @db[:nodes].import([:id, :parent_id, :name], [
-      [1, nil, "root"],
-      [2, 1, "child-a"],
-      [3, 1, "child-b"],
-      [4, 2, "leaf-a1"],
-      [5, nil, "other-root"]
-    ])
+    @db[:nodes].import(%i[id parent_id name], [
+                         [1, nil, "root"],
+                         [2, 1, "child-a"],
+                         [3, 1, "child-b"],
+                         [4, 2, "leaf-a1"],
+                         [5, nil, "other-root"]
+                       ])
     base = @db[:nodes].where(id: 1).select(:id, :name)
     step = @db[:nodes].join(:tree, id: :parent_id).select(Spinoff.qualify(:nodes, :id), Spinoff.qualify(:nodes, :name))
-    tree = @db[:tree].with_recursive(:tree, base, step, args: [:id, :name]).order(:id).select_map(:name)
+    tree = @db[:tree].with_recursive(:tree, base, step, args: %i[id name]).order(:id).select_map(:name)
     assert_equal %w[root child-a child-b leaf-a1], tree
 
     # Window functions: row_number() OVER (PARTITION BY ... ORDER BY ...) and running sum
@@ -309,9 +307,7 @@ class QueriesTest < Minitest::Test
 
   # --- Expressions ---
 
-  def expression_items
-    @items.import([:name, :kind, :price], [["Pen", "write", 100], ["Pad", "paper", 200], ["Nib", nil, nil]])
-  end
+  def expression_items = @items.import(%i[name kind price], [["Pen", "write", 100], ["Pad", "paper", 200], ["Nib", nil, nil]])
 
   def test_expressions_update_a_column_from_itself
     expression_items
@@ -324,14 +320,14 @@ class QueriesTest < Minitest::Test
     expression_items
     price = Spinoff[:price]
     names = ->(condition) { @items.where(condition).order(:id).select_map(:name) }
-    assert_equal %w[Pad], names.(price > 100)
-    assert_equal %w[Pen Pad], names.(price >= 100)
-    assert_equal %w[Pen], names.(price < 200)
-    assert_equal %w[Pen Pad], names.(price <= 200)
-    assert_equal %w[Pad], names.((price >= 100) & {kind: "paper"})
-    assert_equal %w[Pen Nib], names.((price < 200) | {kind: nil})
-    assert_equal %w[Pad], names.((price > 0) & Spinoff.lit("name = ? OR name = ?", "Pad", "Ink"))
-    assert_equal %w[Nib], names.((price > 0) & {kind: "none"} | Spinoff.like(:name, "Ni%"))
+    assert_equal %w[Pad], names.call(price > 100)
+    assert_equal %w[Pen Pad], names.call(price >= 100)
+    assert_equal %w[Pen], names.call(price < 200)
+    assert_equal %w[Pen Pad], names.call(price <= 200)
+    assert_equal %w[Pad], names.call((price >= 100) & { kind: "paper" })
+    assert_equal %w[Pen Nib], names.call((price < 200) | { kind: nil })
+    assert_equal %w[Pad], names.call((price > 0) & Spinoff.lit("name = ? OR name = ?", "Pad", "Ink"))
+    assert_equal %w[Nib], names.call((price > 0) & { kind: "none" } | Spinoff.like(:name, "Ni%"))
     assert_equal %w[Pen], @items.exclude(price > 100).select_map(:name)
     assert_equal %w[Pen Pad], @items.where(price > :id).order(Spinoff[:price] * -1).select_map(:name).reverse
   end
@@ -340,7 +336,7 @@ class QueriesTest < Minitest::Test
     assert_equal %(CAST("price" AS text)), Spinoff.cast(:price, :text).sql
     @items.insert(name: "Pen", price: 120)
     assert_equal "120", @items.get(Spinoff.cast(:price, :text))
-    assert_equal({"price" => "120"}, @items.select(Spinoff.cast(:price, :text).as(:price)).first)
+    assert_equal({ "price" => "120" }, @items.select(Spinoff.cast(:price, :text).as(:price)).first)
     assert @items.where(Spinoff.cast("7", :integer) > 6).any?
     assert_equal "CAST(? AS numeric(10, 2))", Spinoff.cast(1, "numeric(10, 2)").sql
     ["", "text) --", "int; DROP"].each { |type| assert_raises(ArgumentError) { Spinoff.cast(:price, type) } }
@@ -348,9 +344,9 @@ class QueriesTest < Minitest::Test
 
   def test_case_takes_the_first_condition_that_holds
     expression_items
-    @items.update(price: Spinoff.case({{kind: nil} => 1, (Spinoff[:price] > 150) => :id, {name: "Pad"} => 9}, 0))
+    @items.update(price: Spinoff.case({ { kind: nil } => 1, (Spinoff[:price] > 150) => :id, { name: "Pad" } => 9 }, 0))
     assert_equal [0, 2, 1], @items.order(:id).select_map(:price)
-    @items.update(kind: Spinoff.case({(Spinoff[:price] > 0) => "some"}, nil))
+    @items.update(kind: Spinoff.case({ (Spinoff[:price] > 0) => "some" }, nil))
     assert_equal [nil, "some", "some"], @items.order(:id).select_map(:kind)
     assert_raises(ArgumentError) { Spinoff.case({}, 1) }
   end
@@ -368,8 +364,8 @@ class QueriesTest < Minitest::Test
     expression_items
     price = Spinoff[Spinoff.qualify(:items, :price)]
     refute_same price, price + 1
-    upsert = @items.insert_conflict(target: [:name], update: {price: price + Spinoff.excluded(:price)})
-    assert_equal [{"price" => 105}], upsert.returning(:price).insert(name: "Pen", price: 5)
+    upsert = @items.insert_conflict(target: [:name], update: { price: price + Spinoff.excluded(:price) })
+    assert_equal [{ "price" => 105 }], upsert.returning(:price).insert(name: "Pen", price: 5)
     assert_empty price.binds
     assert_equal "\"items\".\"price\"", price.sql
   end

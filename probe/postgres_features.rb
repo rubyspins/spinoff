@@ -26,13 +26,14 @@ items = DB[:probe_ft]
 A = "00000000-0000-0000-0000-00000000000a"
 B = "00000000-0000-0000-0000-00000000000b"
 show "insert", items.insert(id: A, name: "Pen", tags: ["a b", "q\"\\", "", nil, "NULL", "山"], scores: [1, nil, 3],
-                            data: {kind: "pen", at: {city: "Kyiv"}, list: ["x", 1.5, true, nil]}, at: Time.utc(2026, 12, 22, 10), address: "10.0.0.1")
+  data: { kind: "pen", at: { city: "Kyiv" }, list: ["x", 1.5, true, nil] }, at: Time.utc(2026, 12, 22, 10), address: "10.0.0.1")
 items.insert(id: B, name: "ink", tags: ["red"], data: Spinoff.json([1, "x\n"]))
 show "row", items.where(id: A).first
 show "tags", Spinoff.array(items.where(id: A).get(:tags))
 show "scores", Spinoff.array(items.where(id: A).get(:scores), :integer)
 show "nested", Spinoff.array("{{1,2},{3,NULL}}", :integer)
-show "contains", [items.where(Spinoff.contains(:tags, ["red"])).select_map(:name), items.where(Spinoff.contains(:data, {kind: "pen"})).select_map(:name)]
+show "contains",
+  [items.where(Spinoff.contains(:tags, ["red"])).select_map(:name), items.where(Spinoff.contains(:data, { kind: "pen" })).select_map(:name)]
 city = Spinoff.json_at(:data, :at, :city)
 show "json_at", [items.where(city => "Kyiv").select_map(:name), items.where(id: A).get(Spinoff.json_at(:data, :list, 0))]
 show "ilike", [items.where(Spinoff.ilike(:name, "pE%")).count, items.where(Spinoff.like(:name, "pE%")).count]
@@ -96,12 +97,16 @@ rescue ArgumentError => e
 end
 
 DB.run("DROP TABLE IF EXISTS probe_hits")
-DB.create_table(:probe_hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
-add = DB[:probe_hits].insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)})
+DB.create_table(:probe_hits) do |t|
+  t.string :name, primary_key: true
+  t.integer :n
+  t.integer :top
+end
+add = DB[:probe_hits].insert_conflict(target: [:name], update: { n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3) })
 2.times { add.insert(name: "a", n: 2) }
 DB[:probe_hits].insert(name: "b", n: 9)
 GROUPS = Spinoff.from(:probe_hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
-show "portable", [DB[:probe_hits].order(:name).select_rows(:n, :top), GROUPS.select_map(DB, ["a", "x"], 1), DB.database_type]
+show "portable", [DB[:probe_hits].order(:name).select_rows(:n, :top), GROUPS.select_map(DB, %w[a x], 1), DB.database_type]
 HITS = Spinoff.from(:probe_hits).select(:name, :n).order(:name).json_query("hits")
 show "json_query", [HITS.all(DB), HITS.first(DB), Spinoff.from(:probe_hits).where(name: Spinoff::ARG).select(:n).json_query("hit").first(DB, "none")]
 DB.drop_table(:probe_hits)

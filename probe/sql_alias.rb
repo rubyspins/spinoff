@@ -23,13 +23,13 @@ items.insert(name: SQL.lit("upper(?)", "ink"), price: 500, stock: 8)
 wanted = items.where((SQL[:price] > 100) & (SQL[:stock] > 0)).order(SQL.desc(:price))
 show "where sql", wanted.sql
 show "where", wanted.all
-show "or", items.where((SQL[:price] >= 500) | {name: "Pad"}).order(:id).select_map(:name)
+show "or", items.where((SQL[:price] >= 500) | { name: "Pad" }).order(:id).select_map(:name)
 
 show "update", items.where(name: "Pen").update(price: SQL[:price] * 2, stock: SQL[:stock] - 1)
 show "updated", items.where(name: "Pen").first
 show "function", items.order(SQL.function(:lower, :name)).select_map(:name)
-show "case", items.order(SQL.case({(SQL[:stock] < 1) => 1}, 0), :id).select_map(:name)
+show "case", items.order(SQL.case({ (SQL[:stock] < 1) => 1 }, 0), :id).select_map(:name)
 
-items.insert_conflict(target: [:name], update: {price: SQL.excluded(:price)}).insert(name: "Pad", price: 350, stock: 9)
+items.insert_conflict(target: [:name], update: { price: SQL.excluded(:price) }).insert(name: "Pad", price: 350, stock: 9)
 show "upsert", items.where(name: "Pad").first
 DB.close

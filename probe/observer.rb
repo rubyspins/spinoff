@@ -11,13 +11,9 @@ path = ARGV.length > 0 ? ARGV[0] : "build/observer.db"
 class FakeClock
   attr_reader :now_us
 
-  def initialize
-    @now_us = 1000
-  end
+  def initialize = @now_us = 1000
 
-  def tick(delta = 10)
-    @now_us += delta
-  end
+  def tick(delta = 10) = @now_us += delta
 end
 
 class SpanFrame
@@ -78,9 +74,7 @@ class ProbeObserver
     @raw_args << outcome
     frame = @stack.pop
     dur = frame ? t - frame.start_us : -1
-    if frame && frame.meta == "row" && !@stack.empty? && @stack.last.kind == "query"
-      @stack.last.child_row_us += dur
-    end
+    @stack.last.child_row_us += dur if frame && frame.meta == "row" && !@stack.empty? && @stack.last.kind == "query"
     @events << "phase.finish outcome=#{outcome} dur=#{dur}"
   end
 
@@ -99,20 +93,18 @@ class ProbeObserver
     @events << "tx.finish outcome=#{outcome} dur=#{dur}"
   end
 
-  def clear
-    @events.clear
-  end
+  def clear = @events.clear
 end
 
 # Unrelated class (proves polymorphic observers without a shared superclass).
 class BoomObserver
-  def hello(_host, _capabilities) = raise(RuntimeError, "boom hello")
-  def query_start(_s, _o, _c, _src) = raise(RuntimeError, "boom qstart")
-  def query_finish(_r, _out) = raise(RuntimeError, "boom qfinish")
-  def phase_start(_n) = raise(RuntimeError, "boom pstart")
-  def phase_finish(_out) = raise(RuntimeError, "boom pfinish")
-  def transaction_start(_d, _src) = raise(RuntimeError, "boom tstart")
-  def transaction_finish(_out) = raise(RuntimeError, "boom tfinish")
+  def hello(_host, _capabilities) = raise("boom hello")
+  def query_start(_s, _o, _c, _src) = raise("boom qstart")
+  def query_finish(_r, _out) = raise("boom qfinish")
+  def phase_start(_n) = raise("boom pstart")
+  def phase_finish(_out) = raise("boom pfinish")
+  def transaction_start(_d, _src) = raise("boom tstart")
+  def transaction_finish(_out) = raise("boom tfinish")
 end
 
 # Calls back into the measured DB from inside its own callback; must not recurse.
@@ -221,7 +213,7 @@ db.transaction do
   begin
     db.transaction do
       items.insert(secret: "tx-inner")
-      raise RuntimeError, "inner"
+      raise "inner"
     end
   rescue RuntimeError
     nil
@@ -231,14 +223,20 @@ show "nested rollback", [items.where(secret: "tx-inner").count, obs.events]
 
 obs.clear
 db.transaction(rollback: true) { items.insert(secret: "tx-rb") }
-broke_tx = db.transaction { items.insert(secret: "tx-break"); break "broke" }
+broke_tx = db.transaction do
+  items.insert(secret: "tx-break")
+  break "broke"
+end
 halted = begin
-  db.transaction { items.insert(secret: "tx-halt"); raise ProbeHalt, "halt" }
+  db.transaction do
+    items.insert(secret: "tx-halt")
+    raise ProbeHalt, "halt"
+  end
   "none"
 rescue ProbeHalt
   "halted"
 end
-show "tx exits", [broke_tx, halted, items.where(secret: ["tx-rb", "tx-break", "tx-halt"]).select_map(:secret), obs.events]
+show "tx exits", [broke_tx, halted, items.where(secret: %w[tx-rb tx-break tx-halt]).select_map(:secret), obs.events]
 
 other = Spinoff.sqlite(path, busy_timeout: 0)
 obs.clear
@@ -265,7 +263,10 @@ rescue Spinoff::DatabaseBusy
   "busy"
 end
 busy_commit_break = begin
-  db.transaction { items.insert(secret: "tx-fail-break"); break "broke" }
+  db.transaction do
+    items.insert(secret: "tx-fail-break")
+    break "broke"
+  end
 rescue Spinoff::DatabaseBusy
   "busy"
 end

@@ -11,9 +11,7 @@ class PostgresModelTest < Minitest::Test
       @current_db = database
     end
 
-    def self.db
-      PgRecord.instance_variable_get(:@current_db)
-    end
+    def self.db = PgRecord.instance_variable_get(:@current_db)
   end
 
   class PgAuthor < PgRecord
@@ -86,39 +84,39 @@ class PostgresModelTest < Minitest::Test
     PgRecord.db = @db
 
     Spinoff::Migrator.run(@db, [
-      Spinoff::Migration.new(1) do |s|
-        s.create_table(:pg_m_authors) do |t|
-          t.string :code, primary_key: true
-          t.string :name, null: false
-        end
-        s.create_table(:pg_m_books) do |t|
-          t.primary_key :id
-          t.string :title, null: false, unique: true
-          t.string :author_code
-          t.boolean :sold, null: false, default: false
-          t.integer :pages
-          t.float :rating
-          t.date :published_on
-          t.text :tags
-          t.datetime :created_at
-          t.datetime :updated_at
-        end
-        s.create_table(:pg_m_shelf_items) do |t|
-          t.integer :shelf_id, null: false
-          t.integer :book_id, null: false
-          t.primary_key [:shelf_id, :book_id]
-        end
-      end
-    ])
+                            Spinoff::Migration.new(1) do |s|
+                              s.create_table(:pg_m_authors) do |t|
+                                t.string :code, primary_key: true
+                                t.string :name, null: false
+                              end
+                              s.create_table(:pg_m_books) do |t|
+                                t.primary_key :id
+                                t.string :title, null: false, unique: true
+                                t.string :author_code
+                                t.boolean :sold, null: false, default: false
+                                t.integer :pages
+                                t.float :rating
+                                t.date :published_on
+                                t.text :tags
+                                t.datetime :created_at
+                                t.datetime :updated_at
+                              end
+                              s.create_table(:pg_m_shelf_items) do |t|
+                                t.integer :shelf_id, null: false
+                                t.integer :book_id, null: false
+                                t.primary_key %i[shelf_id book_id]
+                              end
+                            end
+                          ])
   end
 
   def teardown
     PG_MODEL_CLASSES.each { |klass| Spinoff::Model.subclasses_seen.delete(klass) }
     PgRecord.db = nil
-    if @db && !@db.connection.bad?
-      @db.run("DROP SCHEMA IF EXISTS #{Spinoff.quote(@schema_name)} CASCADE")
-      @db.close
-    end
+    return unless @db && !@db.connection.bad?
+
+    @db.run("DROP SCHEMA IF EXISTS #{Spinoff.quote(@schema_name)} CASCADE")
+    @db.close
   end
 
   def test_crud_types_validations_and_associations

@@ -31,10 +31,10 @@ class JoinTest < Minitest::Test
 
   def test_inner_join_with_qualified_select_where_and_order
     rows = @tracks.join(:users, id: :user_id)
-                  .where(Spinoff.qualify(:tracks, :visibility) => "public")
-                  .order(Spinoff.desc(Spinoff.qualify(:tracks, :created_at)))
-                  .select(Spinoff.all_columns(:tracks), Spinoff.as(Spinoff.qualify(:users, :name), :owner_name))
-                  .all
+      .where(Spinoff.qualify(:tracks, :visibility) => "public")
+      .order(Spinoff.desc(Spinoff.qualify(:tracks, :created_at)))
+      .select(Spinoff.all_columns(:tracks), Spinoff.as(Spinoff.qualify(:users, :name), :owner_name))
+      .all
     assert_equal [%w[Barre Ben], %w[Adagio Aya]], rows.map { |r| [r["title"], r["owner_name"]] }
     assert_equal 2, rows.first["user_id"]
   end
@@ -45,8 +45,8 @@ class JoinTest < Minitest::Test
     chained = @db[:users].join(:tracks, user_id: :id).join(:plays, track_id: :id)
     assert_equal %(SELECT "name", "n" FROM "users" INNER JOIN "tracks" ON ("tracks"."user_id" = "users"."id") ) +
                  %(INNER JOIN "plays" ON ("plays"."track_id" = "tracks"."id")),
-                 chained.select(:name, :n).sql
-    assert_equal [{"name" => "Ben", "n" => 5}], chained.select(:name, :n).all
+      chained.select(:name, :n).sql
+    assert_equal [{ "name" => "Ben", "n" => 5 }], chained.select(:name, :n).all
     assert_equal 1, chained.count
   end
 
@@ -84,9 +84,9 @@ class JoinNamesTest < Minitest::Test
   end
 
   def test_an_alias_names_the_joined_table
-    dataset = @messages.join(:users, {id: :creator_id}, table_alias: :author)
-                       .where(author: {role: 0})
-                       .select(messages: :*, author: {name: :author_name})
+    dataset = @messages.join(:users, { id: :creator_id }, table_alias: :author)
+      .where(author: { role: 0 })
+      .select(messages: :*, author: { name: :author_name })
     assert_equal %(SELECT "messages".*, "author"."name" AS "author_name" FROM "messages" ) +
                  %(INNER JOIN "users" AS "author" ON ("author"."id" = "messages"."creator_id") ) +
                  %(WHERE (("author"."role" = 0))), dataset.sql
@@ -95,33 +95,31 @@ class JoinNamesTest < Minitest::Test
 
   def test_on_takes_a_constant_and_an_earlier_table
     dataset = @messages.join(:users, id: :creator_id)
-                       .left_join(:notes, kind: Spinoff.lit("'Message'"), record_id: {messages: :id})
-    assert_equal [["hi", "Aya", "kept"]],
-                 dataset.select_rows({messages: :body}, {users: :name, notes: :text})
-    bound = @messages.join(:users, id: :creator_id).join(:notes, kind: Spinoff.lit("?", "Message"), record_id: {messages: :id})
-    assert_equal ["kept"], bound.where(users: {name: "Aya"}).select_map(notes: :text)
-    assert bound.where(users: {name: "Aya"}).any?
-    assert bound.where(users: {name: "Bo"}).empty?
+      .left_join(:notes, kind: Spinoff.lit("'Message'"), record_id: { messages: :id })
+    assert_equal [%w[hi Aya kept]],
+      dataset.select_rows({ messages: :body }, { users: :name, notes: :text })
+    bound = @messages.join(:users, id: :creator_id).join(:notes, kind: Spinoff.lit("?", "Message"), record_id: { messages: :id })
+    assert_equal ["kept"], bound.where(users: { name: "Aya" }).select_map(notes: :text)
+    assert bound.where(users: { name: "Aya" }).any?
+    assert bound.where(users: { name: "Bo" }).empty?
     numbered = @messages.join(:notes, record_id: 1)
     assert_equal %(SELECT * FROM "messages" INNER JOIN "notes" ON ("notes"."record_id" = 1)), numbered.sql
-    assert_raises(ArgumentError) { @messages.join(:notes, {record_id: :id}, as: :n) }
+    assert_raises(ArgumentError) { @messages.join(:notes, { record_id: :id }, as: :n) }
   end
 
   def test_columns_by_table_in_order_and_exclude
-    assert_equal ["hi"], @messages.join(:users, id: :creator_id).order(users: [:name, :id]).select_map(messages: :body)
-    assert_equal [], @messages.exclude(messages: {body: "hi"}).all
+    assert_equal ["hi"], @messages.join(:users, id: :creator_id).order(users: %i[name id]).select_map(messages: :body)
+    assert_equal [], @messages.exclude(messages: { body: "hi" }).all
   end
 
   def test_columns_by_table_in_reverse_order_and_group
     joined = @messages.join(:users, id: :creator_id)
-    assert_includes joined.reverse_order(messages: [:body, :id]).sql, %(ORDER BY "messages"."body" DESC, "messages"."id" DESC)
+    assert_includes joined.reverse_order(messages: %i[body id]).sql, %(ORDER BY "messages"."body" DESC, "messages"."id" DESC)
     assert_includes joined.group(users: :name).sql, %(GROUP BY "users"."name")
     assert_raises(ArgumentError) { joined.max(messages: :id) }
   end
 
-  def test_a_join_with_no_condition_is_every_pair
-    assert_equal 2, @messages.join(:notes, {}).count
-  end
+  def test_a_join_with_no_condition_is_every_pair = assert_equal 2, @messages.join(:notes, {}).count
 
   def test_order_accepts_direction_hashes_and_table_qualified_directions
     @db[:users].insert(name: "Cal", role: 1)
@@ -133,7 +131,7 @@ class JoinNamesTest < Minitest::Test
 
     joined = @messages.join(:users, id: :creator_id)
     assert_includes joined.order(users: { name: :desc }, messages: { id: :asc }).sql,
-                    %(ORDER BY "users"."name" DESC, "messages"."id")
+      %(ORDER BY "users"."name" DESC, "messages"."id")
     assert_raises(ArgumentError) { joined.order(users: { name: :sideways }) }
   end
 

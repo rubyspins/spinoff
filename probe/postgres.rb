@@ -45,13 +45,15 @@ ts = Time.utc(2026, 12, 15, 10, 30, 45, 500_000)
 blob = "\x00\x01\x7f\x80\xff\x00".b
 
 id1 = items.insert(name: "Pen", price: 120, big: 9_000_000_000_000_000_000, weight: 0.5, active: true, created_at: ts, raw: Spinoff.blob(blob))
-id2 = items.insert(name: "O'Neil 日本語 \"q\"", price: nil, big: -9_223_372_036_854_775_808, weight: 1.0, active: false, created_at: nil, raw: Spinoff.blob("".b))
+id2 = items.insert(name: "O'Neil 日本語 \"q\"", price: nil, big: -9_223_372_036_854_775_808, weight: 1.0, active: false, created_at: nil,
+  raw: Spinoff.blob("".b))
 id3 = items.insert(name: "Ink", price: 300, big: 7, weight: nil, active: true, created_at: ts, raw: nil)
 DB[:probe_pg_notes].insert(item_id: id1, body: "blue")
 show "ids", [id1, id2, id3]
 
 row1 = items.where(id: id1).first
-show "row1", [row1["id"], row1["name"], row1["price"], row1["big"], row1["weight"], row1["active"], Spinoff.time(row1["created_at"]).to_i, row1["raw"].bytes]
+show "row1",
+  [row1["id"], row1["name"], row1["price"], row1["big"], row1["weight"], row1["active"], Spinoff.time(row1["created_at"]).to_i, row1["raw"].bytes]
 row2 = items.where(id: id2).first
 show "row2", [row2["id"], row2["name"], row2["price"], row2["big"], row2["active"], row2["raw"].bytes]
 
@@ -68,7 +70,7 @@ show "sql", items.where(active: true, name: "O'Neil").order(Spinoff.desc(:id)).l
 # Upsert
 show "conflict_nothing", items.insert_conflict.insert(name: "Pen", price: 1)
 upsert = items.insert_conflict(target: [:name], update: { price: Spinoff.excluded(:price) },
-                               update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"probe_pg_items\".\"price\", ?)", 0))
+  update_where: Spinoff.lit("excluded.\"price\" > coalesce(\"probe_pg_items\".\"price\", ?)", 0))
 show "upsert_win", [upsert.insert(name: "Pen", price: 500), items.where(name: "Pen").get(:price)]
 show "upsert_skip", [upsert.insert(name: "Ink", price: 1), items.where(name: "Ink").get(:price)]
 
@@ -85,26 +87,44 @@ show "ret_empty_in", items.where(id: []).returning(:id).delete
 
 # Transactions and savepoints
 def tx_rows = READER[:probe_pg_tx].order(:n).select_map(:n)
-def tx_add(n) = DB[:probe_pg_tx].insert(n: n)
+def tx_add(n) = DB[:probe_pg_tx].insert(n:)
 
-show "tx_normal", [DB.transaction { tx_add(1); "ok" }, tx_rows]
-show "tx_break", [DB.transaction { tx_add(2); break "brk" }, tx_rows]
+show "tx_normal", [DB.transaction do
+  tx_add(1)
+  "ok"
+end, tx_rows]
+show "tx_break", [DB.transaction do
+  tx_add(2)
+  break "brk"
+end, tx_rows]
 begin
-  DB.transaction { tx_add(3); raise ArgumentError, "no" }
+  DB.transaction do
+    tx_add(3)
+    raise ArgumentError, "no"
+  end
 rescue ArgumentError => e
   show "tx_err", [e.class.name, tx_rows]
 end
 begin
-  DB.transaction { tx_add(4); raise Halt, "stop" }
+  DB.transaction do
+    tx_add(4)
+    raise Halt, "stop"
+  end
 rescue Halt => e
   show "tx_halt", [e.class.name, tx_rows]
 end
-show "tx_rollback_opt", [DB.transaction(rollback: true) { tx_add(5); "rb" }, tx_rows]
+show "tx_rollback_opt", [DB.transaction(rollback: true) do
+  tx_add(5)
+  "rb"
+end, tx_rows]
 
 DB.transaction do
   tx_add(10)
   begin
-    DB.transaction { tx_add(11); tx_add(1) }
+    DB.transaction do
+      tx_add(11)
+      tx_add(1)
+    end
   rescue Spinoff::UniqueConstraintViolation => e
     show "savepoint_caught", e.class.name
   end

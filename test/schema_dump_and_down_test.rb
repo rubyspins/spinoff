@@ -27,7 +27,7 @@ class SchemaDumpAndDownTest < Minitest::Test
         t.string :title, null: false
         t.integer :pages, default: 0
         t.column :cover, :blob
-        t.index [:author_id, :title]
+        t.index %i[author_id title]
       end
     end,
     Spinoff::Migration.new(
@@ -36,13 +36,9 @@ class SchemaDumpAndDownTest < Minitest::Test
     ) { |s| s.add_column(:books, :rating, :float, default: 4.5) }
   ].freeze
 
-  def setup
-    @db = Spinoff.sqlite(":memory:", foreign_keys: true)
-  end
+  def setup = @db = Spinoff.sqlite(":memory:", foreign_keys: true)
 
-  def teardown
-    @db.close
-  end
+  def teardown = @db.close
 
   def test_schema_dump_and_dump_sql_round_trip
     Spinoff::Migrator.run(@db, REVERSIBLE)
@@ -176,7 +172,7 @@ class SchemaDumpAndDownTest < Minitest::Test
       db = Spinoff.sqlite(File.join(dir, "app.db"))
       Spinoff::Migrator.run(db, REVERSIBLE)
       backup = File.join(dir, "app.db.pre-down")
-      assert_equal 1, Spinoff::Migrator.run(db, REVERSIBLE, target: 1, backup: backup)
+      assert_equal 1, Spinoff::Migrator.run(db, REVERSIBLE, target: 1, backup:)
       copy = Spinoff.sqlite(backup)
       assert_equal 3, Spinoff::Migrator.current(copy)
       assert copy.table_exists?(:books)

@@ -8,7 +8,7 @@ require "open3"
 # the kind and size the header gives it.
 class SQLiteFFITest < Minitest::Test
   SOURCE = File.read(File.expand_path("../lib/spinoff/sqlite.rb", __dir__))
-  CALL = /ffi_func :(sqlite3_\w+), \[([^\]]*)\], :(\w+)/
+  CALL = /ffi_func :(sqlite3_\w+), (?:%i)?\[([^\]]*)\], :(\w+)/
   CHECK = <<~CPP
     #include <sqlite3.h>
     #include <type_traits>
@@ -30,7 +30,7 @@ class SQLiteFFITest < Minitest::Test
 
   def test_declarations_match_the_header
     calls = SOURCE.scan(CALL)
-    assert_equal SOURCE.scan(/ffi_func :sqlite3_/).size, calls.size
+    assert_equal SOURCE.scan("ffi_func :sqlite3_").size, calls.size
     refute_empty calls
     checks = calls.map do |name, args, result|
       specs = args.scan(/\w+/).map { |spec| "spec_#{spec}" }.join(", ")

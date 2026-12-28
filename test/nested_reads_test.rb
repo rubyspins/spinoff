@@ -17,7 +17,7 @@ class NestedReadsTest < Minitest::Test
     @path = File.join(@dir, "nested.db")
     @db = Spinoff.sqlite(@path, journal_mode: "wal")
     @db.run("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
-    @db.write("INSERT INTO items (name) VALUES (?), (?)", ["Pen", "Pad"])
+    @db.write("INSERT INTO items (name) VALUES (?), (?)", %w[Pen Pad])
   end
 
   # Every row callback counts a step: the bug restarted the outer cursor forever.
@@ -33,7 +33,10 @@ class NestedReadsTest < Minitest::Test
 
   def ids(db = @db)
     out = []
-    db.each_row(IDS, []) { |row| step!; out << row["id"] }
+    db.each_row(IDS, []) do |row|
+      step!
+      out << row["id"]
+    end
     out
   end
 
@@ -55,7 +58,10 @@ class NestedReadsTest < Minitest::Test
       step!
       @db.each_row(IDS, []) do |b|
         step!
-        @db.each_values(IDS, []) { |c| step!; seen << [a["id"], b["id"], c[0]] }
+        @db.each_values(IDS, []) do |c|
+          step!
+          seen << [a["id"], b["id"], c[0]]
+        end
       end
     end
     assert_equal [1, 2].product([1, 2], [1, 2]), seen
@@ -63,9 +69,12 @@ class NestedReadsTest < Minitest::Test
   end
 
   def test_mutating_the_callers_sql_does_not_strand_a_lease
-    [:each_values, :each_row].each do |method|
+    %i[each_values each_row].each do |method|
       sql = IDS.dup
-      @db.public_send(method, sql, []) { sql << " "; break }
+      @db.public_send(method, sql, []) do
+        sql << " "
+        break
+      end
       assert_equal 1, @db.single_value(IDS, [])
     end
     # teardown closes the database and would raise if a lease remained.
@@ -75,10 +84,13 @@ class NestedReadsTest < Minitest::Test
     names = []
     @db.each_row(BY_ID, [1]) do |outer|
       step!
-      @db.each_row(BY_ID, [2]) { |inner| step!; names << [outer["name"], inner["name"]] }
+      @db.each_row(BY_ID, [2]) do |inner|
+        step!
+        names << [outer["name"], inner["name"]]
+      end
       names << @db.single_value(BY_ID, [1])
     end
-    assert_equal [["Pen", "Pad"], "Pen"], names
+    assert_equal [%w[Pen Pad], "Pen"], names
     assert_equal "Pad", @db.single_value(BY_ID, [2])
   end
 
@@ -87,10 +99,16 @@ class NestedReadsTest < Minitest::Test
     @db.each_row(IDS, []) do |row|
       step!
       outer << row["id"]
-      @db.each_row(IDS, []) { |_| step!; break }
+      @db.each_row(IDS, []) do |_|
+        step!
+        break
+      end
     end
     assert_equal [1, 2], outer
-    @db.each_row(IDS, []) { |_| step!; break }
+    @db.each_row(IDS, []) do |_|
+      step!
+      break
+    end
     assert_equal [1, 2], ids
   end
 
@@ -99,10 +117,20 @@ class NestedReadsTest < Minitest::Test
     @db.each_row(IDS, []) do |row|
       step!
       outer << row["id"]
-      assert_raises(RuntimeError) { @db.each_row(IDS, []) { |_| step!; raise "inner" } }
+      assert_raises(RuntimeError) do
+        @db.each_row(IDS, []) do |_|
+          step!
+          raise "inner"
+        end
+      end
     end
     assert_equal [1, 2], outer
-    assert_raises(RuntimeError) { @db.each_row(IDS, []) { |_| step!; raise "outer" } }
+    assert_raises(RuntimeError) do
+      @db.each_row(IDS, []) do |_|
+        step!
+        raise "outer"
+      end
+    end
     assert_equal [1, 2], ids
   end
 
@@ -116,7 +144,10 @@ class NestedReadsTest < Minitest::Test
       step!
       counts << items.count
       firsts << items.order(:id).first["id"]
-      items.order(:id).each { |r| step!; each_ids << r["id"] }
+      items.order(:id).each do |r|
+        step!
+        each_ids << r["id"]
+      end
       changed << items.where(id: row["id"]).update(name: "#{row["name"]}!")
     end
     assert_equal [2, 2], counts
@@ -154,7 +185,10 @@ class NestedReadsTest < Minitest::Test
   end
 
   def test_the_next_write_and_a_checkpoint_complete_after_nesting
-    @db.each_row(IDS, []) { |_| step!; ids }
+    @db.each_row(IDS, []) do |_|
+      step!
+      ids
+    end
     other = Spinoff.sqlite(@path, busy_timeout: 0)
     begin
       assert_equal 1, other.write("INSERT INTO items (name) VALUES (?)", ["Ink"])

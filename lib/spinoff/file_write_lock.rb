@@ -54,7 +54,7 @@ module Spinoff
       @opened = false # whether @file belongs to @pid
     end
 
-    def lock_path = @lock_path
+    attr_reader :lock_path
 
     # Per thread, not per lock: with several threads one would overwrite another's slot.
     # Keyed by object_id, so two locks on one thread (two database files) stay apart.

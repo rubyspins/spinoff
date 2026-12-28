@@ -44,19 +44,57 @@ def leave_by_return
   "not reached"
 end
 
-outcome("normal end") { DB.transaction { add(1); "done" } }
-outcome("next") { DB.transaction { add(1); next "next" } }
-outcome("break") { DB.transaction { add(1); break "broke" } }
+outcome("normal end") do
+  DB.transaction do
+    add(1)
+    "done"
+  end
+end
+outcome("next") do
+  DB.transaction do
+    add(1)
+    next "next"
+  end
+end
+outcome("break") do
+  DB.transaction do
+    add(1)
+    break "broke"
+  end
+end
 outcome("return") { leave_by_return }
-outcome("StandardError") { DB.transaction { add(1); raise ArgumentError, "no" } }
-outcome("halt (Exception)") { DB.transaction { add(1); raise Halt, "halt" } }
-outcome("rollback: true") { DB.transaction(rollback: true) { add(1); "kept" } }
-outcome("rollback: true, break") { DB.transaction(rollback: true) { add(1); break "broke" } }
+outcome("StandardError") do
+  DB.transaction do
+    add(1)
+    raise ArgumentError, "no"
+  end
+end
+outcome("halt (Exception)") do
+  DB.transaction do
+    add(1)
+    raise Halt, "halt"
+  end
+end
+outcome("rollback: true") do
+  DB.transaction(rollback: true) do
+    add(1)
+    "kept"
+  end
+end
+outcome("rollback: true, break") do
+  DB.transaction(rollback: true) do
+    add(1)
+    break "broke"
+  end
+end
 outcome("inner rollback, outer commit") do
   DB.transaction do
     add(1)
     begin
-      DB.transaction { add(2); raise "inner" }
+      DB.transaction do
+        add(2)
+        raise "inner"
+      end
     rescue RuntimeError
       nil
     end
@@ -64,11 +102,19 @@ outcome("inner rollback, outer commit") do
     "outer"
   end
 end
-outcome("inner success, outer rollback") { DB.transaction { DB.transaction { add(1) }; raise "outer" } }
+outcome("inner success, outer rollback") do
+  DB.transaction do
+    DB.transaction { add(1) }
+    raise "outer"
+  end
+end
 outcome("nested rollback: true and break") do
   DB.transaction do
     DB.transaction(rollback: true) { add(1) }
-    DB.transaction { add(2); break }
+    DB.transaction do
+      add(2)
+      break
+    end
     add(3)
     "outer"
   end
@@ -96,7 +142,12 @@ rescue Spinoff::DatabaseBusy => e
 end
 OTHER.run("COMMIT")
 show "failed BEGIN", [begun, ran, DB.instance_variable_get(:@depth), rows]
-outcome("failed BEGIN, then a transaction") { DB.transaction { add(2); "ok" } }
+outcome("failed BEGIN, then a transaction") do
+  DB.transaction do
+    add(2)
+    "ok"
+  end
+end
 
 # Rollback journal: a reader's shared lock makes COMMIT fail at once (busy_timeout 0).
 def with_reader
@@ -107,12 +158,27 @@ ensure
   OTHER.run("COMMIT")
 end
 
-[["failed COMMIT", -> { DB.transaction { add(1); "done" } }],
- ["failed COMMIT after break", -> { DB.transaction { add(1); break "broke" } }],
+[["failed COMMIT", lambda {
+  DB.transaction do
+    add(1)
+    "done"
+  end
+}],
+ ["failed COMMIT after break", lambda {
+   DB.transaction do
+     add(1)
+     break "broke"
+   end
+ }],
  ["failed COMMIT after return", -> { leave_by_return }]].each do |label, run|
   with_reader { outcome(label, reset: false) { run.call } }
   show "#{label}: rows once the reader is gone", rows
-  outcome("#{label}, then a transaction") { DB.transaction { add(2); "ok" } }
+  outcome("#{label}, then a transaction") do
+    DB.transaction do
+      add(2)
+      "ok"
+    end
+  end
 end
 
 # Values through a transaction.
@@ -152,7 +218,13 @@ migrations = [Spinoff::Migration.new(1) { |s| s.create_table(:notes) { |t| t.pri
 show "migrated to", Spinoff::Migrator.run(DB, migrations)
 show "schema_info", OTHER.single_value("SELECT version FROM schema_info", [])
 show "depth after everything", DB.instance_variable_get(:@depth)
-2.times { DB.create_table?(:drafts) { |t| t.primary_key(:id); t.integer(:note_id); t.index(:note_id) } }
+2.times do
+  DB.create_table?(:drafts) do |t|
+    t.primary_key(:id)
+    t.integer(:note_id)
+    t.index(:note_id)
+  end
+end
 DB.user_version = DB.user_version + 3
 show "user_version", [DB.user_version, OTHER.user_version]
 show "without_foreign_keys", DB.without_foreign_keys { DB.transaction(immediate: true) { DB[:drafts].insert(note_id: 1) } }

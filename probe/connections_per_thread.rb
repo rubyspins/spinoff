@@ -9,7 +9,7 @@ FileUtils.mkdir_p(File.dirname(path))
 ["", "-wal", "-shm", "-writer"].each { |suffix| FileUtils.rm_f(path + suffix) }
 
 STORE = Spinoff::Connections.new(path) do |file, write_lock|
-  Spinoff.sqlite(file, journal_mode: "wal", synchronous: "normal", busy_timeout: 5000, write_lock: write_lock)
+  Spinoff.sqlite(file, journal_mode: "wal", synchronous: "normal", busy_timeout: 5000, write_lock:)
 end
 
 module Rows
@@ -24,7 +24,10 @@ puts "same connection again: #{STORE.db.equal?(mine)}"
 puts "another within write: #{STORE.write { !STORE.db.equal?(mine) }}"
 puts "back afterwards: #{STORE.db.equal?(mine)}"
 begin
-  STORE.write { Rows.add("undone"); raise ArgumentError, "no" }
+  STORE.write do
+    Rows.add("undone")
+    raise ArgumentError, "no"
+  end
 rescue ArgumentError => e
   puts "raised: #{e.message}, rows #{Rows.count}, back again: #{STORE.db.equal?(mine)}"
 end

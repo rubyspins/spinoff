@@ -3,6 +3,7 @@ require_relative "../lib/spinoff/model"
 
 module Library
   def self.db = @db
+
   def self.db=(db)
     @db = db
   end
@@ -50,10 +51,12 @@ module Library
 
     def before_validation = self.title = title&.strip
     def before_create = (@trail ||= []) << "create"
+
     def after_save
       (@trail ||= []) << "saved"
       raise ArgumentError, "refused" if pages == 13
     end
+
     def before_destroy = (@trail ||= []) << "destroy"
   end
 
@@ -133,9 +136,9 @@ class ModelTest < Minitest::Test
     assert_equal "title is not present, pages is not a whole number", error.message
     assert_equal ["is not present"], error.errors.on(:title)
     assert_equal "title is longer than 20 characters",
-                 assert_raises(Spinoff::ValidationFailed) { Book.create(title: "a" * 21) }.message
+      assert_raises(Spinoff::ValidationFailed) { Book.create(title: "a" * 21) }.message
     assert_equal "A sold book needs an author",
-                 assert_raises(Spinoff::ValidationFailed) { Book.create(title: "Sanshiro", sold: true) }.message
+      assert_raises(Spinoff::ValidationFailed) { Book.create(title: "Sanshiro", sold: true) }.message
     assert_raises(Spinoff::ValidationFailed) { @book.update(sold: "maybe") }
     assert_raises(Spinoff::ValidationFailed) { @book.refresh.update(created_at: "yesterday") }
     refute Book.new(title: "darn").valid?
@@ -227,7 +230,7 @@ class ModelTest < Minitest::Test
     assert_equal [true, true], Book.all.map { |b| b.sold }
     assert Book.where(pages: 1).any?
     assert Book.exclude(pages: 1).none?
-    assert_equal 3, (Book.find_or_create(title: "New") { |b| b.pages = 3 }).pages
+    assert_equal 3, Book.find_or_create(title: "New") { |b| b.pages = 3 }.pages
     assert_equal 2, Book.find_or_create(title: "Kokoro").id
   end
 
@@ -287,6 +290,6 @@ class ModelTest < Minitest::Test
                    "DROP TABLE authors; CREATE TABLE authors (code TEXT NOT NULL PRIMARY KEY, name TEXT)")
     assert_equal ["Library::Author: authors.name may be null", "Library::Portrait: no table portraits",
                   "Library::Book: books has no column pages", "Library::Loan: loans.due has no column in the class"],
-                 Spinoff::Model.problems
+      Spinoff::Model.problems
   end
 end

@@ -17,31 +17,50 @@ class AppParityTest < Minitest::Test
   end
 
   def test_anything_raised_rolls_back
-    assert_raises(Halt) { @db.transaction { @shelves.insert(slug: "a"); raise Halt } }
+    assert_raises(Halt) do
+      @db.transaction do
+        @shelves.insert(slug: "a")
+        raise Halt
+      end
+    end
     assert_equal 0, @shelves.count
     @db.transaction { @shelves.insert(slug: "b") } # the connection is usable again
     assert_equal 1, @shelves.count
   end
 
   def test_leaving_the_block_early_closes_the_transaction
-    assert_equal(:left, @db.transaction(immediate: true) { @shelves.insert(slug: "a"); next :left })
+    assert_equal(:left, @db.transaction(immediate: true) do
+      @shelves.insert(slug: "a")
+      next :left
+    end)
     assert_equal :returned, insert_and_return
     @db.transaction { @shelves.insert(slug: "c") }
     assert_equal 3, @shelves.count
   end
 
   def insert_and_return
-    @db.transaction { @shelves.insert(slug: "b"); return :returned }
+    @db.transaction do
+      @shelves.insert(slug: "b")
+      return :returned
+    end
   end
 
   def test_a_nested_transaction_is_a_savepoint
     @db.transaction do
       @shelves.insert(slug: "outer")
-      assert_raises(RuntimeError) { @db.transaction { @shelves.insert(slug: "inner"); raise "no" } }
+      assert_raises(RuntimeError) do
+        @db.transaction do
+          @shelves.insert(slug: "inner")
+          raise "no"
+        end
+      end
       @db.transaction { @shelves.insert(slug: "kept") }
     end
     assert_equal %w[outer kept], @shelves.order(:id).select_map(:slug)
-    assert_equal 7, @db.transaction(rollback: true) { @shelves.delete; 7 }
+    assert_equal 7, @db.transaction(rollback: true) {
+      @shelves.delete
+      7
+    }
     assert_equal 2, @shelves.count
   end
 
@@ -57,7 +76,7 @@ class AppParityTest < Minitest::Test
 
   def test_times_are_stored_in_utc_and_compare_in_order
     at = Time.new(2026, 12, 10, 12, 0, 0.5, "+02:00")
-    @shelves.insert(slug: "a", at: at)
+    @shelves.insert(slug: "a", at:)
     assert_equal "2026-12-10 10:00:00.500000", @shelves.get(:at)
     assert_equal at, Spinoff.time(@shelves.get(:at))
     assert Spinoff.time(@shelves.get(:at)).utc?

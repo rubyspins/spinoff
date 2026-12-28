@@ -17,7 +17,7 @@ class AlterTest < Minitest::Test
         t.string :status, null: false, default: "open, or (so)"
         t.integer :word_id, null: false
         t.check :edits_status, status: ["open, or (so)", "closed"]
-        t.index [:word_id, :status]
+        t.index %i[word_id status]
       end
       schema.create_table(:events) { |t| t.foreign_key :edit_id, :edits, on_delete: :cascade }
     end
@@ -30,7 +30,7 @@ class AlterTest < Minitest::Test
     @db[:events].insert(edit_id: 1)
   end
 
-  def sql(name) = @db[:sqlite_master].where(name: name).get(:sql)
+  def sql(name) = @db[:sqlite_master].where(name:).get(:sql)
 
   def test_foreign_key_names_a_column_and_check
     assert_includes sql("edits"), %("author" integer NOT NULL REFERENCES "people"("code"))
@@ -61,7 +61,7 @@ class AlterTest < Minitest::Test
     id = @db[:edits].insert(author: 7)
     assert_raises(Spinoff::NotNullConstraintViolation) { Spinoff::Migrator.run(@db, [@first, loose, strict]) }
     assert_equal 2, Spinoff::Migrator.current(@db)
-    @db[:edits].where(id: id).delete
+    @db[:edits].where(id:).delete
     Spinoff::Migrator.run(@db, [@first, loose, strict])
     assert_raises(Spinoff::NotNullConstraintViolation) { @db[:edits].insert(author: 7) }
   end
@@ -73,7 +73,5 @@ class AlterTest < Minitest::Test
     assert_equal [1, 1], [@db[:people].count, @db.single_value("PRAGMA foreign_keys", [])]
   end
 
-  def test_null_changes_only_in_a_migration
-    assert_raises(ArgumentError) { Spinoff::Schema.new(@db).set_column_allow_null(:edits, :word_id) }
-  end
+  def test_null_changes_only_in_a_migration = assert_raises(ArgumentError) { Spinoff::Schema.new(@db).set_column_allow_null(:edits, :word_id) }
 end

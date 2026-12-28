@@ -19,19 +19,19 @@ def show(label, value) = puts("#{label}: #{value.inspect}")
 items = DB[:items]
 
 # 1. multi_insert & import (empty, quotes, NULL, > bind limit, rollback on chunk error, conflict + returning)
-show "empty_multi", [items.multi_insert([]), items.import([:name, :price], []), items.returning(:id).multi_insert([])]
+show "empty_multi", [items.multi_insert([]), items.import(%i[name price], []), items.returning(:id).multi_insert([])]
 show "multi_insert", items.multi_insert([
-  { name: "Pen", kind: "write", price: 100 },
-  { name: "O'Neil \"q\"", price: nil },
-  { name: "Ink", kind: "write", price: 300 }
-])
-show "import_ret", items.returning(:name, :price).import([:name, :kind, :price], [
-  ["Pad", "paper", 200],
-  ["Card", "paper", Spinoff.lit("? * 2", 25)]
-])
+                                          { name: "Pen", kind: "write", price: 100 },
+                                          { name: "O'Neil \"q\"", price: nil },
+                                          { name: "Ink", kind: "write", price: 300 }
+                                        ])
+show "import_ret", items.returning(:name, :price).import(%i[name kind price], [
+                                                           ["Pad", "paper", 200],
+                                                           ["Card", "paper", Spinoff.lit("? * 2", 25)]
+                                                         ])
 show "upsert_import", items.insert_conflict(target: [:name], update: { price: Spinoff.excluded(:price) })
-                           .returning(:name, :price)
-                           .import([:name, :kind, :price], [["Pen", "write", 120], ["Nib", "write", 180]], slice: 1)
+  .returning(:name, :price)
+  .import(%i[name kind price], [["Pen", "write", 120], ["Nib", "write", 180]], slice: 1)
 
 # Split across SQLite bind limit (> 999 variables) inside one transaction
 DB.create_table(:bulk) do |t|
@@ -46,10 +46,10 @@ while i <= 400
   bulk_rows << ["row-#{i}", i, i * 2]
   i += 1
 end
-show "bulk_import", [DB[:bulk].import([:a, :b, :c], bulk_rows), DB[:bulk].count, DB[:bulk].where(b: 400).get(:c)]
+show "bulk_import", [DB[:bulk].import(%i[a b c], bulk_rows), DB[:bulk].count, DB[:bulk].where(b: 400).get(:c)]
 
 begin
-  items.import([:name, :kind, :price], [["Tmp1", "x", 1], ["Tmp2", "x", 2], ["Pen", "dup", 3]], slice: 2)
+  items.import(%i[name kind price], [["Tmp1", "x", 1], ["Tmp2", "x", 2], ["Pen", "dup", 3]], slice: 2)
 rescue Spinoff::UniqueConstraintViolation
   show "import_atomic", items.where(name: "Tmp1").count
 end
@@ -113,7 +113,7 @@ DB.create_table(:tags) do |t|
   t.integer :item_id
   t.text :label
 end
-DB[:tags].import([:item_id, :label], [[1, "hot"], [4, "new"]])
+DB[:tags].import(%i[item_id label], [[1, "hot"], [4, "new"]])
 has_hot = DB[:tags].where("\"tags\".\"item_id\" = \"items\".\"id\"").where(label: "hot")
 show "exists", [items.where(has_hot.exists).select_map(:name), items.exclude(has_hot.exists).count]
 
@@ -131,12 +131,12 @@ DB.create_table(:nodes) do |t|
   t.integer :parent_id
   t.text :name, null: false
 end
-DB[:nodes].import([:id, :parent_id, :name], [
-  [1, nil, "root"], [2, 1, "a"], [3, 1, "b"], [4, 2, "a1"], [5, nil, "other"]
-])
+DB[:nodes].import(%i[id parent_id name], [
+                    [1, nil, "root"], [2, 1, "a"], [3, 1, "b"], [4, 2, "a1"], [5, nil, "other"]
+                  ])
 base = DB[:nodes].where(id: 1).select(:id, :name)
 step = DB[:nodes].join(:tree, id: :parent_id).select(Spinoff.qualify(:nodes, :id), Spinoff.qualify(:nodes, :name))
-show "cte_recursive", DB[:tree].with_recursive(:tree, base, step, args: [:id, :name]).order(:id).select_map(:name)
+show "cte_recursive", DB[:tree].with_recursive(:tree, base, step, args: %i[id name]).order(:id).select_map(:name)
 
 rn = Spinoff.function(:row_number).over(partition: :kind, order: [Spinoff.desc(:price), :id]).as(:rn)
 running = Spinoff.over(Spinoff.function(:sum, :price), partition: :kind, order: :id, frame: :rows).as(:running)
@@ -144,13 +144,13 @@ show "window_over", items.exclude(kind: nil).select(:name, :kind, :price, rn, ru
 
 stock = Spinoff[:price]
 pen = items.where(name: "Pen")
-pen.update(price: Spinoff.case({(stock >= 100) & {kind: "write"} => Spinoff.function(:max, stock - 500, 0)}, 1))
+pen.update(price: Spinoff.case({ (stock >= 100) & { kind: "write" } => Spinoff.function(:max, stock - 500, 0) }, 1))
 show "expression_case", pen.get(:price)
-pen.update(price: Spinoff.case({(stock > 0) | {kind: nil} => "text"}, nil), kind: Spinoff.function(:coalesce, :price, 7))
+pen.update(price: Spinoff.case({ (stock > 0) | { kind: nil } => "text" }, nil), kind: Spinoff.function(:coalesce, :price, 7))
 show "expression_null", pen.select_rows(:price, :kind)
 show "expression_where", items.where(((stock + :id) * 2 > 300) | Spinoff.like(:name, "Pe%")).order(:id).select_map(:name)
-show "expression_upsert", items.insert_conflict(target: [:name], update: {price: Spinoff[Spinoff.qualify(:items, :id)] + Spinoff.excluded(:price)})
-                               .returning(:price).insert(name: "Pen", price: 5)
+show "expression_upsert", items.insert_conflict(target: [:name], update: { price: Spinoff[Spinoff.qualify(:items, :id)] + Spinoff.excluded(:price) })
+  .returning(:price).insert(name: "Pen", price: 5)
 
 # A connection the compiler can't type (apps keep one per thread in a Hash), with bind arrays
 # of one type each. bin/probe --rbs checks that the signatures still let these calls through.
@@ -171,7 +171,7 @@ show "exists_wrapped", [items.limit(0).any?, items.group(:kind).any?, items.wher
 # A query built once, with no connection, then run with values.
 NAMED = Spinoff.from(:items).where(name: Spinoff::ARG).order(:id).query
 DEARER = Spinoff.from(:items).where("price > ?", 0).where("price > ? AND length(name) > ?", Spinoff::ARG, Spinoff::ARG)
-                .select(:name).order(Spinoff.lit("abs(price - ?), id", Spinoff::ARG)).query
+  .select(:name).order(Spinoff.lit("abs(price - ?), id", Spinoff::ARG)).query
 show "query_sql", [NAMED.sql, DEARER.sql]
 show "query_rows", [NAMED.all(DB, "Pen"), NAMED.first(DB, "Ink"), NAMED.first(DB, "none"), NAMED.count(DB, "Pen")]
 show "query_values", [NAMED.get(DB, "Pen"), NAMED.any?(DB, "Pen"), NAMED.empty?(DB, "none"), NAMED.select_map(DB, "Ink")]
@@ -206,28 +206,31 @@ DB.create_table(:owners) do |t|
   t.text :kind
 end
 DB[:owners].insert(name: "Aya", item_id: 1, kind: "Item")
-joined = items.join(:owners, {item_id: :id, kind: Spinoff.lit("'Item'")}, table_alias: :owner)
-              .where(owner: {name: "Aya"}, items: {id: 1})
-              .select(:price, items: [:id, :name], owner: {name: :owner_name})
-              .order(owner: :id)
+joined = items.join(:owners, { item_id: :id, kind: Spinoff.lit("'Item'") }, table_alias: :owner)
+  .where(owner: { name: "Aya" }, items: { id: 1 })
+  .select(:price, items: %i[id name], owner: { name: :owner_name })
+  .order(owner: :id)
 show "join_sql", joined.sql
 show "join_rows", [joined.all, joined.any?, joined.select_map(owner: :name), joined.get(items: :price)]
-left = items.left_join(:owners, item_id: :id).left_join(:bulk, id: {items: :id}).where(items: {name: ["Pen", "Ink"]})
-show "join_left", left.select({items: :name}, {owners: :name, bulk: :a}).order(items: :id).select_rows({items: :name}, {owners: :name})
-show "join_column", items.join(:owners, item_id: :id).where(owners: {item_id: Spinoff.qualify(:items, :id)}, items: {id: Spinoff[Spinoff.qualify(:owners, :id)] + 0}).select_map(owners: :name)
+left = items.left_join(:owners, item_id: :id).left_join(:bulk, id: { items: :id }).where(items: { name: %w[Pen Ink] })
+show "join_left", left.select({ items: :name }, { owners: :name, bulk: :a }).order(items: :id).select_rows({ items: :name }, { owners: :name })
+show "join_column",
+  items.join(:owners, item_id: :id).where(owners: { item_id: Spinoff.qualify(:items, :id) },
+    items: { id: Spinoff[Spinoff.qualify(:owners, :id)] + 0 }).select_map(owners: :name)
 owned = Spinoff.from(:owners).where(item_id: Spinoff.qualify(:items, :id)).select(Spinoff.function(:count)).as(:owned)
 show "subquery_value", [owned.sql, items.select(:name, owned).order(:id).limit(2).all]
 show "join_all", items.join(:owners, item_id: :id).select(owners: :*).all
 aya = Spinoff.from(:owners).where(item_id: Spinoff.qualify(:items, :id), name: "Aya").select(Spinoff.function(:count)).as(:aya)
-size = Spinoff.case({(Spinoff[:price] > 150) => "big"}, "small").as(:size)
+size = Spinoff.case({ (Spinoff[:price] > 150) => "big" }, "small").as(:size)
 valued = items.where(id: [1, 3]).order(:id)
 show "values_in_select", [valued.select(:name, aya, size).all, valued.select_map(size), valued.get(size), valued.select(:name, aya).any?]
-show "values_in_join", items.join(:owners, {item_id: :id, id: 1}, table_alias: :first).where(items: {id: 1}).select_rows({items: :name}, {first: :name})
-VALUED = Spinoff.from(:items).join(:owners, item_id: :id, id: Spinoff::ARG).where(items: {id: Spinoff::ARG})
-               .select({items: :name}, Spinoff.lit("? || ?", Spinoff::ARG, "!").as(:mark)).query
+show "values_in_join",
+  items.join(:owners, { item_id: :id, id: 1 }, table_alias: :first).where(items: { id: 1 }).select_rows({ items: :name }, { first: :name })
+VALUED = Spinoff.from(:items).join(:owners, item_id: :id, id: Spinoff::ARG).where(items: { id: Spinoff::ARG })
+  .select({ items: :name }, Spinoff.lit("? || ?", Spinoff::ARG, "!").as(:mark)).query
 show "values_in_query", [VALUED.all(DB, "a", 1, 1), VALUED.any?(DB, "a", 1, 1), VALUED.any?(DB, "a", 2, 1), VALUED.count(DB, "a", 1, 1)]
-OWNED = Spinoff.from(:items).join(:owners, {item_id: :id}, table_alias: :owner).where(owner: {name: Spinoff::ARG})
-               .select(items: :*).query
+OWNED = Spinoff.from(:items).join(:owners, { item_id: :id }, table_alias: :owner).where(owner: { name: Spinoff::ARG })
+  .select(items: :*).query
 show "join_query", [OWNED.first(DB, "Aya"), OWNED.any?(DB, "Aya"), OWNED.any?(DB, "Bo")]
 
 BY_NAMES = Spinoff.from(:items).where(name: Spinoff::LIST, kind: Spinoff::ARG).order(:id).select(:name).query
@@ -242,12 +245,16 @@ end
 show "cast", items.order(:id).limit(2).select_map(Spinoff.cast(:price, :text))
 show "cast_value", [Spinoff.cast(1, :integer).sql, items.where(Spinoff.cast("7", :integer) > 6).any?]
 
-DB.create_table(:hits) { |t| t.string :name, primary_key: true; t.integer :n; t.integer :top }
-add = DB[:hits].insert_conflict(target: [:name], update: {n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3)})
+DB.create_table(:hits) do |t|
+  t.string :name, primary_key: true
+  t.integer :n
+  t.integer :top
+end
+add = DB[:hits].insert_conflict(target: [:name], update: { n: Spinoff[:n] + Spinoff.excluded(:n), top: Spinoff.function(:max, Spinoff[:n], 3) })
 2.times { add.insert(name: "a", n: 2) }
 DB[:hits].insert(name: "b", n: 9)
 GROUPS = Spinoff.from(:hits).group(:top).having(Spinoff.function(:count).filter(name: Spinoff::LIST) => Spinoff::ARG).select(:top).query
-show "portable", [DB[:hits].order(:name).select_rows(:n, :top), GROUPS.sql, GROUPS.select_map(DB, ["a", "x"], 1), DB.database_type]
+show "portable", [DB[:hits].order(:name).select_rows(:n, :top), GROUPS.sql, GROUPS.select_map(DB, %w[a x], 1), DB.database_type]
 
 # Direction-hash order, where.not, pluck/pick, reorder, to_a, and open ARG ranges.
 show "ar_dataset", [
@@ -259,4 +266,3 @@ AT_LEAST = Spinoff.from(:items).where(price: Spinoff::ARG..).select(:name).order
 show "arg_range", [AT_LEAST.sql, AT_LEAST.select_map(DB, 180)]
 
 DB.close
-

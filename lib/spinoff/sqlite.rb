@@ -76,13 +76,13 @@ if RUBY_ENGINE == "spinel"
           return bytes ? (const char *)bytes : "";
         }
       C
-      ffi_func :spinoff_db_open, [:str, :int], :long
-      ffi_func :spinoff_st_prepare, [:long, :str], :long
-      ffi_func :spinoff_st_text, [:long, :int], :binstr
-      ffi_func :spinoff_st_blob, [:long, :int], :binstr
+      ffi_func :spinoff_db_open, %i[str int], :long
+      ffi_func :spinoff_st_prepare, %i[long str], :long
+      ffi_func :spinoff_st_text, %i[long int], :binstr
+      ffi_func :spinoff_st_blob, %i[long int], :binstr
 
       # The rest is SQLite's own functions. :long is a handle, or a 64-bit value.
-      ffi_func :sqlite3_exec, [:long, :str, :long, :long, :long], :int, blocking: true
+      ffi_func :sqlite3_exec, %i[long str long long long], :int, blocking: true
       ffi_func :sqlite3_errmsg, [:long], :str
       ffi_func :sqlite3_last_insert_rowid, [:long], :long
       ffi_func :sqlite3_changes, [:long], :int
@@ -92,17 +92,17 @@ if RUBY_ENGINE == "spinel"
       ffi_func :sqlite3_reset, [:long], :int
       ffi_func :sqlite3_clear_bindings, [:long], :int
       ffi_func :sqlite3_finalize, [:long], :int
-      ffi_func :sqlite3_bind_int64, [:long, :int, :long], :int
-      ffi_func :sqlite3_bind_double, [:long, :int, :double], :int
-      ffi_func :sqlite3_bind_null, [:long, :int], :int
-      ffi_func :sqlite3_bind_zeroblob, [:long, :int, :int], :int
-      ffi_func :sqlite3_bind_text, [:long, :int, :binstr, :int, :long], :int
-      ffi_func :sqlite3_bind_blob64, [:long, :int, :binstr, :long, :long], :int
+      ffi_func :sqlite3_bind_int64, %i[long int long], :int
+      ffi_func :sqlite3_bind_double, %i[long int double], :int
+      ffi_func :sqlite3_bind_null, %i[long int], :int
+      ffi_func :sqlite3_bind_zeroblob, %i[long int int], :int
+      ffi_func :sqlite3_bind_text, %i[long int binstr int long], :int
+      ffi_func :sqlite3_bind_blob64, %i[long int binstr long long], :int
       ffi_func :sqlite3_column_count, [:long], :int
-      ffi_func :sqlite3_column_name, [:long, :int], :str
-      ffi_func :sqlite3_column_type, [:long, :int], :int
-      ffi_func :sqlite3_column_int64, [:long, :int], :long
-      ffi_func :sqlite3_column_double, [:long, :int], :double
+      ffi_func :sqlite3_column_name, %i[long int], :str
+      ffi_func :sqlite3_column_type, %i[long int], :int
+      ffi_func :sqlite3_column_int64, %i[long int], :long
+      ffi_func :sqlite3_column_double, %i[long int], :double
 
       ROW = 100
       DONE = 101
@@ -125,24 +125,17 @@ if RUBY_ENGINE == "spinel"
             self
           end
 
-          def bind_int(i, value)
-            bound(SpinoffSQL.sqlite3_bind_int64(@st, i, value))
-          end
+          def bind_int(i, value) = bound(SpinoffSQL.sqlite3_bind_int64(@st, i, value))
 
-          def bind_text(i, value)
-            bound(SpinoffSQL.sqlite3_bind_text(@st, i, value, value.bytesize, SpinoffSQL::TRANSIENT))
-          end
+          def bind_text(i, value) = bound(SpinoffSQL.sqlite3_bind_text(@st, i, value, value.bytesize, SpinoffSQL::TRANSIENT))
 
-          def bind_float(i, value)
-            bound(SpinoffSQL.sqlite3_bind_double(@st, i, value))
-          end
+          def bind_float(i, value) = bound(SpinoffSQL.sqlite3_bind_double(@st, i, value))
 
-          def bind_null(i)
-            bound(SpinoffSQL.sqlite3_bind_null(@st, i))
-          end
+          def bind_null(i) = bound(SpinoffSQL.sqlite3_bind_null(@st, i))
 
           def bind_blob(i, value)
             return bound(SpinoffSQL.sqlite3_bind_zeroblob(@st, i, 0)) if value.empty?
+
             bound(SpinoffSQL.sqlite3_bind_blob64(@st, i, value, value.bytesize, SpinoffSQL::TRANSIENT))
           end
 
@@ -150,6 +143,7 @@ if RUBY_ENGINE == "spinel"
           # sqlite3 gem's driver does, instead of running the statement without it.
           def bound(rc)
             raise Spinoff::SQLiteError.for(SpinoffSQL.error(@db)) unless rc.zero?
+
             self
           end
 
@@ -163,16 +157,13 @@ if RUBY_ENGINE == "spinel"
           def step
             rc = SpinoffSQL.sqlite3_step(@st)
             raise Spinoff::SQLiteError.for(SpinoffSQL.error(@db)) unless rc == SpinoffSQL::ROW || rc == SpinoffSQL::DONE
+
             rc == SpinoffSQL::ROW
           end
 
-          def int(i)
-            SpinoffSQL.sqlite3_column_int64(@st, i)
-          end
+          def int(i) = SpinoffSQL.sqlite3_column_int64(@st, i)
 
-          def text(i)
-            SpinoffSQL.spinoff_st_text(@st, i).force_encoding(Encoding::UTF_8)
-          end
+          def text(i) = SpinoffSQL.spinoff_st_text(@st, i).force_encoding(Encoding::UTF_8)
 
           def close
             SpinoffSQL.sqlite3_finalize(@st)
@@ -187,22 +178,20 @@ if RUBY_ENGINE == "spinel"
 
         def exec(sql)
           raise Spinoff::SQLiteError.for(SpinoffSQL.error(@db)) if SpinoffSQL.sqlite3_exec(@db, sql, 0, 0, 0) != 0
+
           self
         end
 
         def prepare(sql)
           st = SpinoffSQL.spinoff_st_prepare(@db, sql)
           raise Spinoff::SQLiteError, SpinoffSQL.error(@db) if st == 0
+
           Statement.new(@db, st)
         end
 
-        def last_insert_id
-          SpinoffSQL.sqlite3_last_insert_rowid(@db)
-        end
+        def last_insert_id = SpinoffSQL.sqlite3_last_insert_rowid(@db)
 
-        def changes
-          SpinoffSQL.sqlite3_changes(@db)
-        end
+        def changes = SpinoffSQL.sqlite3_changes(@db)
 
         # Whether a transaction is open, as SQLite sees it.
         def transaction_active? = SpinoffSQL.sqlite3_get_autocommit(@db).zero?

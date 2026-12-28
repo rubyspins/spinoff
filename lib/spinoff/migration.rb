@@ -43,6 +43,7 @@ module Spinoff
 
     def revert(schema)
       raise MigrationError, "migration #{@version} has no down step" if @down.nil?
+
       @down.call(schema)
       nil
     end
@@ -52,7 +53,7 @@ module Spinoff
 
   # Registers the migration a file holds. Its number is the file's, and the order they run in.
   def self.migration(version, up: nil, down: nil, &block)
-    migration = Migration.new(version, up: up, down: down, &block)
+    migration = Migration.new(version, up:, down:, &block)
     @migrations << migration
     migration
   end
@@ -73,6 +74,7 @@ module Spinoff
     # The database's schema_info version; 0 when it has none yet.
     def self.current(db)
       return 0 unless db.table_exists?("schema_info")
+
       (db[:schema_info].get(:version) || 0).to_i
     end
 
@@ -103,30 +105,30 @@ module Spinoff
       db.dialect.check_backup!(backup)
       version = current(db)
       newest = latest(ordered)
-      if version > newest
-        raise MigrationError, "database is at migration #{version}, this app has up to #{newest}"
-      end
-      if target && target < 0
-        raise ArgumentError, "target must be non-negative: #{target}"
-      end
+      raise MigrationError, "database is at migration #{version}, this app has up to #{newest}" if version > newest
+      raise ArgumentError, "target must be non-negative: #{target}" if target && target < 0
+
       if target && target < version
         to_revert = ordered.select { |m| m.version <= version && m.version > target }.reverse
         to_revert.each do |m|
           unless m.reversible?
-            raise MigrationError, "database is at migration #{version}; migrating down to #{target} is not supported (migration #{m.version} has no down step)"
+            raise MigrationError,
+              "database is at migration #{version}; migrating down to #{target} is not supported (migration #{m.version} has no down step)"
           end
         end
         return version if to_revert.empty?
+
         steps = to_revert.map do |m|
           idx = ordered.index(m)
           prev_version = idx > 0 ? ordered[idx - 1].version : 0
           [m, prev_version]
         end
-        return db.dialect.migrate_down(db, steps, backup: backup)
+        return db.dialect.migrate_down(db, steps, backup:)
       end
       pending = ordered.select { |m| m.version > version && (target.nil? || m.version <= target) }
       return version if pending.empty?
-      db.dialect.migrate(db, pending, backup: backup)
+
+      db.dialect.migrate(db, pending, backup:)
     end
 
     # Foreign keys are off while migrations run, as SQLite advises for rebuilding a table: with
@@ -135,12 +137,14 @@ module Spinoff
     def self.check_references(db, migration)
       broken = db.fetch_values("PRAGMA foreign_key_check", []).map { |row| "#{row[0]} row #{row[1]} refers to no #{row[2]}" }
       return if broken.empty?
+
       raise ForeignKeyConstraintViolation, "migration #{migration.version}: #{broken.first(3).join("; ")}"
     end
 
     # A consistent copy of the whole database at path, which must not exist yet.
     def self.back_up(db, path)
       raise MigrationError, "backup path already exists: #{path}" if File.exist?(path)
+
       db.write("VACUUM INTO ?", [path])
       nil
     end
@@ -148,9 +152,8 @@ module Spinoff
     def self.check_versions(ordered)
       previous = 0
       ordered.each do |migration|
-        if migration.version <= previous
-          raise MigrationError, "migration versions must be positive and unique: #{migration.version}"
-        end
+        raise MigrationError, "migration versions must be positive and unique: #{migration.version}" if migration.version <= previous
+
         previous = migration.version
       end
     end
@@ -159,9 +162,7 @@ module Spinoff
     # migrating a new database at once create it once.
     def self.create_schema_info(db)
       db.transaction(immediate: true) do
-        unless db.table_exists?("schema_info")
-          db.run(%(CREATE TABLE "schema_info" ("version" integer#{db.dialect.default_sql(0)} NOT NULL)))
-        end
+        db.run(%(CREATE TABLE "schema_info" ("version" integer#{db.dialect.default_sql(0)} NOT NULL))) unless db.table_exists?("schema_info")
         db[:schema_info].insert(version: 0) if db[:schema_info].empty?
       end
     end

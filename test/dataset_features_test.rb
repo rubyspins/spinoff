@@ -51,13 +51,13 @@ class DatasetFeaturesTest < Minitest::Test
   end
 
   def test_a_selected_expression_holds_values
-    size = Spinoff.case({{ rank: 0...3 } => "low"}, "high").as(:size)
+    size = Spinoff.case({ { rank: 0...3 } => "low" }, "high").as(:size)
     assert_equal %w[high low low high], @words.order(:id).select_map(size)
     assert_equal "low", @words.where(id: 2).get(size)
     assert_equal({ "pen" => "high" }, @words.where(id: 1).select_hash(:term, size))
     both = @words.where(id: 1).select(Spinoff.lit("?", "word").as(:source), :term)
       .union(@db[:notes].where(word_id: 1).select(Spinoff.as(Spinoff.lit("?", "note"), :source), :term), all: true)
-    assert_equal [%w[note for\ ink], %w[word pen]], both.order(:source).select_rows(:source, :term)
+    assert_equal [["note", "for ink"], %w[word pen]], both.order(:source).select_rows(:source, :term)
     assert_equal [2], @db[:notes].with(:low, @words.where(rank: 1).select(:id, size)).join(:low, id: 2).select_map(low: :id)
   end
 

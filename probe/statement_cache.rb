@@ -11,17 +11,15 @@ path = ARGV.length > 0 ? ARGV[0] : "build/statement_cache.db"
 class CacheLog
   attr_reader :caches
 
-  def initialize
-    @caches = []
-  end
+  def initialize = @caches = []
 
-  def hello(host, capabilities) = nil
-  def query_start(statement, operation, cache, source) = @caches << cache
-  def query_finish(rows, outcome) = nil
-  def phase_start(name) = nil
-  def phase_finish(outcome) = nil
-  def transaction_start(depth, source) = nil
-  def transaction_finish(outcome) = nil
+  def hello(_host, _capabilities) = nil
+  def query_start(_statement, _operation, cache, _source) = @caches << cache
+  def query_finish(_rows, _outcome) = nil
+  def phase_start(_name) = nil
+  def phase_finish(_outcome) = nil
+  def transaction_start(_depth, _source) = nil
+  def transaction_finish(_outcome) = nil
 end
 
 def show(label, value) = puts("#{label}: #{value.inspect}")

@@ -36,6 +36,7 @@ class TransactionExitsTest < Minitest::Test
     @db.each_values(sql, binds) { |r| out.concat(r) }
     out
   end
+
   def add(v) = @db.write("INSERT INTO t VALUES (?)", [v])
   def depth = @db.instance_variable_get(:@depth)
 
@@ -47,13 +48,19 @@ class TransactionExitsTest < Minitest::Test
   end
 
   def test_a_normal_end_commits_and_returns_the_block_value
-    assert_equal :done, @db.transaction { add(1); :done }
+    assert_equal :done, @db.transaction {
+      add(1)
+      :done
+    }
     assert_equal [1], rows
     assert_usable
   end
 
   def test_next_commits_with_its_value
-    assert_equal :next, @db.transaction { add(1); next :next }
+    assert_equal :next, @db.transaction {
+      add(1)
+      next :next
+    }
     assert_equal [1], rows
   end
 
@@ -73,35 +80,67 @@ class TransactionExitsTest < Minitest::Test
 
   def test_break_commits
     # break leaves the method that yielded, transaction, with break's value.
-    result = @db.transaction { add(1); break :broke; add(2) } # rubocop:disable Lint/UnreachableCode
+    result = @db.transaction do
+      add(1)
+      break :broke
+      add(2)
+    end
     assert_equal :broke, result
     assert_equal [1], rows
     assert_usable
   end
 
   def test_throw_commits
-    caught = catch(:out) { @db.transaction { add(1); throw :out, :thrown } }
+    caught = catch(:out) do
+      @db.transaction do
+        add(1)
+        throw :out, :thrown
+      end
+    end
     assert_equal :thrown, caught
     assert_equal [1], rows
   end
 
   def test_a_standard_error_rolls_back_and_is_raised
-    error = assert_raises(ArgumentError) { @db.transaction { add(1); raise ArgumentError, "no" } }
+    error = assert_raises(ArgumentError) do
+      @db.transaction do
+        add(1)
+        raise ArgumentError, "no"
+      end
+    end
     assert_equal "no", error.message
     assert_equal [], rows
     assert_usable
   end
 
   def test_an_exception_like_a_road_halt_rolls_back_and_is_raised
-    assert_raises(Halt) { @db.transaction { add(1); raise Halt } }
+    assert_raises(Halt) do
+      @db.transaction do
+        add(1)
+        raise Halt
+      end
+    end
     assert_equal [], rows
     assert_usable
   end
 
   def test_rollback_true_rolls_back_every_exit
-    assert_equal :kept, @db.transaction(rollback: true) { add(1); :kept }
-    [1].each { @db.transaction(rollback: true) { add(2); break } }
-    assert_raises(RuntimeError) { @db.transaction(rollback: true) { add(3); raise "x" } }
+    assert_equal :kept, @db.transaction(rollback: true) {
+      add(1)
+      :kept
+    }
+    [1].each do
+      @db.transaction(rollback: true) do
+        add(2)
+        break
+      end
+    end
+    assert_raises(RuntimeError) do
+      @db.transaction(rollback: true) do
+        add(3)
+        raise "x"
+      end
+    end
     assert_equal [], rows
     assert_usable
   end
@@ -109,7 +148,12 @@ class TransactionExitsTest < Minitest::Test
   def test_inner_rollback_outer_commit
     @db.transaction do
       add(1)
-      assert_raises(RuntimeError) { @db.transaction { add(2); raise "inner" } }
+      assert_raises(RuntimeError) do
+        @db.transaction do
+          add(2)
+          raise "inner"
+        end
+      end
       add(3)
     end
     assert_equal [1, 3], rows
@@ -129,7 +173,12 @@ class TransactionExitsTest < Minitest::Test
   def test_nested_rollback_true_and_break_and_depth
     @db.transaction do
       @db.transaction(rollback: true) { add(1) }
-      [1].each { @db.transaction { add(2); break } }
+      [1].each do
+        @db.transaction do
+          add(2)
+          break
+        end
+      end
       assert_equal 1, depth
       add(3)
     end
@@ -171,7 +220,16 @@ class TransactionExitsTest < Minitest::Test
   end
 
   def test_a_failed_commit_after_break_rolls_back_too
-    with_reader { assert_raises(Spinoff::DatabaseBusy) { [1].each { @db.transaction { add(1); break } } } }
+    with_reader do
+      assert_raises(Spinoff::DatabaseBusy) do
+        [1].each do
+          @db.transaction do
+            add(1)
+            break
+          end
+        end
+      end
+    end
     assert_equal [], rows
     assert_usable
   end

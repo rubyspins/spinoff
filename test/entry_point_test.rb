@@ -14,17 +14,13 @@ class EntryPointTest < Minitest::Test
   # fresh processes can find sqlite3 without this process's bundle.
   GEM_PATH = ([Bundler.bundle_path.to_s] + Gem.path).uniq.join(File::PATH_SEPARATOR)
 
-  def setup
-    @dir = Dir.mktmpdir("spinoff-entry")
-  end
+  def setup = @dir = Dir.mktmpdir("spinoff-entry")
 
-  def teardown
-    FileUtils.remove_entry(@dir)
-  end
+  def teardown = FileUtils.remove_entry(@dir)
 
   def run_ruby(*args, env: {})
     out, err, status = Bundler.with_unbundled_env do
-      Open3.capture3({"GEM_PATH" => GEM_PATH}.merge(env), RbConfig.ruby, "-W:no-experimental", *args, chdir: @dir)
+      Open3.capture3({ "GEM_PATH" => GEM_PATH }.merge(env), RbConfig.ruby, "-W:no-experimental", *args, chdir: @dir)
     end
     [out, err.lines.reject { |l| l.include?("RDoc::") || l.include?("rdoc") }.join, status]
   end
@@ -32,13 +28,13 @@ class EntryPointTest < Minitest::Test
   # Bundler.require in an app whose Gemfile has gem_line, against this checkout.
   def bundler_require(gem_line)
     File.write(File.join(@dir, "Gemfile"), "source \"https://rubygems.org\"\n#{gem_line}\n")
-    env = {"BUNDLE_GEMFILE" => File.join(@dir, "Gemfile"), "BUNDLE_PATH" => nil, "BUNDLE_FROZEN" => nil,
-           "GEM_PATH" => GEM_PATH}
+    env = { "BUNDLE_GEMFILE" => File.join(@dir, "Gemfile"), "BUNDLE_PATH" => nil, "BUNDLE_FROZEN" => nil,
+           "GEM_PATH" => GEM_PATH }
     _, err, status = Bundler.with_unbundled_env do
       Open3.capture3(env, "bundle", "install", "--local", "--quiet", chdir: @dir)
     end
     assert status.success?, "bundle install --local: #{err}"
-    run_ruby("-e", "require \"bundler/setup\"; Bundler.require; #{PROBE}", env: env)
+    run_ruby("-e", "require \"bundler/setup\"; Bundler.require; #{PROBE}", env:)
   end
 
   def test_a_bare_gem_line_loads_spinoff_with_bundler_require

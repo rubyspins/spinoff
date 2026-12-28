@@ -12,7 +12,7 @@ class ConnectionsTest < Minitest::Test
     @opened = Queue.new
     @store = Spinoff::Connections.new(@path) do |path, write_lock|
       @opened << write_lock
-      Spinoff.sqlite(path, journal_mode: "wal", synchronous: "normal", busy_timeout: 5000, write_lock: write_lock)
+      Spinoff.sqlite(path, journal_mode: "wal", synchronous: "normal", busy_timeout: 5000, write_lock:)
     end
     @store.db.run("CREATE TABLE rows (id INTEGER PRIMARY KEY, who TEXT NOT NULL UNIQUE)")
   end
@@ -23,7 +23,7 @@ class ConnectionsTest < Minitest::Test
     FileUtils.remove_entry(@dir)
   end
 
-  def add(who) = @store.db[:rows].insert(who: who)
+  def add(who) = @store.db[:rows].insert(who:)
   def names = @store.db[:rows].order(:who).select_map(:who)
 
   def test_each_thread_keeps_a_connection_of_its_own
@@ -36,17 +36,28 @@ class ConnectionsTest < Minitest::Test
 
   def test_db_is_the_writing_connection_only_within_write
     mine = @store.db
-    writing = @store.write { add("a"); @store.db }
+    writing = @store.write do
+      add("a")
+      @store.db
+    end
     refute_same mine, writing
     assert_same mine, @store.db
     assert_equal ["a"], names
-    assert_raises(RuntimeError) { @store.write { add("b"); raise "no" } }
+    assert_raises(RuntimeError) do
+      @store.write do
+        add("b")
+        raise "no"
+      end
+    end
     assert_same mine, @store.db
     assert_equal ["a"], names
   end
 
   def test_other_threads_do_not_see_a_write_before_it_is_committed
-    seen = @store.write { add("a"); Thread.new { names }.value }
+    seen = @store.write do
+      add("a")
+      Thread.new { names }.value
+    end
     assert_equal [], seen
     assert_equal ["a"], names
   end
@@ -54,7 +65,12 @@ class ConnectionsTest < Minitest::Test
   def test_a_write_inside_another_joins_it
     @store.write do
       add("outer")
-      assert_raises(RuntimeError) { @store.write { add("inner"); raise "undo" } }
+      assert_raises(RuntimeError) do
+        @store.write do
+          add("inner")
+          raise "undo"
+        end
+      end
       @store.write { add("kept") }
     end
     assert_equal %w[kept outer], names

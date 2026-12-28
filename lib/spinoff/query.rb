@@ -63,8 +63,8 @@ module Spinoff
 
     def all(db, *values) = db.fetch_all(written(db, @sql), bound(db, @binds, @arg_positions, values))
 
-    def each(db, *values, &block)
-      db.each_row(written(db, @sql), bound(db, @binds, @arg_positions, values), &block)
+    def each(db, *values, &)
+      db.each_row(written(db, @sql), bound(db, @binds, @arg_positions, values), &)
       self
     end
 
@@ -99,6 +99,7 @@ module Spinoff
       raise ArgumentError, "the query takes #{@arity} values, got #{values.size}" unless values.size == @arity
       return template if @arity == 0
       return values if !@lists && template.size == @arity && @binds.size == @arity
+
       out = template.dup
       i = 0
       n = positions.length
@@ -158,6 +159,7 @@ module Spinoff
       dialect = db.dialect
       kept = @statements
       return kept if !kept.nil? && kept.dialect == dialect.name
+
       start = "'#{@start.gsub("'", "''")}'"
       @statements = Statements.new(dialect.name,
         "SELECT #{start} || #{dialect.json_rows_sql(@columns)} || '}' FROM (#{@query.written(db, @query.sql)}) AS \"_spinoff\"",

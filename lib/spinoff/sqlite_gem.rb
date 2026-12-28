@@ -5,9 +5,7 @@ require "sqlite3"
 module Spinoff
   class SQLite
     # SQLite's own message: the gem appends the SQL text on further lines.
-    def self.message(error)
-      error.message.lines.first.to_s.chomp.delete_suffix(":")
-    end
+    def self.message(error) = error.message.lines.first.to_s.chomp.delete_suffix(":")
 
     class Statement
       def initialize(st)
@@ -50,9 +48,7 @@ module Spinoff
         end
       end
 
-      def float(i)
-        @row[i].to_f
-      end
+      def float(i) = @row[i].to_f
 
       def step
         @row = @st.step
@@ -61,18 +57,14 @@ module Spinoff
         raise Spinoff::SQLiteError.for(SQLite.message(e))
       end
 
-      def int(i)
-        @row[i].to_i
-      end
+      def int(i) = @row[i].to_i
 
       def text(i)
         v = @row[i]
         v.nil? ? "" : v.to_s
       end
 
-      def close
-        @st.close
-      end
+      def close = @st.close
 
       private
 
@@ -86,7 +78,7 @@ module Spinoff
     end
 
     def initialize(path, readonly: false)
-      @db = SQLite3::Database.new(path, readonly: readonly)
+      @db = SQLite3::Database.new(path, readonly:)
     rescue SQLite3::Exception
       raise Spinoff::SQLiteError, "cannot open #{path}"
     end
@@ -104,19 +96,13 @@ module Spinoff
       raise Spinoff::SQLiteError.for(SQLite.message(e))
     end
 
-    def last_insert_id
-      @db.last_insert_row_id
-    end
+    def last_insert_id = @db.last_insert_row_id
 
-    def changes
-      @db.changes
-    end
+    def changes = @db.changes
 
     # Whether a transaction is open, as SQLite sees it.
     def transaction_active? = @db.transaction_active?
 
-    def close
-      @db.close
-    end
+    def close = @db.close
   end
 end

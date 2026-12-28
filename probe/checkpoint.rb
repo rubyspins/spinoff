@@ -7,11 +7,6 @@ require_relative "../lib/spinoff"
 
 path = ARGV[0] || "build/checkpoint.db"
 [path, "#{path}-wal", "#{path}-shm", "#{path}-writer"].each { |f| File.delete(f) if File.exist?(f) }
-
-wal_pages = lambda do |db|
-  row = db.fetch_all("PRAGMA wal_checkpoint(PASSIVE)").first
-  row.nil? ? 0 : row["log"].to_i
-end
 big = ->(f) { File.exist?(f) && File.size(f) > 4 * 1024 * 1024 }
 
 db = Spinoff.sqlite(path, journal_mode: "wal", synchronous: "normal", autocheckpoint: 0,

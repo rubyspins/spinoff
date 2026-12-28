@@ -45,7 +45,7 @@ module Spinoff
       @lock = Mutex.new
       @pid = Process.pid
       @slots = {} # Thread#object_id => Slot
-      @writer = postgres? ? nil : SharedWriter.new(@path) { open.call(@path, nil) }
+      @writer = postgres? ? nil : SharedWriter.new(@path) { yield(@path, nil) }
     end
 
     def postgres? = @path.start_with?("postgres://", "postgresql://")

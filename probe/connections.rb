@@ -5,16 +5,14 @@
 #   ruby probe/connections.rb build/connections.db
 require_relative "../lib/spinoff"
 
-PRAGMAS = ["foreign_keys", "busy_timeout", "synchronous", "journal_mode"].freeze
+PRAGMAS = %w[foreign_keys busy_timeout synchronous journal_mode].freeze
 
 def show(label, db)
   values = PRAGMAS.map { |name| "#{name}=#{db.single_value("PRAGMA #{name}", [])}" }
   puts "#{label}: #{values.join(" ")}"
 end
 
-def app_db(path)
-  Spinoff.sqlite(path, journal_mode: "wal", synchronous: "normal", foreign_keys: true, busy_timeout: 2000)
-end
+def app_db(path) = Spinoff.sqlite(path, journal_mode: "wal", synchronous: "normal", foreign_keys: true, busy_timeout: 2000)
 
 def outcome
   "ok #{yield}"
@@ -38,6 +36,7 @@ show("with options", configured)
 other = Spinoff.sqlite(path, synchronous: "full")
 show("second connection, full", other)
 raise "changed first connection" unless configured.single_value("PRAGMA synchronous", []) == 1
+
 other.close
 configured.close
 reopened = app_db(path)
@@ -51,7 +50,7 @@ show("in-memory", memory)
 memory.close
 
 tuned = Spinoff.sqlite("#{path}.tuned", journal_mode: "wal", cache_size: -4096, mmap_size: 1_048_576, temp_store: "memory", locking_mode: "exclusive")
-puts "tuned: #{["cache_size", "temp_store", "locking_mode"].map { |name| "#{name}=#{tuned.single_value("PRAGMA #{name}", [])}" }.join(" ")}"
+puts "tuned: #{%w[cache_size temp_store locking_mode].map { |name| "#{name}=#{tuned.single_value("PRAGMA #{name}", [])}" }.join(" ")}"
 tuned.close
 ["", "-wal", "-shm"].each { |suffix| File.delete("#{path}.tuned#{suffix}") if File.exist?("#{path}.tuned#{suffix}") }
 
@@ -74,25 +73,58 @@ puts "child process, with options: #{line} (exit #{$?.exitstatus})"
 
 puts "== invalid options (nothing is opened)"
 missing = "#{path}.never"
-puts outcome { Spinoff.sqlite(missing, foreign_keys: "yes"); "opened" }
-puts outcome { Spinoff.sqlite(missing, busy_timeout: -1); "opened" }
-puts outcome { Spinoff.sqlite(missing, journal_mode: "fast"); "opened" }
-puts outcome { Spinoff.sqlite(missing, synchronous: "sometimes"); "opened" }
-puts outcome { Spinoff.sqlite(missing, mmap_size: -1); "opened" }
-puts outcome { Spinoff.sqlite(missing, temp_store: "disk"); "opened" }
-puts outcome { Spinoff.sqlite(missing, locking_mode: "shared"); "opened" }
-puts outcome { Spinoff.sqlite(path, readonly: true, journal_mode: "wal"); "opened" }
+puts outcome {
+  Spinoff.sqlite(missing, foreign_keys: "yes")
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(missing, busy_timeout: -1)
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(missing, journal_mode: "fast")
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(missing, synchronous: "sometimes")
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(missing, mmap_size: -1)
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(missing, temp_store: "disk")
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(missing, locking_mode: "shared")
+  "opened"
+}
+puts outcome {
+  Spinoff.sqlite(path, readonly: true, journal_mode: "wal")
+  "opened"
+}
 puts "file created: #{File.exist?(missing)}"
-puts outcome { Spinoff.sqlite(":memory:", journal_mode: "wal"); "opened" }
+puts outcome {
+  Spinoff.sqlite(":memory:", journal_mode: "wal")
+  "opened"
+}
 
 puts "== foreign keys"
 db = app_db(path)
 db.run("CREATE TABLE authors (id INTEGER PRIMARY KEY)")
 db.run("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors)")
-puts "enforced: #{outcome { db[:books].insert(author_id: 99); "inserted" }}"
+puts "enforced: #{outcome do
+  db[:books].insert(author_id: 99)
+  "inserted"
+end}"
 db.close
 loose = Spinoff.sqlite(path)
-puts "without the option: #{outcome { loose[:books].insert(author_id: 99); "inserted" }}"
+puts "without the option: #{outcome do
+  loose[:books].insert(author_id: 99)
+  "inserted"
+end}"
 loose.run("DELETE FROM books")
 loose.close
 

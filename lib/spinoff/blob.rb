@@ -5,9 +5,7 @@ module Spinoff
   class Blob
     attr_reader :bytes
 
-    def initialize(bytes)
-      @bytes = bytes.b
-    end
+    def initialize(bytes) = @bytes = bytes.b
   end
 
   def self.blob(bytes) = Blob.new(bytes)

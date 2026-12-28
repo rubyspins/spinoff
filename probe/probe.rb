@@ -19,7 +19,7 @@ items = DB[:items]
 DB.transaction do
   [["Pen", 120, 0.02, "active"], ["Ink \"blue\"", 450, nil, "active"], ["Pad", nil, 0.3, "gone"],
    ["Book's end", 1999, 1.25, "active"], ["Café ✓", 300, 0.5, nil]].each do |name, price, weight, status|
-    show "insert", items.insert(name: name, price: price, weight: weight, status: status)
+    show "insert", items.insert(name:, price:, weight:, status:)
   end
 end
 
@@ -51,15 +51,15 @@ DB.run("CREATE TABLE tags (item INTEGER NOT NULL, tag TEXT NOT NULL, hits INTEGE
 tags = DB[:tags]
 show "upsert new", tags.insert_conflict.insert(item: 1, tag: "red", hits: 1)
 show "upsert skip", tags.insert_conflict.insert(item: 1, tag: "red", hits: 9)
-bump = tags.insert_conflict(target: [:item, :tag], update: {hits: Spinoff.lit("\"tags\".\"hits\" + ?", 1)},
-                            update_where: Spinoff.lit("excluded.\"hits\" > ?", 0))
+bump = tags.insert_conflict(target: %i[item tag], update: { hits: Spinoff.lit("\"tags\".\"hits\" + ?", 1) },
+  update_where: Spinoff.lit("excluded.\"hits\" > ?", 0))
 bump.insert(item: 1, tag: "red", hits: 5)
 bump.insert(item: 1, tag: "red", hits: 0)
-tags.insert_conflict(target: [:item, :tag], update: {hits: Spinoff.excluded(:hits)}).insert(item: 2, tag: "red", hits: 4)
+tags.insert_conflict(target: %i[item tag], update: { hits: Spinoff.excluded(:hits) }).insert(item: 2, tag: "red", hits: 4)
 show "upserts", tags.order(:item).all
 show "delete", items.where(id: [2, 3]).delete
 show "left", items.order(:id).select(:id, :status).all
-show "each", (items.select(:id).each { |row| print row["id"], " " }).table
+show "each", items.select(:id).each { |row| print row["id"], " " }.table
 puts
 rolled = begin
   DB.transaction do
@@ -89,9 +89,9 @@ schema.create_table(:visits) do |t|
   t.foreign_key :member_id, :members, null: false, on_delete: :cascade
   t.string :day, null: false
   t.foreign_key :ref_id, :members, type: :string
-  t.primary_key [:member_id, :day]
-  t.unique [:day, :ref_id]
-  t.index [:member_id, :day]
+  t.primary_key %i[member_id day]
+  t.unique %i[day ref_id]
+  t.index %i[member_id day]
   t.index :day, unique: true, name: "visits_by_day"
 end
 schema.add_column(:members, :score, :integer, null: false, default: 0)
@@ -123,14 +123,14 @@ end
 
 DB.run("CREATE TABLE owners (id INTEGER PRIMARY KEY, name TEXT)")
 DB.run("CREATE TABLE tracks (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, public INTEGER)")
-[["Aya"], ["Ben"]].each { |(name)| DB[:owners].insert(name: name) }
+[["Aya"], ["Ben"]].each { |(name)| DB[:owners].insert(name:) }
 [[1, "Adagio", 1], [2, "Barre", 1], [2, "Mine", 0], [9, "Orphan", 1]].each do |owner, title, pub|
-  DB[:tracks].insert(owner_id: owner, title: title, public: pub)
+  DB[:tracks].insert(owner_id: owner, title:, public: pub)
 end
 public_tracks = DB[:tracks].join(:owners, id: :owner_id)
-                           .where(Spinoff.qualify(:tracks, :public) => 1)
-                           .order(Spinoff.desc(Spinoff.qualify(:tracks, :id)))
-                           .select(Spinoff.all_columns(:tracks), Spinoff.as(Spinoff.qualify(:owners, :name), :owner))
+  .where(Spinoff.qualify(:tracks, :public) => 1)
+  .order(Spinoff.desc(Spinoff.qualify(:tracks, :id)))
+  .select(Spinoff.all_columns(:tracks), Spinoff.as(Spinoff.qualify(:owners, :name), :owner))
 show "join sql", public_tracks.sql
 show "join", public_tracks.all
 show "left join", DB[:tracks].left_join(:owners, id: :owner_id).where(Spinoff.qualify(:owners, :id) => nil).select_map(:title)
@@ -143,7 +143,7 @@ plays = DB[:plays]
 show "aggregates", [plays.max(:at), plays.min(:at), plays.sum(:at), plays.where(user_id: 9).max(:at)]
 show "group_and_count", plays.where(user_id: 1).group_and_count(:day).order(:day).all
 show "having", plays.where(user_id: 1).group(:term).select(:term, Spinoff.as(Spinoff.function(:min, :at), :first_at))
-                    .having("min(\"at\") >= ?", 15).all
+  .having("min(\"at\") >= ?", 15).all
 show "having count", plays.group(:term).having("count(*) > ?", 1).count
 # A query with the same SQL inside a row callback keeps the outer cursor in place
 # (probe/nested_reads.rb covers the cases one by one).
@@ -207,7 +207,7 @@ rescue Spinoff::ForeignKeyConstraintViolation => e
   show "foreign key", e.message
 end
 at = Time.utc(2026, 12, 10, 10, 0, 0, 500_000)
-shelf = shelves.insert(slug: "timed", at: at)
+shelf = shelves.insert(slug: "timed", at:)
 show "time", [shelves.where(id: shelf).get(:at), Spinoff.time(shelves.where(id: shelf).get(:at)) == at, Spinoff.time(nil)]
 show "time compares", [shelves.where(at: (at - 1)..).count, shelves.where("\"at\" > ?", at).count]
 show "time short", Spinoff.timestamp(Spinoff.time("2026-01-02 03:04:05"))
@@ -243,7 +243,8 @@ extra.run("DROP TABLE IF EXISTS words; CREATE TABLE words (id INTEGER PRIMARY KE
 words = extra[:words]
 [["pen", "n", 3], ["pencil", "n", 1], ["run", "v", 2], ["50%", "n", nil]].each { |t, k, r| words.insert(term: t, kind: k, rank: r) }
 show "or", words.where(Spinoff.or({ term: "pen" }, { kind: "v", rank: 2 })).select_map(:id)
-show "or with like and dataset", words.where(Spinoff.or(Spinoff.like(:term, "run%"), { id: words.where(rank: 1).select(:id) })).order(:id).select_map(:id)
+show "or with like and dataset",
+  words.where(Spinoff.or(Spinoff.like(:term, "run%"), { id: words.where(rank: 1).select(:id) })).order(:id).select_map(:id)
 show "like escaped", words.where(Spinoff.like(:term, "%#{Spinoff.escape_like("0%")}")).select_map(:term)
 show "exclude or", words.exclude(Spinoff.or(Spinoff.like(:term, "pen%"), { rank: nil })).select_map(:id)
 exact = Spinoff.lit("CASE WHEN \"term\" = ? THEN 0 ELSE 1 END", "run")

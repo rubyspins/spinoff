@@ -7,18 +7,14 @@ require_relative "../probe/recovery_drill"
 # is what Sequel makes, and Sequel still reads the restored database. probe/recovery.rb
 # runs the same drill natively.
 class RecoveryTest < Minitest::Test
-  def setup
-    @dir = Dir.mktmpdir("spinoff-recovery")
-  end
+  def setup = @dir = Dir.mktmpdir("spinoff-recovery")
 
-  def teardown
-    FileUtils.remove_entry(@dir)
-  end
+  def teardown = FileUtils.remove_entry(@dir)
 
   def test_the_probe_fixture_is_what_sequel_makes
     sequel = SequelFixture.build(File.join(@dir, "sequel.db"))
     assert_equal SequelFixture.ruby_source(SequelFixture.dump(sequel)), File.read(File.expand_path("../probe/fixtures/sequel_app.rb", __dir__)),
-                 "regenerate probe/fixtures/sequel_app.rb (see test/fixtures/sequel_fixture.rb)"
+      "regenerate probe/fixtures/sequel_app.rb (see test/fixtures/sequel_fixture.rb)"
     loaded = RecoveryDrill.load_fixture(File.join(@dir, "loaded.db"))
     assert_equal SequelFixture.read(sequel), SequelFixture.read(loaded)
     sequel_db = Spinoff.sqlite(sequel)

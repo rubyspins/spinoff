@@ -14,15 +14,13 @@ class MigrationTest < Minitest::Test
     Spinoff::Migration.new(2) { |schema| schema[:users].insert(name: "seed") }
   ].freeze
 
-  def setup
-    @db = Spinoff.sqlite(":memory:")
-  end
+  def setup = @db = Spinoff.sqlite(":memory:")
 
   def test_runs_in_version_order_and_records_the_version
     assert_equal 0, Spinoff::Migrator.current(@db)
     assert_equal 3, Spinoff::Migrator.run(@db, MIGRATIONS)
     assert_equal 3, Spinoff::Migrator.current(@db)
-    assert_equal [{"name" => "seed", "score" => 0}], @db[:users].select(:name, :score).all
+    assert_equal [{ "name" => "seed", "score" => 0 }], @db[:users].select(:name, :score).all
     assert_equal 3, Spinoff::Migrator.run(@db, MIGRATIONS) # nothing left to run
     assert_equal 1, @db[:users].count
     assert_equal 1, @db[:schema_info].count
@@ -75,7 +73,7 @@ class MigrationTest < Minitest::Test
       db = Spinoff.sqlite(File.join(dir, "app.db"))
       Spinoff::Migrator.run(db, MIGRATIONS, target: 2)
       backup = File.join(dir, "app.db.pre-3")
-      assert_equal 3, Spinoff::Migrator.run(db, MIGRATIONS, backup: backup)
+      assert_equal 3, Spinoff::Migrator.run(db, MIGRATIONS, backup:)
       copy = Spinoff.sqlite(backup)
       assert_equal 2, Spinoff::Migrator.current(copy)          # the copy is from before migrating
       refute_includes copy[:users].first.keys, "score"
@@ -102,7 +100,7 @@ class MigrationTest < Minitest::Test
       Spinoff::Migrator.run(db, MIGRATIONS)
       broken = MIGRATIONS + [Spinoff::Migration.new(4) { |schema| schema.run("NOT SQL") }]
       backup = File.join(dir, "app.db.pre-4")
-      error = assert_raises(Spinoff::MigrationError) { Spinoff::Migrator.run(db, broken, backup: backup) }
+      error = assert_raises(Spinoff::MigrationError) { Spinoff::Migrator.run(db, broken, backup:) }
       assert_match(/migration 4 failed: .*the database is at migration 3, and its copy from before migrating is #{Regexp.escape(backup)}/, error.message)
       assert_equal 3, Spinoff::Migrator.current(Spinoff.sqlite(backup))
     end
@@ -125,7 +123,7 @@ class MigrationTest < Minitest::Test
       assert_empty Spinoff::Migrator.missing(dir)
       assert_equal 2, Spinoff::Migrator.run(@db, Spinoff.migrations)
       @db[:users].insert(score: 3)
-      assert_equal [{"id" => 1, "score" => 3}], @db[:users].all
+      assert_equal [{ "id" => 1, "score" => 3 }], @db[:users].all
     end
   ensure
     Spinoff.migrations.clear

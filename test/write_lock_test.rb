@@ -31,9 +31,7 @@ class WriteLockTest < Minitest::Test
     db.close
   end
 
-  def teardown
-    FileUtils.remove_entry(@dir)
-  end
+  def teardown = FileUtils.remove_entry(@dir)
 
   def test_threads_sharing_a_lock_never_meet_at_sqlites_lock
     lock = Mutex.new

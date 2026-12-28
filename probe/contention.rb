@@ -59,6 +59,7 @@ class Worker
     @down.flush
     ready = IO.select([@up], nil, nil, LIMIT)
     return "#{@name}: no reply within #{LIMIT}s" if ready.nil?
+
     line = @up.gets
     line.nil? ? "#{@name}: closed" : line.chomp
   end
@@ -106,10 +107,10 @@ end
 # Takes the last unit of item 1 for buyer, or reports it sold out. The conditional
 # UPDATE and the order are one transaction, so there is never an order without stock.
 def purchase(db, buyer, immediate)
-  db.transaction(immediate: immediate) do
+  db.transaction(immediate:) do
     in_stock = db[:items].where(id: 1).where(Spinoff[:qty] > 0)
     if in_stock.update(qty: Spinoff[:qty] - 1) == 1
-      db[:orders].insert(item_id: 1, buyer: buyer)
+      db[:orders].insert(item_id: 1, buyer:)
       "bought"
     else
       "sold out"
@@ -168,14 +169,23 @@ def handle(role, db, command, chan)
     db.run("UPDATE items SET qty = qty - 1 WHERE id = 1 AND qty > 0")
     db[:orders].insert(item_id: 1, buyer: "A")
     "holding"
-  when "s1a commit" then attempt { db.run("COMMIT"); "committed" }
+  when "s1a commit" then attempt do
+    db.run("COMMIT")
+    "committed"
+  end
   when "s1b buy" then attempt { purchase(db, "B", true) }
   when "s2a buy" then attempt { purchase(db, "A", true) }
   when "s2b read"
     db.run("BEGIN")
     "read qty=#{db.single_value("SELECT qty FROM items WHERE id = 1", [])}"
-  when "s2b write" then attempt { db.run("UPDATE items SET qty = qty - 1 WHERE id = 1 AND qty > 0"); "updated" }
-  when "s2b rollback" then attempt { db.run("ROLLBACK"); "rolled back" }
+  when "s2b write" then attempt do
+    db.run("UPDATE items SET qty = qty - 1 WHERE id = 1 AND qty > 0")
+    "updated"
+  end
+  when "s2b rollback" then attempt do
+    db.run("ROLLBACK")
+    "rolled back"
+  end
   when "s2b retry" then attempt { purchase(db, "B", true) }
   when "s3a hold" then hold_reader(db, chan)
   when "s3a write" then attempt { purchase(db, "A", false) }
@@ -190,7 +200,7 @@ end
 
 path = ARGV.length > 0 ? ARGV[0] : "build/contention.db"
 
-["wal", "delete"].each do |journal|
+%w[wal delete].each do |journal|
   # 1. A holds an immediate transaction; B's immediate purchase cannot take the write
   #    lock within its bounded wait. After A commits, B retries the whole transaction.
   puts "== #{journal}: immediate writer blocks a second buyer"

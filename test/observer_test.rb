@@ -11,13 +11,9 @@ class ObserverTest < Minitest::Test
   class FakeClock
     attr_reader :now_us
 
-    def initialize
-      @now_us = 1000
-    end
+    def initialize = @now_us = 1000
 
-    def tick(delta = 10)
-      @now_us += delta
-    end
+    def tick(delta = 10) = @now_us += delta
   end
 
   class Frame
@@ -52,8 +48,8 @@ class ObserverTest < Minitest::Test
     def query_start(statement, operation, cache, source)
       t = @clock.tick(10)
       @calls << [:query_start, statement, operation, cache, source]
-      @stack << Frame.new(:query, t, { statement: statement, operation: operation, cache: cache, source: source })
-      @events << { kind: :query_start, statement: statement, operation: operation, cache: cache, source: source, t: t }
+      @stack << Frame.new(:query, t, { statement:, operation:, cache:, source: })
+      @events << { kind: :query_start, statement:, operation:, cache:, source:, t: }
     end
 
     def query_finish(rows, outcome)
@@ -62,7 +58,7 @@ class ObserverTest < Minitest::Test
       frame = @stack.pop
       dur = frame ? t - frame.start_us : -1
       sql_dur = frame ? dur - frame.child_row_us : -1
-      @events << { kind: :query_finish, rows: rows, outcome: outcome, dur: dur, sql_dur: sql_dur,
+      @events << { kind: :query_finish, rows:, outcome:, dur:, sql_dur:,
                    meta: frame ? frame.meta : nil }
     end
 
@@ -70,7 +66,7 @@ class ObserverTest < Minitest::Test
       t = @clock.tick(10)
       @calls << [:phase_start, name]
       @stack << Frame.new(:phase, t, name)
-      @events << { kind: :phase_start, name: name, t: t }
+      @events << { kind: :phase_start, name:, t: }
     end
 
     def phase_finish(outcome)
@@ -78,17 +74,15 @@ class ObserverTest < Minitest::Test
       @calls << [:phase_finish, outcome]
       frame = @stack.pop
       dur = frame ? t - frame.start_us : -1
-      if frame && frame.meta == "row" && !@stack.empty? && @stack.last.kind == :query
-        @stack.last.child_row_us += dur
-      end
-      @events << { kind: :phase_finish, outcome: outcome, dur: dur }
+      @stack.last.child_row_us += dur if frame && frame.meta == "row" && !@stack.empty? && @stack.last.kind == :query
+      @events << { kind: :phase_finish, outcome:, dur: }
     end
 
     def transaction_start(depth, source)
       t = @clock.tick(10)
       @calls << [:transaction_start, depth, source]
       @stack << Frame.new(:transaction, t, depth)
-      @events << { kind: :transaction_start, depth: depth, source: source, t: t }
+      @events << { kind: :transaction_start, depth:, source:, t: }
     end
 
     def transaction_finish(outcome)
@@ -96,7 +90,7 @@ class ObserverTest < Minitest::Test
       @calls << [:transaction_finish, outcome]
       frame = @stack.pop
       dur = frame ? t - frame.start_us : -1
-      @events << { kind: :transaction_finish, outcome: outcome, dur: dur, depth: frame ? frame.meta : nil }
+      @events << { kind: :transaction_finish, outcome:, dur:, depth: frame ? frame.meta : nil }
     end
 
     def clear
@@ -108,9 +102,7 @@ class ObserverTest < Minitest::Test
   end
 
   class FailingObserver
-    def initialize(fail_on = :all)
-      @fail_on = fail_on
-    end
+    def initialize(fail_on = :all) = @fail_on = fail_on
 
     def hello(_host, _cap) = maybe_fail(:hello)
     def query_start(_s, _o, _c, _src) = maybe_fail(:query_start)
@@ -123,7 +115,7 @@ class ObserverTest < Minitest::Test
     private
 
     def maybe_fail(kind)
-      raise RuntimeError, "observer failed on #{kind}" if @fail_on == :all || @fail_on == kind
+      raise "observer failed on #{kind}" if @fail_on == :all || @fail_on == kind
     end
   end
 
@@ -213,10 +205,10 @@ class ObserverTest < Minitest::Test
     assert_equal 3, finishes.length
     assert_equal [starts[0][:statement]] * 3, starts.map { |e| e[:statement] }
     assert_operator starts[0][:statement], :>, 0
-    assert_equal ["miss", "hit", "hit"], starts.map { |e| e[:cache] }
-    assert_equal ["select", "select", "select"], starts.map { |e| e[:operation] }
+    assert_equal %w[miss hit hit], starts.map { |e| e[:cache] }
+    assert_equal %w[select select select], starts.map { |e| e[:operation] }
     assert_equal [1, 1, 0], finishes.map { |e| e[:rows] }
-    assert_equal ["ok", "ok", "ok"], finishes.map { |e| e[:outcome] }
+    assert_equal %w[ok ok ok], finishes.map { |e| e[:outcome] }
     assert_equal 0, obs.open_count
   end
 
@@ -261,7 +253,7 @@ class ObserverTest < Minitest::Test
     cases.each do |label, action, expected_op, expected_rows|
       obs.clear
       action.call
-      assert_equal [:query_start, :query_finish], obs.events.map { |e| e[:kind] }, "event sequence for #{label}"
+      assert_equal %i[query_start query_finish], obs.events.map { |e| e[:kind] }, "event sequence for #{label}"
       assert_equal expected_op, obs.events[0][:operation], "operation for #{label}"
       assert_equal expected_rows, obs.events[1][:rows], "rows for #{label}"
       assert_equal "ok", obs.events[1][:outcome], "outcome for #{label}"
@@ -279,8 +271,8 @@ class ObserverTest < Minitest::Test
     end
     obs = attach
     records = model_class.order(:id).all
-    assert_equal ["Pen", "Pad"], records.map(&:name)
-    assert_equal [:query_start, :query_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %w[Pen Pad], records.map(&:name)
+    assert_equal %i[query_start query_finish], obs.events.map { |e| e[:kind] }
     assert_equal 2, obs.events.last[:rows]
   ensure
     Spinoff::Model.subclasses_seen.delete(model_class) if model_class
@@ -356,7 +348,7 @@ class ObserverTest < Minitest::Test
 
     starts = obs.events.select { |e| e[:kind] == :query_start }
     assert_equal 3, starts.length
-    assert_equal ["miss", "temporary", "temporary"], starts.map { |e| e[:cache] }
+    assert_equal %w[miss temporary temporary], starts.map { |e| e[:cache] }
     assert_equal [starts[0][:statement]] * 3, starts.map { |e| e[:statement] }
 
     outer_finish = obs.events.last
@@ -377,7 +369,7 @@ class ObserverTest < Minitest::Test
 
     broke = @db.each_row(sql, []) { |row| break row["id"] }
     assert_equal 1, broke
-    assert_equal [:query_start, :phase_start, :phase_finish, :query_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %i[query_start phase_start phase_finish query_finish], obs.events.map { |e| e[:kind] }
     assert_equal 1, obs.events.last[:rows]
     assert_equal "ok", obs.events.last[:outcome]
     assert_equal 0, obs.open_count
@@ -396,7 +388,7 @@ class ObserverTest < Minitest::Test
 
     obs.clear
     assert_raises(ArgumentError) { @db.each_row(sql, []) { |_| raise ArgumentError, "cb boom" } }
-    assert_equal [:query_start, :phase_start, :phase_finish, :query_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %i[query_start phase_start phase_finish query_finish], obs.events.map { |e| e[:kind] }
     assert_equal "error", obs.events[2][:outcome]
     assert_equal "error", obs.events[3][:outcome]
     assert_equal(-1, obs.events[3][:rows])
@@ -407,7 +399,7 @@ class ObserverTest < Minitest::Test
   def test_failed_prepare_and_failed_bind
     obs = attach
     assert_raises(Spinoff::SQLiteError) { @db.single_value("SELECT * FROM missing_table", []) }
-    assert_equal [:query_start, :query_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %i[query_start query_finish], obs.events.map { |e| e[:kind] }
     assert_equal "miss", obs.events[0][:cache]
     assert_equal(-1, obs.events[1][:rows])
     assert_equal "error", obs.events[1][:outcome]
@@ -421,7 +413,7 @@ class ObserverTest < Minitest::Test
 
     obs.clear
     assert_raises(Spinoff::SQLiteError) { @db.single_value("SELECT ?", [1, 2]) }
-    assert_equal [:query_start, :query_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %i[query_start query_finish], obs.events.map { |e| e[:kind] }
     assert_equal(-1, obs.events[1][:rows])
     assert_equal "error", obs.events[1][:outcome]
     assert_empty @db.instance_variable_get(:@leased)
@@ -436,7 +428,7 @@ class ObserverTest < Minitest::Test
         @db.transaction do
           @db[:items].insert(name: "B", price: 2)
           @db.transaction { @db[:items].insert(name: "C", price: 3) }
-          raise RuntimeError, "undo inner"
+          raise "undo inner"
         end
       rescue RuntimeError
         nil
@@ -455,7 +447,7 @@ class ObserverTest < Minitest::Test
 
     # Transaction control statements (BEGIN/SAVEPOINT/RELEASE/ROLLBACK/COMMIT) are NOT query events.
     query_ops = obs.events.select { |e| e[:kind] == :query_start }.map { |e| e[:operation] }
-    assert_equal ["insert", "insert", "insert"], query_ops
+    assert_equal %w[insert insert insert], query_ops
     assert_equal 0, obs.open_count
 
     # rollback: true, break, return, throw, Halt
@@ -464,22 +456,40 @@ class ObserverTest < Minitest::Test
     assert_equal "rollback", obs.events.last[:outcome]
 
     obs.clear
-    res = @db.transaction { @db[:items].insert(name: "BRK", price: 1); break :broke }
+    res = @db.transaction do
+      @db[:items].insert(name: "BRK", price: 1)
+      break :broke
+    end
     assert_equal :broke, res
     assert_equal "ok", obs.events.last[:outcome]
 
     obs.clear
-    ret = -> { @db.transaction { @db[:items].insert(name: "RET", price: 1); return :ret } }.call
+    ret = lambda {
+      @db.transaction do
+        @db[:items].insert(name: "RET", price: 1)
+        return :ret
+      end
+    }.call
     assert_equal :ret, ret
     assert_equal "ok", obs.events.last[:outcome]
 
     obs.clear
-    thrown = catch(:out) { @db.transaction { @db[:items].insert(name: "THR", price: 1); throw :out, :th } }
+    thrown = catch(:out) do
+      @db.transaction do
+        @db[:items].insert(name: "THR", price: 1)
+        throw :out, :th
+      end
+    end
     assert_equal :th, thrown
     assert_equal "ok", obs.events.last[:outcome]
 
     obs.clear
-    assert_raises(Halt) { @db.transaction { @db[:items].insert(name: "HLT", price: 1); raise Halt, "stop" } }
+    assert_raises(Halt) do
+      @db.transaction do
+        @db[:items].insert(name: "HLT", price: 1)
+        raise Halt, "stop"
+      end
+    end
     assert_equal "rollback", obs.events.last[:outcome]
     assert_equal 0, @db.instance_variable_get(:@depth)
     assert_equal 0, obs.open_count
@@ -494,12 +504,12 @@ class ObserverTest < Minitest::Test
     assert_raises(Spinoff::DatabaseBusy) { @db.transaction(immediate: true) { ran = true } }
     refute ran
     assert_equal 0, @db.instance_variable_get(:@depth)
-    assert_equal [:transaction_start, :transaction_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %i[transaction_start transaction_finish], obs.events.map { |e| e[:kind] }
     assert_equal "error", obs.events.last[:outcome]
 
     obs.clear
     assert_raises(Spinoff::DatabaseBusy) { @db.write("INSERT INTO items (name, price) VALUES (?, ?)", ["Busy", 1]) }
-    assert_equal [:query_start, :query_finish], obs.events.map { |e| e[:kind] }
+    assert_equal %i[query_start query_finish], obs.events.map { |e| e[:kind] }
     assert_equal "error", obs.events.last[:outcome]
     assert_equal(-1, obs.events.last[:rows])
     @other.run("COMMIT")
@@ -514,13 +524,23 @@ class ObserverTest < Minitest::Test
       assert_equal 0, @db.instance_variable_get(:@depth)
 
       obs.clear
-      assert_raises(Spinoff::DatabaseBusy) { @db.transaction { @db[:items].insert(name: "FC2", price: 1); break } }
+      assert_raises(Spinoff::DatabaseBusy) do
+        @db.transaction do
+          @db[:items].insert(name: "FC2", price: 1)
+          break
+        end
+      end
       assert_equal "error", obs.events.last[:outcome]
       assert_equal 0, @db.instance_variable_get(:@depth)
 
       obs.clear
       assert_raises(Spinoff::DatabaseBusy) do
-        -> { @db.transaction { @db[:items].insert(name: "FC3", price: 1); return :r } }.call
+        lambda {
+          @db.transaction do
+            @db[:items].insert(name: "FC3", price: 1)
+            return :r
+          end
+        }.call
       end
       assert_equal "error", obs.events.last[:outcome]
       assert_equal 0, @db.instance_variable_get(:@depth)
@@ -547,19 +567,19 @@ class ObserverTest < Minitest::Test
         @db.single_value("SELECT 1", [])
       end
     end
-    assert_equal [:transaction_start, :transaction_finish], a.events.map { |e| e[:kind] }
+    assert_equal %i[transaction_start transaction_finish], a.events.map { |e| e[:kind] }
     assert_equal "ok", a.events.last[:outcome]
     assert_equal 0, a.open_count
 
     # b saw the each_row start, both row phases, and each_row finish; NOT SELECT 1 (observer was nil).
-    assert_equal [:query_start, :phase_start, :phase_finish, :phase_start, :phase_finish, :query_finish],
-                 b.events.map { |e| e[:kind] }
+    assert_equal %i[query_start phase_start phase_finish phase_start phase_finish query_finish],
+      b.events.map { |e| e[:kind] }
     assert_equal 2, b.events.last[:rows]
     assert_equal 0, b.open_count
   end
 
   def test_observer_errors_are_isolated_across_every_callback
-    [:hello, :query_start, :query_finish, :phase_start, :phase_finish, :transaction_start, :transaction_finish, :all].each do |mode|
+    %i[hello query_start query_finish phase_start phase_finish transaction_start transaction_finish all].each do |mode|
       db = Spinoff.sqlite(":memory:")
       db.run("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)")
       db.observer = FailingObserver.new(mode)
@@ -582,7 +602,7 @@ class ObserverTest < Minitest::Test
     @db.observer = rec
     rec.clear
     assert_equal 2, @db.transaction { @db[:items].count }
-    assert_equal [:transaction_start, :query_start, :query_finish, :transaction_finish], rec.events.map { |e| e[:kind] }
+    assert_equal %i[transaction_start query_start query_finish transaction_finish], rec.events.map { |e| e[:kind] }
     assert_equal 0, rec.open_count
   end
 
@@ -620,13 +640,14 @@ class ObserverTest < Minitest::Test
       call[1..].each do |arg|
         assert(arg.is_a?(String) || arg.is_a?(Integer), "non-scalar observer arg: #{arg.inspect}")
         next unless arg.is_a?(String)
+
         canaries.each { |c| refute_includes arg, c, "leaked #{c} in #{call.inspect}" }
       end
     end
   end
 
   def test_equal_database_state_with_observer_off_on_and_failing
-    results = [:off, :on, :failing].map do |mode|
+    results = %i[off on failing].map do |mode|
       p = File.join(@dir, "state_#{mode}.db")
       db = Spinoff.sqlite(p, busy_timeout: 0)
       db.observer = RecordingObserver.new if mode == :on

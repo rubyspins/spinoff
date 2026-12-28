@@ -56,7 +56,7 @@ module ModelJoinsFixtures
     column :customer_id, :integer, null: false
     column :status, :string, null: false
     column :placed_at, :datetime, null: false
-    enum :status, [:pending, :paid, :cancelled]
+    enum :status, %i[pending paid cancelled]
     belongs_to :customer
     has_many :line_items
     many_to_many :tags, class_name: "Tag", join_table: :order_tags, left_key: :order_id, right_key: :tag_id

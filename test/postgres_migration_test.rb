@@ -15,10 +15,10 @@ class PostgresMigrationTest < Minitest::Test
   end
 
   def teardown
-    if @db && !@db.connection.bad?
-      @db.run("DROP SCHEMA IF EXISTS #{Spinoff.quote(@schema_name)} CASCADE")
-      @db.close
-    end
+    return unless @db && !@db.connection.bad?
+
+    @db.run("DROP SCHEMA IF EXISTS #{Spinoff.quote(@schema_name)} CASCADE")
+    @db.close
   end
 
   def connect_same_schema
@@ -43,12 +43,12 @@ class PostgresMigrationTest < Minitest::Test
         t.foreign_key :author_id, :authors, null: false, on_delete: :cascade
         t.string :title, null: false
         t.integer :pages, default: 0
-        t.index [:author_id, :title], unique: true
+        t.index %i[author_id title], unique: true
       end
       schema.create_table(:tags) do |t|
         t.integer :book_id, null: false
         t.string :tag, null: false
-        t.primary_key [:book_id, :tag]
+        t.primary_key %i[book_id tag]
       end
     end
 

@@ -57,7 +57,7 @@ c1.close
 c2.close
 
 id = db[:accounts].insert(email: "a@test", note: "hi", raw: Spinoff.blob("\x00\x01".b))
-row = db[:accounts].where(id: id).first
+row = db[:accounts].where(id:).first
 show "row", [row["id"], row["email"], row["active"], row["note"], row["raw"].bytes]
 
 # Failed migration rolls back DDL transactionally

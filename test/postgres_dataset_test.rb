@@ -5,9 +5,7 @@ require_relative "../lib/spinoff"
 require_relative "../lib/spinoff/postgres"
 
 class PostgresDialectUnitTest < Minitest::Test
-  def setup
-    @d = Spinoff::PostgresDialect.new
-  end
+  def setup = @d = Spinoff::PostgresDialect.new
 
   def test_translate_sql_replaces_unquoted_placeholders_only
     assert_equal "SELECT * FROM items", @d.translate_sql("SELECT * FROM items")
@@ -15,7 +13,7 @@ class PostgresDialectUnitTest < Minitest::Test
     assert_equal "SELECT '?' AS q, $1, 'it''s ?' AS s, $2", @d.translate_sql("SELECT '?' AS q, ?, 'it''s ?' AS s, ?")
     assert_equal %(SELECT "col?name" FROM t WHERE a = $1), @d.translate_sql(%(SELECT "col?name" FROM t WHERE a = ?))
     assert_equal "-- comment ?\nSELECT $1 /* block ? /* nested ? */ */ + $2",
-                 @d.translate_sql("-- comment ?\nSELECT ? /* block ? /* nested ? */ */ + ?")
+      @d.translate_sql("-- comment ?\nSELECT ? /* block ? /* nested ? */ */ + ?")
     assert_equal "SELECT $$?$$, $tag$?$tag$, $1", @d.translate_sql("SELECT $$?$$, $tag$?$tag$, ?")
     assert_equal "SELECT $1, $2", @d.translate_sql("SELECT $1, $2")
   end
@@ -75,10 +73,10 @@ class PostgresDatasetTest < Minitest::Test
   end
 
   def teardown
-    if @db
-      @db.run("DROP TABLE IF EXISTS pg_ds_notes, pg_ds_items, pg_ds_pkless") unless @db.connection.bad?
-      @db.close
-    end
+    return unless @db
+
+    @db.run("DROP TABLE IF EXISTS pg_ds_notes, pg_ds_items, pg_ds_pkless") unless @db.connection.bad?
+    @db.close
   end
 
   def test_rows_where_exclude_order_limit_offset_and_sql
@@ -94,7 +92,7 @@ class PostgresDatasetTest < Minitest::Test
     assert_equal [@id2], @items.order(:id).limit(1, 1).select_map(:id)
     assert_equal [@id3, @id2, @id1], @items.reverse_order(:id).select_map(:id)
     assert_equal %(SELECT "name" FROM "pg_ds_items" WHERE ("active" = TRUE) ORDER BY "id" DESC LIMIT 2),
-                 @items.where(active: true).select(:name).order(Spinoff.desc(:id)).limit(2).sql
+      @items.where(active: true).select(:name).order(Spinoff.desc(:id)).limit(2).sql
   end
 
   def test_ranges_or_like_aggregates_joins_and_distinct
@@ -111,14 +109,14 @@ class PostgresDatasetTest < Minitest::Test
     assert_equal 300, @items.max(:price)
     assert_equal [false, true], @items.select(:active).distinct.order(:active).select_map(:active)
     assert_equal [{ "active" => false, "count" => 1 }, { "active" => true, "count" => 2 }],
-                 @items.group_and_count(:active).order(:active).all
+      @items.group_and_count(:active).order(:active).all
 
     joined = @items.join(:pg_ds_notes, item_id: :id)
-                   .select(Spinoff.qualify(:pg_ds_items, :name), Spinoff.qualify(:pg_ds_notes, :body))
+      .select(Spinoff.qualify(:pg_ds_items, :name), Spinoff.qualify(:pg_ds_notes, :body))
     assert_equal [{ "name" => "Pen", "body" => "blue ink" }], joined.all
     assert_equal 1, joined.count
     assert_equal 2, @items.left_join(:pg_ds_notes, item_id: :id)
-                          .where(Spinoff.qualify(:pg_ds_notes, :id) => nil).count
+      .where(Spinoff.qualify(:pg_ds_notes, :id) => nil).count
     assert @db.table_exists?(:pg_ds_items)
     refute @db.table_exists?(:no_such_table_xyz)
   end
@@ -152,9 +150,9 @@ class PostgresDatasetTest < Minitest::Test
     row = @items.where(id: @id1)
     row.update(price: 10)
     price = Spinoff[:price]
-    row.update(price: Spinoff.case({(price >= 5) & {name: "Pen"} => Spinoff.function(:greatest, price - 4, 1)}, 0))
+    row.update(price: Spinoff.case({ (price >= 5) & { name: "Pen" } => Spinoff.function(:greatest, price - 4, 1) }, 0))
     assert_equal 6, row.get(:price)
-    row.update(price: Spinoff.case({(price > 100) | {name: nil} => Spinoff.cast(1, :integer)}, nil))
+    row.update(price: Spinoff.case({ (price > 100) | { name: nil } => Spinoff.cast(1, :integer) }, nil))
     assert_nil row.get(:price)
     row.update(price: Spinoff.function(:coalesce, :price, 7) * 2)
     assert_equal [@id1], @items.where(price > 13).where(id: @id1).select_map(:id)
@@ -193,7 +191,7 @@ class PostgresDatasetTest < Minitest::Test
     # Update and delete returning, including empty list and block streaming.
     updated = @items.where(id: [@id1, nib_id]).returning(:id, :price).update(price: 88)
     assert_equal [{ "id" => @id1, "price" => 88 }, { "id" => nib_id, "price" => 88 }],
-                 updated.sort_by { |r| r["id"] }
+      updated.sort_by { |r| r["id"] }
     assert_equal [], @items.where(id: []).returning(:id).update(price: 1)
 
     streamed = []
@@ -204,7 +202,7 @@ class PostgresDatasetTest < Minitest::Test
   end
 
   def test_multi_insert_hooks_paged_each_union_exists_avg_last_and_cte_over
-    ret = @items.returning(:name, :price).import([:name, :price, :active], [["Cap", 50, true], ["Lead", 200, true]], slice: 1)
+    ret = @items.returning(:name, :price).import(%i[name price active], [["Cap", 50, true], ["Lead", 200, true]], slice: 1)
     assert_equal [{ "name" => "Cap", "price" => 50 }, { "name" => "Lead", "price" => 200 }], ret
 
     # Savepoint-aware after_commit / after_rollback
@@ -221,7 +219,7 @@ class PostgresDatasetTest < Minitest::Test
         nil
       end
     end
-    assert_equal [:sp_bad_rollback, :outer_commit], log
+    assert_equal %i[sp_bad_rollback outer_commit], log
 
     # paged_each
     seen = []
@@ -281,7 +279,7 @@ class PostgresDatasetTest < Minitest::Test
       created_at: ts,
       raw: Spinoff.blob(bytes)
     )
-    row = @items.where(id: id).first
+    row = @items.where(id:).first
     assert_equal tricky, row["name"]
     assert_nil row["price"]
     assert_equal 9_000_000_000_000_000_000, row["big"]

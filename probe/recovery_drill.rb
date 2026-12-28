@@ -35,9 +35,7 @@ module RecoveryDrill
     path
   end
 
-  def self.connect(path, busy = 5000)
-    Spinoff.sqlite(path, journal_mode: "wal", foreign_keys: true, busy_timeout: busy)
-  end
+  def self.connect(path, busy = 5000) = Spinoff.sqlite(path, journal_mode: "wal", foreign_keys: true, busy_timeout: busy)
 
   # The old app's database at path, from the SQL Sequel's database was dumped to.
   def self.load_fixture(path)
@@ -128,9 +126,7 @@ module RecoveryDrill
     info
   end
 
-  def self.files(dir)
-    Dir.children(dir).sort.join(", ")
-  end
+  def self.files(dir) = Dir.children(dir).sort.join(", ")
 
   # Runs the drill in dir (made empty first) and yields each result line.
   def self.run(dir)
@@ -162,7 +158,7 @@ module RecoveryDrill
     backup = File.join(live_dir, "app.db.pre-upgrade")
     message = ""
     begin
-      Spinoff::Migrator.run(db, BROKEN, backup: backup)
+      Spinoff::Migrator.run(db, BROKEN, backup:)
     rescue Spinoff::MigrationError => e
       message = e.message
     end
@@ -206,11 +202,11 @@ module RecoveryDrill
   def self.race(dir, rounds)
     Dir.mkdir(dir) unless Dir.exist?(dir)
     results = []
-    rounds.times do |round|
+    rounds.times do |_round|
       path = load_fixture(File.join(dir, "race.db"))
       go_r, go_w = IO.pipe
       done_r, done_w = IO.pipe
-      pids = ["a", "b"].map do |name|
+      pids = %w[a b].map do |name|
         fork do
           go_w.close
           done_r.close

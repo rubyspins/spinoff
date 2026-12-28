@@ -1,0 +1,104 @@
+# What reek found when spin-lint was added. Written by spin-lint --todo: fix and remove, don't add.
+detectors:
+  BooleanParameter:
+    exclude:
+    - Spinoff#self.index_sql
+    - Spinoff#self.postgres
+    - Spinoff#self.sqlite
+    - Spinoff::Database#add_index
+    - Spinoff::Database#clear_statements!
+    - Spinoff::Database#listen
+    - Spinoff::Database#transaction
+    - Spinoff::Dataset#initialize
+    - Spinoff::Dataset#union
+    - Spinoff::Dataset#with
+    - Spinoff::Dataset#with_recursive
+    - Spinoff::Model#initialize
+    - Spinoff::Model#self.column
+    - Spinoff::Model#self.infer_class_name
+    - Spinoff::ModelEmitter#emit
+    - Spinoff::ModelEmitter#render_declarations
+    - Spinoff::PostgresDialect#initialize
+    - Spinoff::PostgresError#self.for
+    - Spinoff::SQLite#initialize
+    - Spinoff::Schema#add_column
+    - Spinoff::Schema#add_index
+    - Spinoff::TableBuilder#array
+    - Spinoff::TableBuilder#boolean
+    - Spinoff::TableBuilder#column
+    - Spinoff::TableBuilder#date
+    - Spinoff::TableBuilder#datetime
+    - Spinoff::TableBuilder#float
+    - Spinoff::TableBuilder#foreign_key
+    - Spinoff::TableBuilder#index
+    - Spinoff::TableBuilder#initialize
+    - Spinoff::TableBuilder#integer
+    - Spinoff::TableBuilder#json
+    - Spinoff::TableBuilder#jsonb
+    - Spinoff::TableBuilder#string
+    - Spinoff::TableBuilder#text
+    - Spinoff::TableBuilder#timestamptz
+    - Spinoff::TableBuilder#uuid
+    - Spinoff::Validations#validates_confirmation
+    - Spinoff::Validations#validates_format
+    - Spinoff::Validations#validates_uniqueness
+    - outcome
+  LongParameterList:
+    exclude:
+    - Spinoff#self.column_sql
+    - Spinoff#self.index_sql
+    - Spinoff#self.sqlite
+    - Spinoff::Association#initialize
+    - Spinoff::ConnectionSettings#initialize
+    - Spinoff::Dataset#copy
+    - Spinoff::Dataset#flush_import_batch
+    - Spinoff::Dataset#initialize
+    - Spinoff::DatasetExtra#initialize
+    - Spinoff::DatasetExtra#with
+    - Spinoff::Model#self.has_many
+    - Spinoff::Model#self.many_to_many
+    - Spinoff::Model#self.one_to_many
+    - Spinoff::ModelDataset#join_one
+    - Spinoff::ModelDataset#walk_joins
+    - Spinoff::ModelEmitter#emit
+    - Spinoff::Schema#add_column
+    - Spinoff::Schema#add_foreign_key
+    - Spinoff::TableBuilder#column
+    - Spinoff::TableBuilder#foreign_key
+    - Spinoff::TableBuilder#string
+    - Spinoff::Validations#check_numeric_bound
+    - Spinoff::Validations#validates_format
+    - Spinoff::Validations#validates_uniqueness
+  ManualDispatch:
+    exclude:
+    - Spinoff::Postgres#self.translate_pg_error
+    - Spinoff::PostgresDialect#listen
+  MissingSafeMethod:
+    exclude:
+    - Spinoff::ArrayReader
+    - Spinoff::Database
+    - Spinoff::Model
+    - Spinoff::Postgres
+    - Spinoff::PostgresDialect
+    - Spinoff::SQLiteDialect
+  NestedIterators:
+    exclude:
+    - Spinoff::ModelEmitter#check_files
+    - Spinoff::SQLiteDialect#schema_tables
+  TooManyInstanceVariables:
+    exclude:
+    - Spinoff::Association
+    - Spinoff::ConnectionSettings
+    - Spinoff::Database
+    - Spinoff::Dataset
+    - Spinoff::Model
+    - Spinoff::Postgres::Statement
+    - Spinoff::Query
+  TooManyMethods:
+    exclude:
+    - Spinoff::Database
+    - Spinoff::Dataset
+    - Spinoff::Model
+    - Spinoff::ModelDataset
+    - Spinoff::PostgresDialect
+    - Spinoff::SQLiteDialect
