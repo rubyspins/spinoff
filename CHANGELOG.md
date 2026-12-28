@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-28
+
+- The code is formatted with [spin-lint](https://github.com/rubyspins/spin-lint). The gem's behavior does not change.
+
 ## [0.16.0] - 2026-12-27
 
 ### Added
