@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # FFI parity probe for model features: many_to_many (+ eager loading), optimistic_locking,
 # enums, and ModelDataset avg/last/paged_each.
 require_relative "../lib/spinoff/model"

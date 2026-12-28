@@ -10,6 +10,7 @@
 # a value that reaches a signed slot with another type aborts the run. Its outputs, in
 # build/rbs, must equal CRuby's too.
 set -euo pipefail
+export RUBYOPT="--enable-frozen-string-literal ${RUBYOPT:-}" # as Spinel does
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 spinel="${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}/bin/spinel"

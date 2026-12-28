@@ -1,3 +1,6 @@
 require "rake/testtask"
-Rake::TestTask.new(:test) { |t| t.pattern = "test/**/*_test.rb" }
+Rake::TestTask.new(:test) do |t|
+  t.pattern = "test/**/*_test.rb"
+  t.ruby_opts = ["--enable-frozen-string-literal"]
+end
 task default: :test

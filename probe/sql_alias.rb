@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for require "spinoff/sql": the expression helpers called through SQL.
 require_relative "../lib/spinoff/sql"
 

@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for Spinoff::DataVersion on SQLite: what moves the version, and a forked process.
 require_relative "../lib/spinoff/data_version"
 

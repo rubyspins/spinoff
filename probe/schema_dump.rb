@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for schema dump (Schema.dump / Schema.dump_sql) and down migrations.
 require_relative "../lib/spinoff"
 

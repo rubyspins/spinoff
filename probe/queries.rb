@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for Batch 1 query features: multi_insert/import, after_commit/after_rollback,
 # paged_each, union/exists/avg/last, with/with_recursive CTEs, and window functions (over).
 require_relative "../lib/spinoff"

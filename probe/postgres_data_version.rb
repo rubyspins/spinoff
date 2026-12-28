@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for Spinoff::DataVersion on PostgreSQL. Only changes are shown: the server may
 # commit something of its own at any time.
 require_relative "../lib/spinoff"

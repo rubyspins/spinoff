@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Parity probe for Spinoff::ReadCache on SQLite: what is kept, what empties it, threads and a fork.
 require_relative "../lib/spinoff/read_cache"
 

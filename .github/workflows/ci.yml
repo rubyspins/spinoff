@@ -35,7 +35,7 @@ jobs:
           bundler-cache: true
       - run: bundle exec rbs -I sig validate
       - run: bundle exec rake test
-      - run: mkdir -p build && bundle exec ruby probe/probe.rb build/ruby.db
+      - run: mkdir -p build && bundle exec ruby --enable-frozen-string-literal probe/probe.rb build/ruby.db
 
   native:
     timeout-minutes: 60

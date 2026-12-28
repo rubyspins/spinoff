@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # PostgreSQL DDL and advisory-locked migrations probe.
 # CRuby and Spinel native must print the exact same lines byte for byte.
 require_relative "../lib/spinoff"
