@@ -8,7 +8,7 @@ require "open3"
 # the kind and size the header gives it.
 class SQLiteFFITest < Minitest::Test
   SOURCE = File.read(File.expand_path("../lib/spinoff/sqlite.rb", __dir__))
-  CALL = /ffi_func :(sqlite3_\w+), \[([^\]]*)\], :(\w+)/
+  CALL = /ffi_func :(sqlite3_\w+), (?:%i)?\[([^\]]*)\], :(\w+)/
   CHECK = <<~CPP
     #include <sqlite3.h>
     #include <type_traits>
