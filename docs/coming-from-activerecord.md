@@ -17,6 +17,7 @@ native binary without `method_missing`, `Arel`, or runtime metaprogramming.
 | `pluck(:a, :b)`, `pick(:a)`, `ids`, `excluding(record)`, `reorder`, `offset`, `group`, `having` | Same |
 | `includes(:customer)`, `preload(:customer)` | Same (aliases of `eager`) |
 | `find_each(batch_size: 1000)` | Same (keyset-paged by primary key, never `OFFSET`) |
+| kaminari, pagy, will_paginate: `Order.page(2).per(25)` | `Order.order(:id).page(2, per: 25)`, and `after(record)` for long lists. See [Lists in pages](queries.md#lists-in-pages) |
 | `scope :paid, -> { where(status: "paid") }` | Class method: `def self.paid = where(status: "paid")` |
 | Prebuilt reusable query (hot paths) | `Order.from.joins(...)...where(placed_at: Spinoff::ARG..).query` ([docs/queries.md](queries.md#model-queries)) |
 | `after_create_commit :notify`, and the update, destroy and plain `after_commit` ones | Methods of the same names to override, run once the outermost transaction commits |

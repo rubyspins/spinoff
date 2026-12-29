@@ -42,12 +42,12 @@ reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqli
 | transactions | every transaction exit, failed BEGIN and COMMIT, savepoints, nulls, BLOB, timestamps, foreign keys, migration history, binds | ✓ 35 |
 | observer | optional `Database#observer`: queries, statement cache/leases, row callback isolation, transactions, errors, redaction | ✓ 26 |
 | returning | `Dataset#returning` on `insert`, `insert_conflict`, `update` and `delete`, block streaming, binds and rollback | ✓ 27 |
-| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`), window `over`, direction-hash `order`, `where.not`, `pluck`/`pick`, and `ARG` ranges | ✓ 52 |
+| queries | `multi_insert`/`import`, `after_commit`/`after_rollback`, `paged_each`, `page`/`after`, `union`/`exists`/`avg`/`last`, CTEs (`with`/`with_recursive`), window `over`, direction-hash `order`, `where.not`, `pluck`/`pick`, and `ARG` ranges | ✓ 55 |
 | sql_alias | `require "spinoff/sql"`: expressions through `SQL` | ✓ 8 |
 | schema_dump | `Schema.dump` / `Schema.dump_sql` round-trip, collations and reversible `down` migrations | ✓ 11 |
 | statement_cache | `statement_cache_size` cap, least recently used eviction, leased statements kept | ✓ 13 |
 | models | `Spinoff::Model` (columns, associations, hooks, validation helpers) | ✓ 31 |
-| model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each`, ActiveRecord-style `joins`/`WhereChain`/finders/`ModelQuery`, commit hooks, `validate`-all, `dependent: :destroy`, and quiet-answer guards | ✓ 18 |
+| model_queries | `many_to_many` with eager loading, optimistic locking, enums, `avg`/`last`/`paged_each`/`page`/`after`, ActiveRecord-style `joins`/`WhereChain`/finders/`ModelQuery`, commit hooks, `validate`-all, `dependent: :destroy`, and quiet-answer guards | ✓ 20 |
 | data_version | `Spinoff::DataVersion`, across connections and a forked process | ✓ 4 |
 | read_cache | `Spinoff::ReadCache`: what is kept, commits, pinning, threads and a forked process | ✓ 10 |
 | date_columns | `:date` and `:datetime` columns, `Date`, through a model | ✓ 1 |
@@ -78,7 +78,7 @@ Road aliases this surface as `Road::SQLite` and `Road::SQLiteError`.
 | `Spinoff.sqlite(path)`, `db[:table]`, `db.run`, `db.table_exists?`, `db.single_value(sql, binds)`, `db.each_row(sql, binds)`, `db.fetch_all(sql, binds = [])`, `db.close` | Connection options include `readonly:`, `foreign_keys:`, `busy_timeout:` (ms), `journal_mode:`, `synchronous:`, `cache_size:`, `mmap_size:`, `temp_store:` and `locking_mode:` |
 | `db.transaction(immediate: false, rollback: false)`, `db.after_commit`, `db.after_rollback` | See [Transactions](#transactions-stable-on-all-three-runtimes): every exit path, failed BEGIN and COMMIT, savepoints, and savepoint-aware commit/rollback hooks |
 | `where`, `where.not`, `exclude`, `order` (including `{col: :desc}`), `reorder`, `reverse_order`, `limit`, `offset`, `select`, `distinct`, `group`, `having`, `join`, `left_join`, `union`, `with`, `with_recursive` | |
-| `all`, `to_a`, `each`, `paged_each`, `first`, `last`, `get`, `select_map`, `select_rows`, `pluck`, `pick`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET`, and needs an order that ends in a unique column |
+| `all`, `to_a`, `each`, `paged_each`, `page`, `after`, `first`, `last`, `get`, `select_map`, `select_rows`, `pluck`, `pick`, `select_hash`, `select_hash_groups`, `to_hash_groups`, `as_hash`, `map`, `count`, `sum`, `avg`, `min`, `max`, `group_and_count`, `empty?`, `any?`, `none?`, `exists` | Rows are `Hash[String, value]`. Values are Integer, Float, String, a binary String for BLOB, or nil. `paged_each` pages by key, never `OFFSET`, and needs an order that ends in a unique column, as `page` and `after` do. `page` returns a `Spinoff::Page` (`rows`, `number`, `per`, `next_page`, `previous_page`, `empty?`, `total`, `last_page`) |
 | `insert`, `multi_insert`, `import`, `insert_conflict`, `update`, `delete`, `returning` | Updates and deletes return affected row counts. Insert returns the connection’s last inserted rowid or nil when skipped. `multi_insert`/`import` split at the dialect bind limit inside one transaction. Chain `returning` (`RETURNING *` or named columns/identifiers, SQLite 3.35+ or PostgreSQL) to return affected row Hashes directly (or stream them with a block, returning `nil`) |
 | `Spinoff.blob(bytes)` | Binds as BLOB. A plain String binds as TEXT |
 | `Spinoff.lit`, `as`, `asc`, `desc`, `like`, `escape_like`, `function`, `over`, `or`, `qualify`, `excluded` | |
@@ -156,7 +156,7 @@ three runtimes. nil, true and false bind as NULL, 1 and 0; a Time as its UTC tex
   with `dependent: :destroy` on `has_many`/`has_one`/`one_to_many`/`one_to_one`,
   `many_to_many` with `eager`/`includes`/`preload`); `ModelDataset` (`joins`, `left_joins`,
   `distinct`, `where.not`/`associated`/`missing`, `find`, `find_by`, `find_by!`, `sole`,
-  `find_sole_by`, `exists?`, `pluck`, `pick`, `ids`, `excluding`, `paged_each`, `find_each`,
+  `find_sole_by`, `exists?`, `pluck`, `pick`, `ids`, `excluding`, `paged_each`, `find_each`, `page`, `after`,
   `avg`, `last`, `where_enum`, `query`); `ModelQuery` (`Model.from...query`); `validate` with
   validation helpers (`validates_presence`, `validates_length`, `validates_format`,
   `validates_inclusion`, `validates_numericality`, `validates_uniqueness`, `validates_confirmation`);

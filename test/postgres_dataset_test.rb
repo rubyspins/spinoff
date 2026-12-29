@@ -224,6 +224,14 @@ class PostgresDatasetTest < Minitest::Test
     @items.order(:id).paged_each(rows_per_fetch: 2) { |r| seen << r["name"] }
     assert_equal %w[Pen Pad Ink Cap Lead], seen
 
+    # page, after
+    page = @items.order(:id).page(2, per: 2)
+    assert_equal [%w[Ink Cap], 3, 5], [page.rows.map { |r| r["name"] }, page.next_page, page.total]
+    list = @items.exclude(price: nil).order(Spinoff.desc(:price), :id)
+    [list, list.order(Spinoff.desc(:price), Spinoff.desc(:id))].each do |rows|
+      assert_equal rows.select_map(:name).drop(1), rows.after(rows.first).select_map(:name)
+    end
+
     # avg, last, exists, union
     assert_in_delta 167.5, @items.avg(:price), 1e-6
     assert_equal "Lead", @items.order(:id).last["name"]

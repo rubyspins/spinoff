@@ -208,6 +208,77 @@ class QueriesTest < Minitest::Test
     assert_raises(ArgumentError) { @items.order(Spinoff.function(:lower, :name)).paged_each(rows_per_fetch: 1) { |_r| } }
   end
 
+  # --- page and after ---
+
+  def names(rows) = rows.map { |row| row["name"] }
+
+  def add_five_items = @items.import(%i[name kind price], [["a", "k1", 10], ["b", "k1", 30], ["c", "k2", 20], ["d", "k1", 30], ["e", "k2", 10]])
+
+  def test_page_knows_its_neighbours_and_counts_only_when_asked
+    add_five_items
+    list = @items.order(:id)
+    first = list.page(1, per: 2)
+    assert_equal [1, %w[a b], nil, 2], [first.number, names(first.rows), first.previous_page, first.next_page]
+    last = list.page(3, per: 2)
+    assert_equal [%w[e], 2, nil], [names(last.rows), last.previous_page, last.next_page]
+    assert_equal [5, 3], [last.total, last.last_page]
+    full = list.where(kind: "k2").page(1, per: 2)
+    assert_equal [%w[c e], nil, 2, 1], [names(full.rows), full.next_page, full.total, full.last_page]
+    beyond = list.page(9, per: 2)
+    assert_equal [true, 8, nil], [beyond.empty?, beyond.previous_page, beyond.next_page]
+    none = list.where(kind: "none").page(1)
+    assert_equal [true, 25, 0, 1], [none.empty?, none.per, none.total, none.last_page]
+    assert_equal %w[b d], names(@items.order(Spinoff.lit("price * ?", -1), :id).page(1, per: 2).rows)
+  end
+
+  def test_page_refusals
+    [0, -1, "2", nil, 1.5].each { |number| assert_raises(ArgumentError) { @items.order(:id).page(number) } }
+    assert_raises(ArgumentError) { @items.order(:id).page(1, per: 0) }
+    assert_raises(ArgumentError) { @items.page(1) }
+    assert_raises(ArgumentError) { @items.order(:id).limit(3).page(1) }
+    assert_raises(ArgumentError) { @items.order(:id).offset(3).page(1) }
+  end
+
+  def test_after_follows_the_order
+    add_five_items
+    assert_equal %w[c d], names(@items.order(:id).after(2).limit(2).all)
+    assert_equal %w[b a], names(@items.reverse_order(:id).after(3).all)
+    down = @items.order(Spinoff.desc(:price), Spinoff.desc(:id))
+    assert_equal %w[b c e a], names(down.after(30, 4).all)
+    mixed = @items.order(Spinoff.desc(:price), :id)
+    assert_equal %w[d c a e], names(mixed.after(30, 2).all)
+    assert_equal %w[a e], names(mixed.after(mixed.all[2]).all)
+    assert_equal %w[d a], names(@items.where(Spinoff.or({ kind: "k1" }, { price: 0 })).order(Spinoff.desc(:price), :id).after(30, 2).all)
+    assert_equal %w[c d e], names(@items.order(:id).limit(3).after(2).all)
+  end
+
+  def test_after_reads_an_index_from_its_place
+    @db.run("CREATE INDEX items_price_id ON items (price, id); CREATE INDEX items_mixed ON items (price DESC, id)")
+    [@items.order(:price, :id), @items.order(Spinoff.desc(:price), :id)].each do |list|
+      plan = @db.fetch_all("EXPLAIN QUERY PLAN #{list.select(:id).after(10, 1).sql}").map { |row| row["detail"] }.join(" ")
+      assert_match(/\ASEARCH items USING .*price/, plan)
+      refute_match(/TEMP B-TREE/, plan)
+    end
+  end
+
+  def test_after_in_a_reusable_query
+    add_five_items
+    query = Spinoff.from(:items).order(:price, :id).after(Spinoff::ARG, Spinoff::ARG).limit(2).query
+    assert_equal %w[c b], names(query.all(@db, 10, 5))
+    assert_raises(ArgumentError) { @items.order(Spinoff.desc(:price), :id).after(Spinoff::ARG, Spinoff::ARG) }
+  end
+
+  def test_after_refusals
+    list = @items.order(:price, :id)
+    assert_raises(ArgumentError) { @items.after(1) }
+    assert_raises(ArgumentError) { list.after }
+    assert_raises(ArgumentError) { list.after(1) }
+    assert_raises(ArgumentError) { list.after(nil, 1) }
+    assert_raises(ArgumentError) { list.after({ "id" => 1 }) }
+    assert_raises(ArgumentError) { list.offset(2).after(1, 1) }
+    assert_raises(ArgumentError) { @items.order(Spinoff.function(:lower, :name)).after("a") }
+  end
+
   def test_join_on_a_union
     all = @items.union(@items)
     assert_equal all.count, all.join(:items, id: :id).count

@@ -20,6 +20,7 @@ and so on.
 | `multi_insert(hashes)` / `import(cols, rows)` | Same; splits at the dialect bind limit inside one transaction, works with `insert_conflict` and `returning` |
 | `DB.after_commit` / `DB.after_rollback` | Same names; savepoint-aware (a rolled-back savepoint never runs `after_commit`) |
 | `paged_each(rows_per_fetch:)` | Same; pages by the `ORDER BY` columns, never `OFFSET`. End the order with a unique key (`order(:price, :id)`) or ties are skipped; a `ModelDataset` adds its primary key itself |
+| `extension :pagination`, `paginate(2, 25)` | `page(2, per: 25)`, and `after(row)` for long lists. See [Lists in pages](queries.md#lists-in-pages) |
 | `many_to_many` | Same (`join_table:`, `left_key:`, `right_key:`, `order:`), with single-query `eager` loading |
 | `select(ds.as(:n))`, `select(Sequel.case(…).as(:n))` | Same |
 | `union`, `exists`, `avg`, `last` | Same (`union(other, all: true)`, `where(ds.exists)`, `avg(:col)`, `last` / `last(n)`) |

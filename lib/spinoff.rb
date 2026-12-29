@@ -29,6 +29,7 @@ require_relative "spinoff/dialect"
 require_relative "spinoff/schema"
 require_relative "spinoff/migration"
 require_relative "spinoff/query"
+require_relative "spinoff/page"
 
 module Spinoff
   NO_ARG = Object.new.freeze
@@ -1971,49 +1972,64 @@ module Spinoff
       specs.each do |spec|
         raise ArgumentError, "paged_each requires column orders, not SQL expressions" if spec.key.nil?
       end
-      tie_breakers.each do |name|
-        next if specs.any? { |spec| spec.key == name }
-
-        specs += [OrderSpec.new(Spinoff.qualify(@table, name).sql, name, false)]
-      end
+      specs = with_tie_breakers(specs, tie_breakers)
       pages = copy(orders: specs.map { |spec| spec.to_sql }, order_items: specs)
       batch = pages.limit(rows_per_fetch).all
       until batch.empty?
         yield batch
         break if batch.length < rows_per_fetch
 
-        batch = pages.keyset_after(batch.last, specs).limit(rows_per_fetch).all
+        batch = pages.after(batch.last).limit(rows_per_fetch).all
       end
       self
     end
 
-    # The rows that sort after last_row (used by paged_each_batch).
-    def keyset_after(last_row, specs)
-      disjuncts = []
-      binds = []
-      n = specs.length
-      j = 0
-      while j < n
-        spec = specs[j]
-        raise ArgumentError, "paged_each order column #{spec.key.inspect} is missing from selected row" unless last_row.key?(spec.key)
+    # One page of the list, numbered from 1, as a Spinoff::Page. It reads one row more than it
+    # keeps, to know whether another page follows. High page numbers get slow, because the
+    # database reads and drops every row before them: after stays fast. The order must be unique,
+    # as in order(:price, :id), or rows that tie can move between pages.
+    def page(number, per: 25)
+      Page.check(number, per)
+      Page.new(without_order, order_for_pages([]).limit(per + 1, (number - 1) * per).all, number, per)
+    end
 
-        val = last_row[spec.key]
-        raise ArgumentError, "paged_each order column #{spec.key.inspect} cannot be NULL" if val.nil?
+    # The same rows in no order, which is all that counting them needs.
+    def without_order = copy(orders: [], order_binds: [], order_items: nil)
 
-        parts = []
-        i = 0
-        while i < j
-          prev = specs[i]
-          parts << "#{prev.sql} = ?"
-          binds << last_row[prev.key]
-          i += 1
-        end
-        parts << "#{spec.sql} #{spec.descending ? "<" : ">"} ?"
-        binds << val
-        disjuncts << "(#{parts.join(" AND ")})"
-        j += 1
+    # The SQL of each column in the order, for ModelDataset#after.
+    def order_columns = build_order_specs.map { |spec| spec.sql }
+
+    # The dataset with its order ended by these columns, for page and ModelDataset#page.
+    def order_for_pages(tie_breakers)
+      raise ArgumentError, "page cannot be used with limit or offset" if @limit || @offset
+
+      specs = with_tie_breakers(build_order_specs, tie_breakers)
+      raise ArgumentError, "page requires an order" if specs.empty?
+
+      copy(orders: specs.map { |spec| spec.to_sql }, order_items: specs)
+    end
+
+    # The rows that come after a row in this order, found by its values and never by OFFSET:
+    #   items.order(:id).after(120).limit(25).all
+    #   items.order(Spinoff.desc(:price), :id).after(30, 120)  # a value for each column of the order
+    #   items.order(Spinoff.desc(:price), :id).after(row)      # or a row that has them
+    # The order must be unique: end it with a key. For the rows before one, reverse the order.
+    def after(*values)
+      specs = build_order_specs
+      raise ArgumentError, "after requires an order" if specs.empty?
+      raise ArgumentError, "after cannot be used with offset" if @offset
+      raise ArgumentError, "after requires column orders, not SQL expressions" if specs.any? { |spec| spec.key.nil? }
+
+      row = values[0]
+      values = specs.map { |spec| row_value(row, spec.key) } if row.is_a?(Hash)
+      if values.length != specs.length
+        raise ArgumentError, "after takes a value for each column of the order (#{specs.map { |spec| spec.key }.join(", ")}), got #{values.length}"
       end
-      where(Literal.new(disjuncts.join(" OR "), binds))
+
+      specs.each_with_index do |spec, i|
+        raise ArgumentError, "after cannot start from a NULL #{spec.key}" if values[i].nil?
+      end
+      where(after_condition(specs, values))
     end
 
     # The block's value for each row, in order.
@@ -2496,6 +2512,41 @@ module Spinoff
       ctes = @extra.ctes
       recursive = ctes.any? { |c| c.recursive }
       "WITH #{"RECURSIVE " if recursive}#{ctes.map { |c| c.to_sql }.join(", ")}"
+    end
+
+    def row_value(row, key)
+      raise ArgumentError, "the order's column #{key} is missing from the row" unless row.key?(key)
+
+      row[key]
+    end
+
+    # Adds these columns to the end of the order unless it has them.
+    def with_tie_breakers(specs, names)
+      names.each do |name|
+        sql = Spinoff.qualify(@table, name).sql
+        specs += [OrderSpec.new(sql, name, false)] unless specs.any? { |spec| spec.sql == sql }
+      end
+      specs
+    end
+
+    # In one direction the columns compare as a whole, which an index on them answers. Otherwise
+    # the first column's own bound gives an index its place to start.
+    def after_condition(specs, values)
+      first = specs[0]
+      if specs.all? { |spec| spec.descending == first.descending }
+        columns = specs.map { |spec| spec.sql }.join(", ")
+        marks = specs.map { |_spec| "?" }.join(", ")
+        return Literal.new("(#{columns}) #{first.descending ? "<" : ">"} (#{marks})", values)
+      end
+      raise ArgumentError, "after takes ARG only when every column of the order goes the same way" if values.any? { |value| value.equal?(ARG) }
+
+      binds = [values[0]]
+      choices = specs.each_with_index.map do |spec, i|
+        same = specs[0, i].map { |earlier| "#{earlier.sql} = ?" }
+        binds.concat(values[0, i + 1])
+        "(#{(same + ["#{spec.sql} #{spec.descending ? "<" : ">"} ?"]).join(" AND ")})"
+      end
+      Literal.new("#{first.sql} #{first.descending ? "<=" : ">="} ? AND (#{choices.join(" OR ")})", binds)
     end
 
     def build_order_specs

@@ -454,6 +454,23 @@ module Spinoff
     def not: (untyped conditions) -> Dataset
   end
 
+  # One page of a list, made by Dataset#page and ModelDataset#page.
+  class Page
+    # Row Hashes, or records from a model.
+    attr_reader rows: Array[untyped]
+    attr_reader number: Integer
+    attr_reader per: Integer
+
+    # nil on the last page and the first one.
+    def next_page: () -> Integer?
+    def previous_page: () -> Integer?
+    def empty?: () -> bool
+
+    # The rows in the whole list, counted on the first call.
+    def total: () -> Integer
+    def last_page: () -> Integer
+  end
+
   # An immutable, chainable query over one table. Conditions are Hashes, Literals or an
   # SQL String with ? binds; column arguments are Symbols, Strings or Identifiers.
   class Dataset
@@ -505,6 +522,14 @@ module Spinoff
     # Pages by key, never OFFSET. Raises ArgumentError without a column order, with limit
     # or offset, or for a rows_per_fetch that is not a positive Integer.
     def paged_each: (?rows_per_fetch: Integer) { (row row) -> void } -> self
+
+    # One page of the list, numbered from 1. Raises ArgumentError without an order, with limit or
+    # offset, or for a number or per that is not a positive Integer.
+    def page: (untyped number, ?per: untyped) -> Page
+
+    # The rows that follow, given a value for each column of the order or a row that has them.
+    # Raises ArgumentError without a column order, with offset, or for a nil value.
+    def after: (*untyped values) -> Dataset
 
     def map: [T] () { (row row) -> T } -> Array[T]
     def as_hash: (column column) -> Hash[untyped, row]
@@ -733,6 +758,8 @@ module Spinoff
     def each: () { (untyped record) -> void } -> self
     def paged_each: (?rows_per_fetch: Integer) { (untyped record) -> void } -> self
     def find_each: (?batch_size: Integer) { (untyped record) -> void } -> self
+    def page: (untyped number, ?per: untyped) -> Page
+    def after: (*untyped values) -> ModelDataset
     def map: [T] () { (untyped record) -> T } -> Array[T]
     def first: (?untyped conditions) -> untyped
     def find_by: (untyped conditions) -> untyped
