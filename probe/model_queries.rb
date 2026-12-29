@@ -111,6 +111,11 @@ MqArticle.order(:id).eager(:tags).paged_each(rows_per_fetch: 2) { |a| paged << [
 MqArticle.order(:status).paged_each(rows_per_fetch: 1) { |a| paged << [a.title, []] }
 show "model_paged", paged
 
+# page, after
+model_page = MqArticle.order(:status).eager(:tags).page(1, per: 1)
+show "model_page", [model_page.rows.map { |a| [a.title, a.tags.length] }, model_page.next_page, model_page.total]
+show "model_after", MqArticle.order(:id).after(MqArticle.order(:id).first).all.map { |a| a.title }
+
 # optimistic_locking
 c1 = MqArticle[a1.id]
 c2 = MqArticle[a1.id]

@@ -385,6 +385,32 @@ module Spinoff
       self
     end
 
+    # One page of records, numbered from 1, as a Spinoff::Page. The primary key is added to the
+    # order, so records that tie keep their place.
+    def page(number, per: 25)
+      Page.check(number, per)
+      found = with(@rows.order_for_pages(@model.key_columns)).limit(per + 1, (number - 1) * per).all
+      Page.new(@rows.without_order, found, number, per)
+    end
+
+    # The records that come after one in this order, never by OFFSET: after(record), or a value for
+    # each column of the order. End the order with the primary key, as in order(:price, :id).
+    def after(*values)
+      record = values[0]
+      return with(@rows.after(*values)) unless record.is_a?(Model)
+
+      columns = @rows.order_columns.map do |sql|
+        name = (@model.columns.keys + @model.key_columns).find { |column| @model.qualified_column(column).sql == sql }
+        raise ArgumentError, "after(record) needs an order by columns of #{@model.name}: give the values instead of #{sql}" if name.nil?
+
+        name
+      end
+      missing = @model.key_columns - columns
+      raise ArgumentError, "after(record) needs an order that ends with the primary key: add #{missing.join(", ")}" unless missing.empty?
+
+      with(@rows.after(*columns.map { |name| record.stored(name) }))
+    end
+
     # ActiveRecord-style batched iteration in primary-key order (never OFFSET).
     def find_each(batch_size: 1000, &block) = order(*@model.key_columns).paged_each(rows_per_fetch: batch_size, &block)
 
@@ -924,6 +950,7 @@ module Spinoff
     def self.reverse_order(*names) = dataset.reverse_order(*names)
     def self.limit(count) = dataset.limit(count)
     def self.offset(count) = dataset.offset(count)
+    def self.page(number, per: 25) = dataset.page(number, per:)
     def self.eager(*names) = dataset.eager(*names)
     def self.includes(*names) = dataset.includes(*names)
     def self.preload(*names) = dataset.preload(*names)

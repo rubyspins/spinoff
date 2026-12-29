@@ -102,6 +102,28 @@ items.exclude(price: nil).order(Spinoff.desc(:price), :id).paged_each(rows_per_f
 end
 show "paged_comp", paged_comp
 
+# page and after
+page = items.order(:id).page(2, per: 2)
+show "page", [page.rows.map { |r| r["name"] }, page.previous_page, page.next_page, page.total, page.last_page]
+priced = items.exclude(price: nil).order(Spinoff.desc(:price), :id)
+show "after", [
+  items.order(:id).after(2).limit(2).map { |r| r["name"] },
+  priced.after(priced.first).map { |r| r["name"] },
+  Spinoff.from(:items).order(:id).after(Spinoff::ARG).limit(1).query.all(DB, 1).map { |r| r["name"] }
+]
+page_refusals = []
+begin
+  items.order(:id).page(0)
+rescue ArgumentError => e
+  page_refusals << e.message
+end
+begin
+  priced.after(3)
+rescue ArgumentError => e
+  page_refusals << e.message
+end
+show "page_refusals", page_refusals
+
 # 4. avg, last, exists, union
 show "avg", items.avg(:price)
 show "last", [items.order(:id).last["name"], items.order(:id).last(2).map { |r| r["name"] }]

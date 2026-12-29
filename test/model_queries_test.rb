@@ -194,4 +194,31 @@ class ModelQueriesTest < Minitest::Test
     ModelQueriesFixtures::Article.order(:score).paged_each(rows_per_fetch: 2) { |a| tied << a.title }
     assert_equal %w[A D0 D1 D2 D3 B C], tied
   end
+
+  def test_model_page_and_after
+    article = ModelQueriesFixtures::Article
+    5.times { |i| article.create(title: "A#{i}", score: 10 * (i / 2)) }
+    tag = ModelQueriesFixtures::Tag.create(name: "t1")
+    @db[:article_tags].insert(article_id: article.find_by(title: "A2").id, tag_id: tag.id)
+
+    page = article.order(:score).eager(:tags).page(2, per: 2)
+    assert_equal [["A2", ["t1"]], ["A3", []]], page.rows.map { |a| [a.title, a.tags.map { |t| t.name }] }
+    assert_equal [1, 3, 5, 3], [page.previous_page, page.next_page, page.total, page.last_page]
+    assert_equal %w[A0 A1], article.page(1, per: 2).rows.map { |a| a.title }
+    assert_raises(ArgumentError) { article.page(0) }
+
+    list = article.order(score: :desc, id: :asc)
+    assert_equal %w[A3 A0 A1], list.after(article.find_by(title: "A2")).all.map { |a| a.title }
+    assert_equal %w[A1], list.after(0, article.find_by(title: "A0").id).all.map { |a| a.title }
+    assert_equal %w[A4], article.order(:id).after(article.find_by(title: "A3")).all.map { |a| a.title }
+  end
+
+  def test_model_after_refuses_an_order_the_record_cannot_answer
+    article = ModelQueriesFixtures::Article
+    record = article.create(title: "A", score: 1)
+    error = assert_raises(ArgumentError) { article.order(:score).after(record) }
+    assert_match(/primary key: add id/, error.message)
+    error = assert_raises(ArgumentError) { article.joins(:tags).order(tags: :id).after(record) }
+    assert_match(/columns of .*Article/, error.message)
+  end
 end

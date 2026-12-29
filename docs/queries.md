@@ -1,4 +1,46 @@
-# Reusable queries
+# Queries
+
+## Lists in pages
+
+`page` gives one page of an ordered list and knows whether there is another:
+
+```ruby
+page = db[:items].order(:name, :id).page(2, per: 25) # or Item.order(:name).page(2)
+
+page.rows           # up to 25 rows, or records from a model
+page.next_page      # 3, or nil on the last page
+page.previous_page  # 1, or nil on the first
+page.total          # every row in the list; counted only if you ask
+page.last_page      # the number of the last page; needs the count too
+```
+
+Ask for `total` only where you show it: on a big table, counting can take longer than reading the page.
+
+A high page number is slow, because the database reads every row before it and throws them away. New rows
+also push old ones onto the next page while someone is reading. For a long list, remember the last row shown and ask for
+what comes `after` it:
+
+```ruby
+messages = db[:messages].order(Spinoff.desc(:id)).limit(25)
+
+messages.all                   # the newest 25
+messages.after(last_id).all    # the 25 before those
+```
+
+Give `after` a value for each column of the order, or a row or record that has them:
+
+```ruby
+Post.order(created_at: :desc, id: :desc).after(post).limit(25).all
+```
+
+With an index on the same columns, page 1,000 is then as fast as page 1. To go back, reverse the order, and reverse the
+rows you get.
+
+End the order with a unique column, as `:id` does here. Otherwise rows with the same name or time can be skipped or shown
+twice. `page` on a model adds the primary key for you. `after` can't start from a `NULL`, and rows with `NULL` in the
+order may be left out, so order by columns that are never `NULL`.
+
+## Reusable queries
 
 A dataset copies itself and writes its SQL again on every `where`, and it holds one
 connection. For a query that runs often, build it once, with `Spinoff::ARG` for each value it
@@ -40,7 +82,7 @@ NAMED.all(db, [1, 2, 3])
 It holds numbers, text, times, booleans and `nil`, and an empty one matches nothing. SQLite
 reads it with `json_each`, PostgreSQL as an array.
 
-## Model queries
+### Model queries
 
 `Model.from` starts a detached `ModelDataset` with no connection. Ending it with `.query` builds
 a `Spinoff::ModelQuery` whose SQL is written once and hydrates records directly in one pass:
@@ -62,7 +104,7 @@ RECENT.first(db, SpinSpan[90].days.ago)  # first Order or nil
 
 `each`, `count`, `any?`, `empty?` and `includes`/`eager` work on `ModelQuery` too.
 
-## Answers as JSON
+### Answers as JSON
 
 `json_query(root)` in place of `query` gives the answer as JSON text the database writes, under
 that key. No Ruby object is made for a row, which suits an API that sends rows as they are:
@@ -81,7 +123,7 @@ Keys are the selected columns in order, so `select` them by name and give an exp
 `as`. Values are as the database stores them: SQLite's booleans are 1 and 0, its JSON columns are
 strings, and a BLOB raises. PostgreSQL writes times with a `T`.
 
-## Why it looks like this
+### Why it looks like this
 
 Sequel's prepared statements name their arguments (`:$id`) and define a method for each at run
 time. Spinel compiles no `define_method`, `method_missing` or computed `send`, and a positional

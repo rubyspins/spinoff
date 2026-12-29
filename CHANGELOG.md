@@ -6,8 +6,15 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Added
+
+- `page(number, per: 25)` on datasets and models: one page of an ordered list as a `Spinoff::Page`, with `next_page`,
+  `previous_page`, and `total` and `last_page`, which count only when asked.
+- `after(row)`, or `after` with a value for each column of the order: the rows that follow, found by key and never by `OFFSET`.
+
 ### Changed
 
+- `paged_each` on an order of several columns starts each batch from an index on them, where it read from the start before.
 - String literals are frozen in every file on CRuby too, as they always are on Spinel.
 
 ### Changed
