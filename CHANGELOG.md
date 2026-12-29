@@ -10,6 +10,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 - String literals are frozen in every file on CRuby too, as they always are on Spinel.
 
+### Changed
+
+- Needs Ruby 3.4 or later. Ruby 3.2 has reached the end of its life, and 3.3 does in March 2027.
+
 ## [0.16.1] - 2026-12-28
 
 - The code is formatted with [spin-lint](https://github.com/rubyspins/spin-lint). The gem's behavior does not change.

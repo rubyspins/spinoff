@@ -15,7 +15,7 @@ Gem::Specification.new do |s|
                 "rubygems_mfa_required" => "true" }
   s.files = Dir["lib/**/*.rb", "spinoff/*.rb", "sig/**/*.rbs"] + ["spin.toml", "spinoff.rb", "spin-off.rb"] +
             ["README.md", "LICENSE", "CHANGELOG.md"]
-  s.required_ruby_version = ">= 3.3"
+  s.required_ruby_version = ">= 3.4"
   s.add_dependency "sqlite3", ">= 2.0" # Spinel bundles sqlite3 for builds that select it
   # rbs -I sig validate checks the signatures in sig/ (CI runs it).
   s.add_development_dependency "rbs", ">= 3.4", "< 5"
