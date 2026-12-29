@@ -18,7 +18,7 @@ CHANGELOG names every break.
 
 | Runtime | Driver | How it is selected | Checked by |
 |---|---|---|---|
-| CRuby 3.3, 3.4, 4.0 | the sqlite3 gem (>= 2.0) | default | `rake test`, workflow `test` |
+| CRuby 3.3, 3.4, 4.0, 4.1 | the sqlite3 gem (>= 2.0) | default | `rake test`, workflow `test` |
 | Native, FFI | system libsqlite3 | default Spinel build | `bin/probe` (build/ffi) |
 | Native, bundled | Spinel's bundled sqlite3 package | `spinel -D SPINOFF_BUNDLED_SQLITE` | `bin/probe --bundled-sqlite` (build/bundled) |
 
@@ -260,7 +260,7 @@ builds call `libpq` through FFI with `blocking: true` on network calls so other 
 
 | Gate | Command | Where |
 |---|---|---|
-| CRuby | `bundle exec rake test` and `ruby probe/probe.rb` | 3.3, 3.4, 4.0, every PR |
+| CRuby | `bundle exec rake test` and `ruby probe/probe.rb` | 3.3, 3.4, 4.0, 4.1, every PR |
 | Native FFI | `bin/probe` | macOS arm64, Linux amd64 |
 | Native bundled | `bin/probe --bundled-sqlite` | macOS arm64, Linux amd64 |
 | PostgreSQL | `SPINOFF_PG_URL=... bundle exec rake test` and `bin/probe --postgres` | PostgreSQL 16+, CRuby and native FFI |
