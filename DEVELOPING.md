@@ -33,7 +33,7 @@ writers and checkpoints, and requires the compiler's sqlite3 C extension. docs/c
 the exact bundled subset. The two modes write to
 build/ffi and build/bundled, so both sets of outputs survive a run of the other.
 
-CI runs the tests and the CRuby side of the probe on Ruby 3.3, 3.4, 4.0 and 4.1, and both
+CI runs the tests and the CRuby side of the probe on Ruby 3.4 and 4.1 (4.0 weekly), and both
 native modes on macOS arm64 and Linux amd64 (`.github/workflows/ci.yml`), macOS and the bundled
 mode only after a merge to `main`. CI checks the compiler revision and
 archives each driver’s text output and compiler logs separately. Run both modes locally
