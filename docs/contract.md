@@ -26,7 +26,7 @@ Spinoff CI uses rubyspins/spinel [`edge`](https://github.com/rubyspins/spinel/tr
 
 ### The bundled subset (exact)
 
-Checked on macOS arm64 against rubyspins/spinel `7783a8c658` on 2026-12-25. Every bundled build
+Checked on macOS arm64 against rubyspins/spinel `1a2e31e8db` on 2026-12-30. Every bundled build
 reports one refusal deferred to run time, in Spinel's own `packages/sqlite3/sqlite3/database.rb`
 (`define_method` with a non-literal block), which the probes do not reach.
 
