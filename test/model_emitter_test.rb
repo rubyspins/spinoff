@@ -91,8 +91,6 @@ class ModelEmitterTest < Minitest::Test
       migrate_sample_schema(db_path)
       model_path = File.join(dir, "article.rb")
       File.write(model_path, <<~RUBY)
-        # frozen_string_literal: true
-
         class Article < Record
           table :articles
           column :id, :integer
