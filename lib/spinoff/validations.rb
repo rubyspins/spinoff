@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 module Spinoff
   # Validation rules to call from Model#validate, with Rails' default messages.
   # Every rule takes message: to override the text, and value: for non-column attributes.

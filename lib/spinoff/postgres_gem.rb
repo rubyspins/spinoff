@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # CRuby driver wrapping the pg gem. lib/spinoff/postgres.rb requires it; nothing else should.
 require "pg"
 

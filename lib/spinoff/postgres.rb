@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Spinoff::Postgres: standalone PostgreSQL connection over libpq (Spinel FFI) and the
 # pg gem (CRuby), with one API and byte-for-byte matching output on both runtimes.
 #
