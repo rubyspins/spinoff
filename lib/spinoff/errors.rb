@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 module Spinoff
   # Base class for database errors raised by any Spinoff driver.
   class Error < StandardError

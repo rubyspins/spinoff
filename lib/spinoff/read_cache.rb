@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # What was read from a database, kept in the process until anyone commits.
 # Opt-in: require "spinoff/read_cache".
 #

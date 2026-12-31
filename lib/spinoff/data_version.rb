@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # The data version of a database, for a cache to check: an Integer that changes when another
 # connection commits, from this process or another. Opt-in: require "spinoff/data_version".
 #

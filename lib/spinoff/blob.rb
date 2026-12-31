@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 module Spinoff
   # Explicit binary value so a binary-encoded HTTP String still binds as TEXT.
   class Blob

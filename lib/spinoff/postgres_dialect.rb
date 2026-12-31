@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 module Spinoff
   # SQL and behavior differences for PostgreSQL, keeping Dataset, Database, Schema and
   # Migrator shared with SQLite.

@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Spinoff::SQLite: the SQLite connection Spinoff datasets run on, one API on both runtimes.
 #
 #   db = Spinoff::SQLite.new("app.sqlite3")

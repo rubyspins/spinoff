@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Spinoff: Sequel's dataset API, cut down to what compiles with Spinel. Datasets are
 # immutable and chainable, build SQL with ? placeholders, and run through prepared
 # statements that are cached per SQL text. There is no metaprogramming: no

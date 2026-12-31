@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Migrations, one file each as in Sequel, that compile into the app:
 #
 #   # db/migrations/001_create_users.rb

@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # CRuby-only schema introspector, literal Spinoff::Model declaration emitter, and
 # read-only schema drift checker for SQLite databases.
 #
@@ -169,7 +167,7 @@ module Spinoff
 
     # Renders a complete compact model file when creating a new file from scratch.
     def render_model(schema, class_name:, superclass: "Spinoff::Model", require_line: 'require "spinoff/model"')
-      lines = ["# frozen_string_literal: true", ""]
+      lines = []
       lines << require_line << "" if require_line && !require_line.empty?
       lines << "class #{class_name} < #{superclass}"
       lines << render_declarations(schema, indent: "  ", include_markers: true)

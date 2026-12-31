@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 module Spinoff
   # SQL and behavior differences for SQLite. PostgreSQL supplies its own dialect object
   # with the same small method set when spinoff/postgres is required.

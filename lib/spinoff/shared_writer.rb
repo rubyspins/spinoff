@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # One writing connection for a process, whose threads share commits.
 #
 #   WRITER = Spinoff::SharedWriter.new("app.sqlite3") do

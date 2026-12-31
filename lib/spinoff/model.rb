@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Rows as objects, shaped like Sequel::Model. Opt-in: require "spinoff/model".
 #
 #   class Book < Spinoff::Model
