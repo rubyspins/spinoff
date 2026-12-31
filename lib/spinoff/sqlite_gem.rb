@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # The sqlite3 gem's driver: CRuby, and Spinel's bundled sqlite3 package when built with
 # -D SPINOFF_BUNDLED_SQLITE. lib/spinoff/sqlite.rb requires it; nothing else should.
 require "sqlite3"

@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # JSON and PostgreSQL array values as the text a database takes and gives. Written here, not
 # with the json library, so an app that needs no JSON doesn't compile it.
 module Spinoff

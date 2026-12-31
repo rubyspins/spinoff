@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # The connections of an app with threads: one for each, and the right one to write on.
 # Opt-in: require "spinoff/connections".
 #

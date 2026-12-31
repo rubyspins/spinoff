@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Schema changes for migrations, shaped like Sequel's schema DSL but with an explicit
 # builder: the create_table block receives the table (`|t| t.string :name`) instead of
 # running inside it, because Spinel refuses instance_exec. The SQL follows what Sequel

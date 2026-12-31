@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # One writer at a time across the processes that share a database file.
 #
 #   WRITES = Spinoff::FileWriteLock.new("app.sqlite3")

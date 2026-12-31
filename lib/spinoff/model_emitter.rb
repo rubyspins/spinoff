@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # CRuby-only schema introspector, literal Spinoff::Model declaration emitter, and
 # read-only schema drift checker for SQLite databases.
 #

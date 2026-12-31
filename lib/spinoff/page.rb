@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 module Spinoff
   # One page of a list, made by page(number, per:) on a dataset:
   #   page = items.order(:id).page(2, per: 25)
