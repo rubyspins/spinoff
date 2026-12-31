@@ -310,7 +310,7 @@ module Spinoff
       tables = by_reference(db.dialect.schema_tables(db))
       version = Migrator.current(db)
       version = 1 if version < 1
-      lines = ["# frozen_string_literal: true", "", "Spinoff.migration(#{version}) do |schema|"]
+      lines = ["Spinoff.migration(#{version}) do |schema|"]
       tables.each_with_index do |tbl, idx|
         lines << "" if idx > 0
         lines << "  schema.create_table(:#{tbl["name"]}) do |t|"
