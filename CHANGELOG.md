@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+- The gem contains its guides, in `docs/`, so people and coding agents can read the ones for the installed version offline.
+
 ## [0.17.1] - 2026-12-31
 
 - The gem's files have no `# frozen_string_literal: true`: run Ruby with `--enable-frozen-string-literal` to freeze string literals, as Spinel does. Neither do new model files and `Schema.dump`.
