@@ -1099,7 +1099,8 @@ module Spinoff
       return ["#{name}: no table #{table_name}"] if actual.empty?
 
       found = (actual.keys - columns.keys).map { |column| "#{name}: #{table_name}.#{column} has no column in the class" }
-      columns.each do |column, declared|
+      columns.each_value do |declared|
+        column = declared.name # as the block's key, Spinel 2026.12.22.1 mistypes the sentences below
         row = actual[column]
         if row.nil?
           found << "#{name}: #{table_name} has no column #{column}"

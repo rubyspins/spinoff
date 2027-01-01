@@ -6,6 +6,10 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+### Fixed
+
+- Programs with models build on Spinel's 2026.12.22.1 release again. Its compiler refused `Spinoff::Model.problems`.
+
 ## [0.17.2] - 2027-01-01
 
 - The gem contains its guides, in `docs/`, so people and coding agents can read the ones for the installed version offline.
