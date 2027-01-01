@@ -6,6 +6,8 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.17.2] - 2027-01-01
+
 - The gem contains its guides, in `docs/`, so people and coding agents can read the ones for the installed version offline.
 
 ## [0.17.1] - 2026-12-31
