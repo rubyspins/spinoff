@@ -62,10 +62,8 @@ Use `spinoff` or `spin-off` to load the library. The compiled subpaths include
 (requires libpq on native builds and the `pg` gem on CRuby). The model emitter
 runs on the host.
 
-Test the optional `spinoff/model` import separately with the pinned compiler.
-The upstream compiler at `04418afb1d` rejected dynamically named
-`define_method` calls when the consumer required `spinoff` and then
-`spinoff/model`.
+Test the optional `spinoff/model` import separately, with Spinel's latest release
+too: that is the compiler most people who run `spin add spin-off` have.
 
 For a local index check, add `probe/index_consumer.rb` as the test or executable
 of a fresh app and add `spin-off` from a disposable index. Compare its output

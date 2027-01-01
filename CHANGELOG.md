@@ -6,9 +6,11 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.17.3] - 2027-01-01
+
 ### Fixed
 
-- Programs with models build on Spinel's 2026.12.22.1 release again. Its compiler refused `Spinoff::Model.problems`.
+- Programs with models build on Spinel's 2026.12.22.1 release. Its compiler refused `Spinoff::Model.problems`.
 
 ## [0.17.2] - 2027-01-01
 
