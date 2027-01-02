@@ -818,8 +818,9 @@ module Spinoff
     def to_h: () -> Hash[Symbol, untyped]
     def enum?: (untyped column, untyped label) -> bool
     def ==: (untyped other) -> bool
-    def set: (Hash[untyped, untyped] values) -> self
-    def update: (Hash[untyped, untyped] values) -> self
+    # A Hash, or anything whose each yields a name and a value, such as a Road controller's params.
+    def set: (untyped values) -> self
+    def update: (untyped values) -> self
     def changed?: () -> bool
     def changed_columns: () -> Array[untyped]
     def valid?: () -> bool

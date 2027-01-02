@@ -153,6 +153,15 @@ show "validation unique", [
   refused { Member.create(org_id: 1, handle: "ada_1", role: "member") },
   Member.create(org_id: 2, handle: "ada_1", role: "member").handle
 ]
+# Not a Hash, but with an each of names and values, as a web framework's params.
+class Params
+  def initialize(*pairs) = @pairs = pairs
+  def each = @pairs.each { |name, value| yield(name, value) }
+end
+by_params = Member.new(Params.new(["org_id", 3], %w[handle eve], %w[role member]))
+by_params.set(Params.new(["age", 44])).save
+by_params.update(Params.new(["email", "eve@example.com"], %w[age 45]))
+show "values from params", [by_params.to_h, by_params.new?]
 show "problems", Spinoff::Model.problems
 DB.run("ALTER TABLE books DROP COLUMN pages")
 show "a missing column", Spinoff::Model.problems
