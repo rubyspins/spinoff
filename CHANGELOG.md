@@ -6,6 +6,12 @@ Spinoff follows [Semantic Versioning](https://semver.org). The version lives in
 
 ## [Unreleased]
 
+## [0.17.4] - 2027-01-02
+
+### Fixed
+
+- A model's `new`, `set` and `update` take any object whose `each` yields names and values, also natively. There `Book.new(params)` with the params of a Road controller ended in a segmentation fault.
+
 ## [0.17.3] - 2027-01-01
 
 ### Fixed
